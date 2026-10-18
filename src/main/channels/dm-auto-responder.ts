@@ -60,10 +60,9 @@ import {
 } from './chat-limits';
 import { ChatRoomTurns, type ChatRoundSource, type ChatTurnCall, type RoomTurnOutcome } from './chat-room-turns';
 import { participantAlias } from './participant-alias';
-import { SystemRowInModelInputError } from './message-visibility';
 import {
   InvalidChatOutputError, collectChatOutput, directMessageTurnHint, isEmptyChatOutput,
-  modelFacingBody, roomOutputPersona,
+  roomOutputPersona, toModelInputMessage,
 } from './chat-whisper-output';
 
 /** DM only: the first non-empty line of the cause, secrets masked, then shortened. */
@@ -551,9 +550,9 @@ export class DmAutoResponder extends EventEmitter {
    * out `tool` rows since the provider message shape only carries
    * user/assistant. Stored system rows must never arrive here (the provider
    * viewer excludes them in SQL: observer notices and legacy pre-pivot failure
-   * lines alike); one that does is refused with
-   * {@link SystemRowInModelInputError}. Other rows receive model-facing speaker
-   * labels without changing their stored DB content.
+   * lines alike); one that does is refused by {@link toModelInputMessage}
+   * (`SystemRowInModelInputError`), which gives every other row its
+   * model-facing labels without changing the stored DB content.
    */
   private buildProviderMessages(channelId: string, roomMembers: ChatRoomMember[] | null,
     providerId: string): ProviderMessage[] {
@@ -564,19 +563,7 @@ export class DmAutoResponder extends EventEmitter {
       .slice()
       .reverse()
       .filter((m) => m.role !== 'tool')
-      .map((m) => {
-        if (m.role === 'system') throw new SystemRowInModelInputError(channelId, m.id);
-        const role = m.role as 'user' | 'assistant';
-
-        const speaker = m.authorKind === 'user' ? 'User' : this.speakerName(channelId, m.authorId, roomMembers);
-        const privacy = m.visibility === 'whisper' && m.whisper
-          // Current names, like the speaker label (see chat-session-coordinator
-          // `toProviderMessages`): a stored name can predate a rename.
-          ? `[Private ${JSON.stringify(speaker)} → ${JSON.stringify(this.speakerName(channelId, m.whisper.recipientId, roomMembers))}]\n`
-          : '';
-        const content = `[Speaker: ${JSON.stringify(speaker)}]\n${privacy}${modelFacingBody(m)}`;
-        return { role, content };
-      });
+      .map((m) => toModelInputMessage(m, (authorId) => this.speakerName(channelId, authorId, roomMembers)));
   }
 
   /**

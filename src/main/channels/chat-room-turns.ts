@@ -18,12 +18,19 @@
  * hint reveals that a whisper took place. Silence is stored as an
  * observer-only notice, excluded from all model input like failure notices.
  *
+ * In a chat room the list ends with the user (spec 2026-10-18 8-5-3): the
+ * user's opaque alias under the name "User". A whisper to the user is stored
+ * as an AI -> user root and has no reply turn (user decision 4); the user
+ * answers it, if at all, by sending a whisper of their own.
+ *
  * The provider call itself (CLI session or API stream, response clock,
  * abort and failure notices) belongs to `DmAutoResponder.callTurn`.
  */
 import type { Channel } from '../../shared/channel-types';
 import type { ChatRoomMember } from '../../shared/chat-room-types';
-import type { ChatSpeakerSilenceCode, Message as ChannelMessage } from '../../shared/message-types';
+import {
+  USER_AUTHOR_LITERAL, type ChatSpeakerSilenceCode, type Message as ChannelMessage, type WhisperRecipientKind,
+} from '../../shared/message-types';
 import type { ChatActivityTarget } from '../../shared/stream-events';
 import type { StructuredOutputSpec } from '../../shared/structured-output-types';
 import { tryGetLogger } from '../log/logger-accessor';
@@ -33,7 +40,7 @@ import type { ChatRoomService } from './chat-room-service';
 import type { MessageService } from './message-service';
 import { CHAT_WHISPER_THREAD_MAX_MESSAGES } from './chat-limits';
 import {
-  InvalidChatOutputError, parsePrivateReplyOutput, parseRoomTurnOutput, privateReplyHint, privateReplyOutputSpec,
+  InvalidChatOutputError, MODEL_USER_SPEAKER_NAME, parsePrivateReplyOutput, parseRoomTurnOutput, privateReplyHint, privateReplyOutputSpec,
   roomTurnHint, roomTurnOutputSpec, whisperThreadReplyHint, WhisperRecipientUnavailableError,
   type ChatRoundSourceKind, type RoomWhisper,
 } from './chat-whisper-output';
@@ -87,6 +94,8 @@ export interface ChatRoomTurnsDeps {
 export type RoomTurnOutcome = 'spoke' | 'silent' | 'failed' | 'closed';
 
 interface Recipient { providerId: string; displayName: string }
+/** The recipient columns of a root whisper row. */
+interface RootRecipient { recipientId: string; recipientKind: WhisperRecipientKind; recipientName: string }
 interface WhisperThread { rootId: string; sourceMessageId: string; pair: WhisperThreadPair }
 
 export class ChatRoomTurns {
@@ -95,12 +104,15 @@ export class ChatRoomTurns {
   async runTurn(channel: Channel, senderId: string, roomMembers: ChatRoomMember[] | null,
     round: ChatRoundSource): Promise<RoomTurnOutcome> {
     const recipients = this.liveRecipients(channel.id, senderId);
+    // Only a chat room offers the user as a whisper recipient (spec 2026-10-18 8-5-3).
+    const offersUser = roomMembers !== null;
     // Models address recipients by opaque alias only (spec 2026-09-29 §C). The
     // sender is part of the collision check but never an eligible recipient.
     let recipientsByAlias: Map<string, string>;
     try {
-      recipientsByAlias = participantAliasMap(channel.id,
-        [senderId, ...recipients.map((item) => item.providerId)]);
+      if (offersUser) this.assertNoUserLiteralParticipant(channel.id, senderId, recipients);
+      recipientsByAlias = participantAliasMap(channel.id, [senderId, ...recipients.map((item) => item.providerId),
+        ...(offersUser ? [USER_AUTHOR_LITERAL] : [])]);
     } catch (error) {
       // Two participants of this room share an alias, so a whisper could not
       // be routed. The turn is not run; its notice names the cause and the
@@ -113,9 +125,11 @@ export class ChatRoomTurns {
     // Filled by `consume`; an object so the flow after the await reads the
     // values the closure wrote.
     const decided: { silent: boolean; whispers: RoomWhisper[] } = { silent: false, whispers: [] };
-    // The hint and the schema list the same recipients in the same order.
+    // The hint and the schema list the same recipients in the same order:
+    // the AIs, then the user last.
     const listed = recipients.map((item) => ({
       id: participantAlias(channel.id, item.providerId), name: item.displayName }));
+    if (offersUser) listed.push({ id: participantAlias(channel.id, USER_AUTHOR_LITERAL), name: MODEL_USER_SPEAKER_NAME });
     const completed = await this.deps.callTurn({
       channel, providerId: senderId, roomMembers, group: true, requiresNewInput: false,
       activity: { kind: 'turn' },
@@ -138,6 +152,11 @@ export class ChatRoomTurns {
     const senderName = this.nameFor(channel.id, senderId, roomMembers);
     for (const whisper of decided.whispers) {
       if (this.deps.isChannelClosed(channel.id)) break;
+      if (offersUser && whisper.recipientId === USER_AUTHOR_LITERAL) {
+        // An AI -> user whisper ends here: no reply turn (user decision 4).
+        this.storeUserRoot(channel.id, senderId, senderName, whisper.content, round.messageId);
+        continue;
+      }
       const recipient = recipients.find((item) => item.providerId === whisper.recipientId);
       if (!recipient) throw new Error(`Validated whisper recipient missing: ${whisper.recipientId}`);
       const root = this.storeRoot(channel.id, senderId, senderName, recipient, whisper.content, round.messageId);
@@ -234,18 +253,56 @@ export class ChatRoomTurns {
    */
   private storeRoot(channelId: string, senderId: string, senderName: string, recipient: Recipient,
     content: string, sourceMessageId: string): ChannelMessage | null {
+    return this.storeRootWhisper(channelId, senderId, senderName, content, sourceMessageId, () => {
+      try {
+        this.assertLivePair(channelId, senderId, recipient.providerId);
+      } catch (error) {
+        throw error instanceof InvalidChatOutputError ? new WhisperRecipientUnavailableError() : error;
+      }
+      return { recipientId: recipient.providerId, recipientKind: 'member', recipientName: recipient.displayName };
+    });
+  }
+
+  /**
+   * An AI -> user first whisper (case C of migration 041). The user is always
+   * there, so only the sender is re-checked. The user side stores the fixed
+   * literal `user`, never a sentence.
+   */
+  private storeUserRoot(channelId: string, senderId: string, senderName: string, content: string,
+    sourceMessageId: string): ChannelMessage | null {
+    return this.storeRootWhisper(channelId, senderId, senderName, content, sourceMessageId, () => {
+      this.assertLiveSender(channelId, senderId);
+      return { recipientId: USER_AUTHOR_LITERAL, recipientKind: 'user', recipientName: USER_AUTHOR_LITERAL };
+    });
+  }
+
+  /**
+   * Stores one root whisper once `checkRecipient` re-checked the pair and
+   * named the recipient columns. Any failure becomes the sender's whisper
+   * notice (unless the room closed meanwhile) and returns null.
+   */
+  private storeRootWhisper(channelId: string, senderId: string, senderName: string, content: string,
+    sourceMessageId: string, checkRecipient: () => RootRecipient): ChannelMessage | null {
     try {
-      this.assertLivePair(channelId, senderId, recipient.providerId);
+      const recipient = checkRecipient();
       return this.deps.messageService.appendWhisper({
-        channelId, authorId: senderId, recipientId: recipient.providerId, recipientKind: 'member', content, senderName,
-        recipientName: recipient.displayName, sourceMessageId, replyToMessageId: null,
+        channelId, authorId: senderId, ...recipient, content, senderName, sourceMessageId, replyToMessageId: null,
       });
     } catch (error) {
-      const reported = error instanceof InvalidChatOutputError
-        ? new WhisperRecipientUnavailableError()
-        : error;
-      if (!this.deps.isChannelClosed(channelId)) this.deps.reportWhisperFailure(channelId, senderId, reported);
+      if (!this.deps.isChannelClosed(channelId)) this.deps.reportWhisperFailure(channelId, senderId, error);
       return null;
+    }
+  }
+
+  /**
+   * In a chat room the user is a whisper recipient under the alias of the
+   * `user` literal. An AI registered with that same id would share it, and
+   * `participantAliasMap` does not see equal ids as a collision, so the turn
+   * is refused here with the same collision error.
+   */
+  private assertNoUserLiteralParticipant(channelId: string, senderId: string, recipients: Recipient[]): void {
+    if (senderId === USER_AUTHOR_LITERAL || recipients.some((item) => item.providerId === USER_AUTHOR_LITERAL)) {
+      throw new ParticipantAliasCollisionError(channelId, participantAlias(channelId, USER_AUTHOR_LITERAL));
     }
   }
 
@@ -291,6 +348,13 @@ export class ChatRoomTurns {
     const members = this.members(channelId);
     if (!members.some((member) => member.providerId === senderId) ||
       !members.some((member) => member.providerId === recipientId)) throw new InvalidChatOutputError();
+  }
+
+  /** The sender half of {@link assertLivePair}, for a whisper to the user. */
+  private assertLiveSender(channelId: string, senderId: string): void {
+    this.deps.assertChannelActive(channelId);
+    if (!this.deps.providerLookup.get(senderId) ||
+      !this.members(channelId).some((member) => member.providerId === senderId)) throw new InvalidChatOutputError();
   }
 
   /**

@@ -8,7 +8,7 @@ import { CliPromptBuilder } from '../../providers/cli/cli-prompt-builder';
 import { ChatSessionRepository } from '../chat-session-repository';
 import { ChatSessionCoordinator } from '../chat-session-coordinator';
 import { SystemRowInModelInputError } from '../message-visibility';
-import { directMessageTurnHint } from '../chat-whisper-output';
+import { directMessageTurnHint, roomOutputPersona } from '../chat-whisper-output';
 
 const INSTRUCTIONS_DIR = asAbsolutePath('C:/app-data/chat-cli-instructions', 'coordinator test');
 
@@ -172,6 +172,25 @@ describe('ChatSessionCoordinator', () => {
     expect(createClone).toHaveBeenCalledTimes(2);
     expect(clone.cooldown).toHaveBeenCalledOnce();
     expect(calls[1]?.resumed).toBeNull();
+  });
+
+  it('rebuilds a room session once when the room output rule text changes (spec 2026-10-18 8-5-5)', async () => {
+    // The persona text is what the session fingerprint hashes, so the
+    // 2026-10-18 rewrite of the whisper sentence must start fresh sessions.
+    const current = roomOutputPersona('Frozen Alice');
+    const previous = current.replace(
+      'A whisper is private between its two participants (the user can be one of them); ' +
+        'the human user sees every message. ',
+      'Whispers are visible only to their two AI participants and the human observer. ');
+    expect(previous).not.toBe(current);
+    insert('first-user', 'room-a', 'user', 'user');
+    await coordinator.respond({ ...turn('room-a'), persona: previous });
+    insert('second-user', 'room-a', 'user', 'user');
+    await coordinator.respond({ ...turn('room-a'), persona: current });
+    insert('third-user', 'room-a', 'user', 'user');
+    await coordinator.respond({ ...turn('room-a'), persona: current });
+    expect(calls.map((call) => call.resumed)).toEqual([null, null, 'session-a']);
+    expect(calls[1]?.messages.join('\n')).toContain('first-user');
   });
 
   it('restores the saved CLI session after a coordinator restart', async () => {

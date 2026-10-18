@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   chatErrorCodeFor, InvalidChatOutputError, isEmptyChatOutput, parsePrivateReplyOutput, parseRoomTurnOutput,
   directMessageTurnHint, privateReplyHint, roomOutputPersona, roomTurnHint, unwrapSingleJsonFence,
-  whisperThreadReplyHint,
+  toModelInputMessage, userWhisperReplyHint, whisperThreadReplyHint, MODEL_USER_SPEAKER_NAME,
 } from '../chat-whisper-output';
+import type { Message as ChannelMessage } from '../../../shared/message-types';
+import { SystemRowInModelInputError } from '../message-visibility';
 import { ChatCliInstructionsInsideWorkspaceError } from '../../files/chat-cli-instructions';
 import { ParticipantAliasCollisionError } from '../participant-alias';
 
@@ -129,6 +131,24 @@ describe('room prompts', () => {
     expect(roomTurnHint([{ id: 'bob', name: 'Bob' }])).toContain(noFenceLine);
     expect(privateReplyHint('Alice')).toContain(noFenceLine);
     expect(whisperThreadReplyHint('Alice')).toContain(noFenceLine);
+    expect(userWhisperReplyHint()).toContain(noFenceLine);
+  });
+
+  it('says a whisper is private between its two participants, the user included (spec 2026-10-18 8-5-5)', () => {
+    const persona = roomOutputPersona('Base persona');
+    expect(persona).toContain('A whisper is private between its two participants (the user can be one of them); ' +
+      'the human user sees every message. Never repeat private content in a public message.');
+    expect(persona).not.toContain('Whispers are visible only to their two AI participants and the human observer.');
+  });
+
+  it('starts the user whisper reply hint with a marker no other hint uses', () => {
+    const hint = userWhisperReplyHint();
+    expect(hint).toBe('User whisper reply: the user whispered to you privately. Return {"reply":"message"} to ' +
+      'answer only the user, or {"reply":null} to not answer. Other participants never see this exchange. ' +
+      'Do not start a new whisper. Output only the raw JSON object: no code fence and no text before or after it.');
+    expect(hint.startsWith('User whisper reply:')).toBe(true);
+    expect(hint).not.toContain('Private reply to ');
+    expect(hint).not.toContain('Room turn:');
   });
 });
 
@@ -166,6 +186,40 @@ describe('silence guidance (spec 2026-10-01 F4)', () => {
 
   it('leaves the DM hint unchanged: a DM always answers', () => {
     expect(directMessageTurnHint()).toBe('Reply to the user in this direct conversation.');
+  });
+});
+
+describe('toModelInputMessage (spec 2026-10-18 8-5)', () => {
+  const names = (id: string): string => ({ alice: 'Alice', bob: 'Bob' } as Record<string, string>)[id] ?? `p-${id}`;
+  const row = (patch: Partial<ChannelMessage>): ChannelMessage => ({
+    id: 'm1', channelId: 'room', meetingId: null, authorId: 'alice', authorKind: 'member', role: 'assistant',
+    content: 'hello', meta: null, createdAt: 1, visibility: 'public', ...patch,
+  });
+  const whisper = (recipientId: string, recipientKind: 'member' | 'user') => ({
+    recipientId, recipientKind, senderName: 's', recipientName: 'r', sourceMessageId: 'src',
+    replyToMessageId: null, threadSeq: 1,
+  });
+
+  it('names the user "User" as speaker and as whisper recipient, and others by current name', () => {
+    expect(MODEL_USER_SPEAKER_NAME).toBe('User');
+    expect(toModelInputMessage(row({ authorId: 'user', authorKind: 'user', role: 'user' }), names))
+      .toEqual({ role: 'user', content: '[Speaker: "User"]\nhello' });
+    expect(toModelInputMessage(row({ authorId: 'user', authorKind: 'user', role: 'user', visibility: 'whisper',
+      whisper: whisper('alice', 'member') }), names))
+      .toEqual({ role: 'user', content: '[Speaker: "User"]\n[Private "User" → "Alice"]\nhello' });
+    expect(toModelInputMessage(row({ visibility: 'whisper', whisper: whisper('user', 'user') }), names))
+      .toEqual({ role: 'assistant', content: '[Speaker: "Alice"]\n[Private "Alice" → "User"]\nhello' });
+    expect(toModelInputMessage(row({ visibility: 'whisper', whisper: whisper('bob', 'member') }), names))
+      .toEqual({ role: 'assistant', content: '[Speaker: "Alice"]\n[Private "Alice" → "Bob"]\nhello' });
+  });
+
+  it('treats an AI registered with the id "user" as a member, not as the user', () => {
+    expect(toModelInputMessage(row({ visibility: 'whisper', whisper: whisper('user', 'member') }), names).content)
+      .toBe('[Speaker: "Alice"]\n[Private "Alice" → "p-user"]\nhello');
+  });
+
+  it('refuses a stored system row', () => {
+    expect(() => toModelInputMessage(row({ role: 'system' }), names)).toThrow(SystemRowInModelInputError);
   });
 });
 

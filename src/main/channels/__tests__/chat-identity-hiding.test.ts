@@ -92,7 +92,9 @@ describe('AI identity hiding (spec 2026-09-29 §C)', () => {
     const [claudeFirst, claudeThreadReply, claudeDelta] = rt.callsFor('claude');
     expect(claudeFirst?.kind).toBe('cli');
     expect(claudeDelta?.resumed).not.toBeNull();
-    expect(claudeFirst?.hint).toContain(JSON.stringify([{ id: codexAlias, name: '해랑' }]));
+    // The user is listed last by alias and "User" (spec 2026-10-18 8-5-3).
+    expect(claudeFirst?.hint).toContain(JSON.stringify([{ id: codexAlias, name: '해랑' },
+      { id: participantAlias(roomId, 'user'), name: 'User' }]));
     expect(claudeFirst?.messages.map((m) => m.content).join('\n'))
       .toContain(`[Speaker: ${JSON.stringify(participantAlias(roomId, 'gemini'))}]`);
     const codexCalls = rt.callsFor('codex');

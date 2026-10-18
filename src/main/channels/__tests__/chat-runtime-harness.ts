@@ -114,6 +114,11 @@ export interface ChatRuntime {
   createRoom(name: string, providerIds: string[]): Channel;
   /** Appends a real user row, then runs the responder for it. */
   sendUser(channel: Channel, content: string): Promise<void>;
+  /**
+   * Stores a user whisper to one AI through `MessageService.appendUserWhisper`
+   * only; the responder is not run, so no reply call happens.
+   */
+  sendUserWhisperRow(channel: Channel, recipientId: string, content: string): Message;
   /** Every activity event the responder emitted (spec 2026-10-01 F5), in order. */
   activity: StreamChatActivityPayload[];
   /**
@@ -277,6 +282,12 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
       const message = messages.append({ channelId: channel.id, meetingId: null,
         authorId: 'user', authorKind: 'user', role: 'user', content });
       return current.responder.handle(message, channel);
+    },
+    sendUserWhisperRow(channel: Channel, recipientId: string, content: string): Message {
+      const recipient = providers.get(recipientId);
+      if (!recipient) throw new Error(`Unknown whisper recipient ${recipientId}`);
+      return messages.appendUserWhisper({ channelId: channel.id, recipientId,
+        recipientName: recipient.displayName, content });
     },
     notices(channelId: string): unknown[] {
       return observer(channelId).filter((m) => m.role === 'system' && m.meta?.chatError !== undefined)

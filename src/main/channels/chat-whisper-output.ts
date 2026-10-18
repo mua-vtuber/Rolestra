@@ -1,10 +1,12 @@
 import {
   isChatPassMessage, isChatVoteResultMessage, type ChatErrorCode, type Message as ChannelMessage,
 } from '../../shared/message-types';
+import type { Message as ProviderMessage } from '../../shared/provider-types';
 import type { JsonSchema, StructuredOutputSpec } from '../../shared/structured-output-types';
 import { ChatCliInstructionsInsideWorkspaceError } from '../files/chat-cli-instructions';
 import { ProviderUsageLimitError } from '../providers/provider-usage-limit-error';
 import { CHAT_RESPONSE_MAX_BYTES } from './chat-limits';
+import { SystemRowInModelInputError } from './message-visibility';
 import { ParticipantAliasCollisionError } from './participant-alias';
 
 /**
@@ -224,7 +226,7 @@ export function roomOutputPersona(persona: string): string {
   return `${persona}\n\nRoom output: Answer every turn with exactly one JSON object and nothing else (no markdown, no extra keys).\n` +
     '- Room turn: {"public":"message"|null,"whispers":[{"recipientId":"ID","content":"message"}]}. "public" is said to everyone; null says nothing publicly. Each whisper goes privately to one listed participant, at most one per participant; [] sends none. {"public":null,"whispers":[]} passes the turn in silence.\n' +
     '- Private reply: {"reply":"message"|null}. It goes only to the other participant of that private exchange; null means you do not reply and ends the exchange. A private exchange can go back and forth a few times. A reply cannot whisper.\n' +
-    'Whispers are visible only to their two AI participants and the human observer. Never repeat private content in a public message.\n' +
+    'A whisper is private between its two participants (the user can be one of them); the human user sees every message. Never repeat private content in a public message.\n' +
     ROOM_SILENCE_RULES;
 }
 
@@ -299,6 +301,50 @@ export function privateReplyHint(senderName: string): string {
  */
 export function whisperThreadReplyHint(otherName: string): string {
   return `Private reply to ${JSON.stringify(otherName)}: they answered you. Reply again only if it still needs an answer; otherwise return {"reply":null}. Return {"reply":"message"} to answer only them. Do not start a new whisper. ${NO_FENCE_LINE}`;
+}
+
+/**
+ * The reply turn of the AI that received a user whisper (spec 2026-10-18
+ * 8-5-4). Its marker differs from "Private reply to " and "Room turn:" so a
+ * test model can tell the three turn kinds apart. Hints are not part of the
+ * session fingerprint.
+ */
+export function userWhisperReplyHint(): string {
+  return 'User whisper reply: the user whispered to you privately. Return {"reply":"message"} to answer only the user, or {"reply":null} to not answer. Other participants never see this exchange. Do not start a new whisper. ' +
+    NO_FENCE_LINE;
+}
+
+/**
+ * The one name every model input gives the user (spec 2026-10-18 8-5-1): the
+ * speaker label, both sides of a whisper label and the room-turn recipient
+ * list. The raw `user` id never reaches a model.
+ */
+export const MODEL_USER_SPEAKER_NAME = 'User';
+
+/**
+ * The single model-facing form of a stored row, shared by the API history
+ * (`dm-auto-responder.ts`) and the CLI input (`chat-session-coordinator.ts`).
+ *
+ * Whisper labels name both sides the same way as the speaker label, not by
+ * the names stored with the row: a stored name can predate a rename (e.g. the
+ * default "Claude Code") and would tell a model what the participant runs on
+ * (spec 2026-09-29 §C). The user side is {@link MODEL_USER_SPEAKER_NAME},
+ * chosen by the row's kind columns (`authorKind`, `whisper.recipientKind`),
+ * never by the id, so an AI registered as `user` is still named as a member.
+ * Stored system rows are excluded by the viewer SQL; one that still arrives
+ * is refused. A pass or vote-result row reads as its model line
+ * ({@link modelFacingBody}).
+ */
+export function toModelInputMessage(message: ChannelMessage,
+  speakerName: (authorId: string) => string): ProviderMessage {
+  if (message.role === 'system') throw new SystemRowInModelInputError(message.channelId, message.id);
+  const speaker = message.authorKind === 'user' ? MODEL_USER_SPEAKER_NAME : speakerName(message.authorId);
+  const whisper = message.visibility === 'whisper' ? message.whisper : undefined;
+  const recipient = whisper === undefined ? null
+    : whisper.recipientKind === 'user' ? MODEL_USER_SPEAKER_NAME : speakerName(whisper.recipientId);
+  const privacy = recipient === null ? '' : `[Private ${JSON.stringify(speaker)} → ${JSON.stringify(recipient)}]\n`;
+  return { role: message.role as 'user' | 'assistant',
+    content: `[Speaker: ${JSON.stringify(speaker)}]\n${privacy}${modelFacingBody(message)}` };
 }
 
 /** Bounds the output even when a transport ignores cancellation. */

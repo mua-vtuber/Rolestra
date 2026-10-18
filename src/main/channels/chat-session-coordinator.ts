@@ -7,8 +7,7 @@ import { ChatCliSessionMissingError, CliProvider } from '../providers/cli/cli-pr
 import { createProvider } from '../providers/factory';
 import { CHAT_HISTORY_LIMIT } from './chat-limits';
 import { ChatSessionRepository, type VisibleMessageSlice } from './chat-session-repository';
-import { collectChatOutput, isEmptyChatOutput, modelFacingBody } from './chat-whisper-output';
-import { SystemRowInModelInputError } from './message-visibility';
+import { collectChatOutput, isEmptyChatOutput, toModelInputMessage } from './chat-whisper-output';
 
 const MAX_IDLE_CLI_SESSIONS = 8;
 // W11: the real version marker of the room output contract is the
@@ -47,24 +46,13 @@ export interface ChatSessionTurn {
 }
 
 /**
- * Whisper labels name both sides the same way as the speaker label, not by
- * the names stored with the row: a stored name can predate a rename (e.g. the
- * default "Claude Code") and would tell a model what the participant runs on
- * (spec 2026-09-29 §C). The observer UI keeps showing the stored names.
- * Stored system rows are excluded by the viewer SQL; one that still arrives
- * is refused, never passed to the CLI. A pass row reads as the pass line
- * (`modelFacingBody`, spec 2026-10-01 F1-4).
+ * CLI input rows in the one model-facing form shared with the API history
+ * (`toModelInputMessage`): current names in labels (the observer UI keeps
+ * showing the stored names), "User" for the user, and a stored system row
+ * refused instead of passed to the CLI.
  */
 function toProviderMessages(messages: ChannelMessage[], speakerName: (id: string) => string): ProviderMessage[] {
-  return messages.map((message) => {
-    if (message.role === 'system') throw new SystemRowInModelInputError(message.channelId, message.id);
-    const speaker = message.authorKind === 'user' ? 'User' : speakerName(message.authorId);
-    const privacy = message.visibility === 'whisper' && message.whisper
-      ? `[Private ${JSON.stringify(speaker)} → ${JSON.stringify(speakerName(message.whisper.recipientId))}]\n`
-      : '';
-    return { role: message.role as 'user' | 'assistant',
-      content: `[Speaker: ${JSON.stringify(speaker)}]\n${privacy}${modelFacingBody(message)}` };
-  });
+  return messages.map((message) => toModelInputMessage(message, speakerName));
 }
 
 /** Room-scoped CLI clones and crash-safe durable continuation checkpoints. */
