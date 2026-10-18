@@ -73,3 +73,70 @@ describe('observer-only chat failure notices (A4)', () => {
     expect(service.searchWithContext('passed', { channelId: 'room' }, OBSERVER)).toHaveLength(2);
   });
 });
+
+describe('user whispers (spec 2026-10-18 §12)', () => {
+  let db: Database.Database;
+  let service: MessageService;
+  const labels = new Map<string, string>();
+  const provider = (providerId: string): MessageViewer => ({ kind: 'provider', providerId });
+  const ids = (messages: Array<{ id: string }>) => messages.map((m) => labels.get(m.id) ?? m.id);
+
+  beforeEach(() => {
+    labels.clear();
+    db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    runMigrations(db, migrations);
+    // `user` is an AI registered under the id "user" (spec 7-2): it must never
+    // see whispers addressed to the human user.
+    for (const id of ['x', 'y', 'user']) insertProvider(db, id);
+    insertChannel(db, 'room', null, 'user');
+    db.prepare("INSERT INTO chat_rooms (channel_id, created_at, archived_at) VALUES ('room', 1, NULL)").run();
+    service = new MessageService(new MessageRepository(db));
+    const user = (content: string) => service.append({ channelId: 'room', meetingId: null,
+      authorId: 'user', authorKind: 'user', role: 'user', content });
+    const first = user('first public');
+    labels.set(first.id, 'p1');
+    const second = user('second public');
+    labels.set(second.id, 'p2');
+    // Whisper rows are the newest rows (F14), so a filter applied after LIMIT fails.
+    const uw = service.appendUserWhisper({ channelId: 'room', recipientId: 'x', recipientName: 'X',
+      content: 'secret from the user' });
+    labels.set(uw.id, 'uw');
+    const d = service.appendWhisper({ channelId: 'room', authorId: 'x', recipientId: 'user', recipientKind: 'user',
+      senderName: 'X', recipientName: 'user', content: 'secret reply to the user',
+      sourceMessageId: uw.id, replyToMessageId: uw.id, threadSeq: 2 });
+    labels.set(d.id, 'd');
+    const c = service.appendWhisper({ channelId: 'room', authorId: 'x', recipientId: 'user', recipientKind: 'user',
+      senderName: 'X', recipientName: 'user', content: 'secret first whisper to the user',
+      sourceMessageId: second.id });
+    labels.set(c.id, 'c');
+  });
+  afterEach(() => db.close());
+
+  const WHISPERS = ['uw', 'd', 'c'];
+
+  it('shows a user whisper, its reply and an AI whisper to the user only to that AI and the observer', () => {
+    expect(ids(service.listByChannel('room', {}, provider('x')))).toEqual(expect.arrayContaining(WHISPERS));
+    expect(ids(service.listByChannel('room', {}, provider('y'))).filter((id) => WHISPERS.includes(id))).toEqual([]);
+    expect(ids(service.listByChannel('room', {}, PUBLIC)).filter((id) => WHISPERS.includes(id))).toEqual([]);
+    expect(ids(service.listByChannel('room', {}, OBSERVER))).toEqual(expect.arrayContaining(WHISPERS));
+  });
+
+  it('never shows whispers addressed to the human user to an AI registered with the id "user"', () => {
+    expect(ids(service.listByChannel('room', {}, provider('user'))).filter((id) => WHISPERS.includes(id)))
+      .toEqual([]);
+    expect(service.search('secret', { channelId: 'room' }, provider('user'))).toEqual([]);
+  });
+
+  it('filters user whispers before LIMIT for the third AI', () => {
+    expect(ids(service.listByChannel('room', { limit: 2 }, provider('y')))).toEqual(['p2', 'p1']);
+    expect(ids(service.listByChannel('room', { limit: 2 }, provider('user')))).toEqual(['p2', 'p1']);
+    expect(ids(service.listByChannel('room', { limit: 3 }, provider('x')))).toEqual(['c', 'd', 'uw']);
+  });
+
+  it('leaves user whispers out of model search for the third AI', () => {
+    expect(service.search('secret', { channelId: 'room' }, provider('y'))).toEqual([]);
+    expect(service.searchWithContext('secret', { channelId: 'room' }, provider('y'))).toEqual([]);
+    expect(ids(service.search('secret', { channelId: 'room' }, provider('x'))).sort()).toEqual([...WHISPERS].sort());
+  });
+});

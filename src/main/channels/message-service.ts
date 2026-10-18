@@ -64,11 +64,14 @@ import {
 } from '../../shared/message-types';
 import type { MessageSearchHit } from '../../shared/message-search-types';
 import { tryGetLogger } from '../log/logger-accessor';
+import { CHAT_USER_MESSAGE_MAX_CHARS } from '../../shared/chat-message-limits';
 import { CHAT_RESPONSE_MAX_BYTES } from './chat-limits';
 import { MessageRepository } from './message-repository';
-import {
-  WHISPER_THREAD_FIRST_REPLY_SEQ, WHISPER_THREAD_ROOT_SEQ, isWhisperThreadReplySeq, whisperThreadStep,
-} from './whisper-thread';
+import { whisperThreadSeqFor } from './whisper-append-rules';
+import { WHISPER_THREAD_ROOT_SEQ } from './whisper-thread';
+
+/** Row checks read whisper roots and sources regardless of who may see them. */
+const OBSERVER_VIEWER: MessageViewer = { kind: 'observer' };
 
 // ── Error hierarchy ────────────────────────────────────────────────────
 
@@ -255,6 +258,17 @@ export type AppendWhisperInput = {
   | { replyToMessageId: string; threadSeq: number }
 );
 
+/**
+ * A whisper the user sends to one AI in a chat room (spec 2026-10-18 7-1).
+ * Main-only: the IPC layer resolves the room, recipient and name first.
+ */
+export interface AppendUserWhisperInput {
+  channelId: string;
+  recipientId: string;
+  recipientName: string;
+  content: string;
+}
+
 export interface ListByChannelInput {
   limit?: number;
   /** Exclusive upper bound on `createdAt` (newest-first cursor). */
@@ -381,66 +395,28 @@ export class MessageService extends EventEmitter {
       },
     });
 
-    // Emit is strictly a broadcast — listener failures must not rewrite
-    // the contract of `append()`, which is "row is saved, you get the
-    // Message back". Without this guard, a bad subscriber would propagate
-    // its error up the return path and the caller would never see the
-    // Message (even though the INSERT committed). We swallow the throw
-    // and log it so the listener bug is still observable.
-    try {
-      this.emit(MESSAGE_EVENT, message);
-    } catch (err) {
-      tryGetLogger()?.error({
-        component: 'message-service',
-        action: 'listener-error',
-        result: 'failure',
-        metadata: {
-          messageId: message.id,
-          channelId: message.channelId,
-          error: err instanceof Error ? err.message : String(err),
-        },
-      });
-    }
+    // Listener failures must not rewrite the contract of `append()`
+    // ("row is saved, you get the Message back"); see `broadcast`.
+    this.broadcast(message);
     return message;
   }
 
+  /**
+   * Stores an AI-written whisper (AI -> AI, or AI -> the user). Cheap shape
+   * checks run here; the thread and source rules live in
+   * `whisper-append-rules.ts`, and the insert trigger repeats both.
+   */
   appendWhisper(input: AppendWhisperInput): Message {
     this.roomGuard?.assertAppendAllowed(input.channelId);
-    if (!input.authorId || !input.recipientId || input.authorId === input.recipientId ||
+    if (!input.authorId || !input.recipientId ||
         !input.senderName.trim() || !input.recipientName.trim() ||
         !input.content.trim() || Buffer.byteLength(input.content, 'utf8') > CHAT_RESPONSE_MAX_BYTES) {
       throw new Error('Invalid whisper');
     }
-    const observer: MessageViewer = { kind: 'observer' };
-    const source = this.repo.get(input.sourceMessageId, observer);
-    if (!source || source.channelId !== input.channelId || source.authorKind !== 'user' ||
-        source.role !== 'user' || source.visibility === 'whisper') {
-      throw new Error('Invalid whisper source');
-    }
-    const replyToMessageId = input.replyToMessageId ?? null;
-    let threadSeq = WHISPER_THREAD_ROOT_SEQ;
-    if (replyToMessageId !== null) {
-      // Same checks as the 035 insert trigger, failing before SQLite does.
-      if (input.threadSeq === undefined || !isWhisperThreadReplySeq(input.threadSeq)) {
-        throw new Error('Invalid whisper reply');
-      }
-      threadSeq = input.threadSeq;
-      const root = this.repo.get(replyToMessageId, observer);
-      if (!root || root.channelId !== input.channelId ||
-          root.visibility !== 'whisper' || root.whisper?.replyToMessageId !== null ||
-          root.whisper.sourceMessageId !== input.sourceMessageId) {
-        throw new Error('Invalid whisper reply');
-      }
-      const step = whisperThreadStep({ rootSenderId: root.authorId, rootRecipientId: root.whisper.recipientId },
-        threadSeq);
-      if (input.authorId !== step.authorId || input.recipientId !== step.recipientId ||
-          (threadSeq > WHISPER_THREAD_FIRST_REPLY_SEQ &&
-            !this.repo.hasWhisperThreadMessage(replyToMessageId, threadSeq - 1))) {
-        throw new Error('Invalid whisper reply');
-      }
-    } else if (input.threadSeq !== undefined) {
-      throw new Error('Invalid whisper');
-    }
+    const threadSeq = whisperThreadSeqFor(input, {
+      get: (id) => this.repo.get(id, OBSERVER_VIEWER),
+      hasWhisperThreadMessage: (rootId, seq) => this.repo.hasWhisperThreadMessage(rootId, seq),
+    });
     const message: Message = {
       id: randomUUID(), channelId: input.channelId, meetingId: null,
       authorId: input.authorId, authorKind: 'member', role: 'assistant',
@@ -448,9 +424,60 @@ export class MessageService extends EventEmitter {
       visibility: 'whisper',
       whisper: { recipientId: input.recipientId, recipientKind: input.recipientKind, senderName: input.senderName,
         recipientName: input.recipientName, sourceMessageId: input.sourceMessageId,
-        replyToMessageId, threadSeq },
+        replyToMessageId: input.replyToMessageId ?? null, threadSeq },
     };
     this.repo.insert(message);
+    this.broadcast(message);
+    return message;
+  }
+
+  /**
+   * Stores a whisper the user sends to one AI in a chat room (spec
+   * 2026-10-18 7-1, case B of migration 041): thread position 1 whose
+   * source is the row itself. The user side name stores the fixed literal
+   * `user`, never a sentence (CLAUDE.md rule 5).
+   *
+   * `withinTransaction` runs in the same SQLite transaction as the INSERT
+   * (the caller records the reply call state there), so either both writes
+   * land or neither does. The `'message'` event goes out only after the
+   * transaction committed.
+   */
+  appendUserWhisper(input: AppendUserWhisperInput, withinTransaction?: (message: Message) => void): Message {
+    this.roomGuard?.assertAppendAllowed(input.channelId);
+    if (!input.recipientId || input.recipientId === USER_AUTHOR_LITERAL || !input.recipientName.trim() ||
+        !input.content.trim() || input.content.length > CHAT_USER_MESSAGE_MAX_CHARS) {
+      throw new Error('Invalid whisper');
+    }
+    const id = randomUUID();
+    const message: Message = {
+      id, channelId: input.channelId, meetingId: null,
+      authorId: USER_AUTHOR_LITERAL, authorKind: 'user', role: 'user',
+      content: input.content, meta: null, createdAt: Date.now(),
+      visibility: 'whisper',
+      whisper: { recipientId: input.recipientId, recipientKind: 'member', senderName: USER_AUTHOR_LITERAL,
+        recipientName: input.recipientName, sourceMessageId: id, replyToMessageId: null,
+        threadSeq: WHISPER_THREAD_ROOT_SEQ },
+    };
+    this.repo.transaction(() => {
+      this.repo.insert(message);
+      withinTransaction?.(message);
+    });
+    tryGetLogger()?.info({
+      component: 'message',
+      action: 'append-user-whisper',
+      result: 'success',
+      metadata: { messageId: message.id, channelId: message.channelId, contentLength: message.content.length },
+    });
+    this.broadcast(message);
+    return message;
+  }
+
+  /**
+   * Emit is strictly a broadcast: the row is already saved, so a failing
+   * listener must not turn a successful append into a thrown error. The
+   * failure is logged so the listener bug stays observable.
+   */
+  private broadcast(message: Message): void {
     try {
       this.emit(MESSAGE_EVENT, message);
     } catch (err) {
@@ -465,7 +492,6 @@ export class MessageService extends EventEmitter {
         },
       });
     }
-    return message;
   }
 
   /**

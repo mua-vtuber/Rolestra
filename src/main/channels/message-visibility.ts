@@ -43,10 +43,20 @@ export class SystemRowInModelInputError extends Error {
 }
 
 /**
- * Who may know a row exists: everyone for public rows, only the two AI
- * participants for a whisper. Checkpoint cursors are validated with this
- * alone, so a cursor saved on a system row (before system rows left model input)
- * still resumes its session instead of rebuilding it.
+ * Who may know a row exists: everyone for public rows; for a whisper, the
+ * observer and the AI that wrote it or received it. Checkpoint cursors are
+ * validated with this alone, so a cursor saved on a system row (before
+ * system rows left model input) still resumes its session instead of
+ * rebuilding it.
+ *
+ * A provider viewer matches a whisper only as an AI: the author side needs
+ * `author_kind = 'member'` and the recipient side needs
+ * `whisper_recipient_kind = 'member'` (migration 041, spec 2026-10-18 7-2,
+ * §12). The kind columns are checked together with the id, so an id string
+ * that happens to equal another one (an AI registered under the id `user`,
+ * the literal of the human user) never leaks a user whisper to that AI.
+ * Every whisper stored before 041 went from one AI to another, so existing
+ * AIs see the same rows as before.
  */
 export function messageAudienceSql(
   alias: string,
@@ -60,7 +70,8 @@ export function messageAudienceSql(
   return {
     predicate: `(${alias}.visibility = 'public' OR (` +
       `${alias}.visibility = 'whisper' AND (` +
-      `${alias}.author_id = ? OR ${alias}.whisper_recipient_id = ?)))`,
+      `(${alias}.author_kind = 'member' AND ${alias}.author_id = ?) OR ` +
+      `(${alias}.whisper_recipient_kind = 'member' AND ${alias}.whisper_recipient_id = ?))))`,
     params: [viewer.providerId, viewer.providerId],
   };
 }

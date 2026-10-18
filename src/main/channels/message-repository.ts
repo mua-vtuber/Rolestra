@@ -163,6 +163,9 @@ export interface SearchOptions {
 export class MessageRepository {
   constructor(private readonly db: Database.Database) {}
 
+  /** Runs `fn` in one SQLite transaction; a throw rolls every write back. */
+  transaction<T>(fn: () => T): T { return this.db.transaction(fn)(); }
+
   /**
    * Inserts a fully-populated message row. Caller is responsible for
    * generating `id` (UUID) and `createdAt` (epoch ms). `meta` is

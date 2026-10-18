@@ -36,7 +36,7 @@ describe('ChatSessionCoordinator', () => {
       meeting_id TEXT, author_id TEXT NOT NULL, author_kind TEXT NOT NULL,
       role TEXT NOT NULL, content TEXT NOT NULL, meta_json TEXT, created_at INTEGER NOT NULL,
       visibility TEXT NOT NULL DEFAULT 'public', whisper_recipient_id TEXT,
-      whisper_sender_name TEXT, whisper_recipient_name TEXT,
+      whisper_recipient_kind TEXT, whisper_sender_name TEXT, whisper_recipient_name TEXT,
       whisper_source_message_id TEXT, whisper_reply_to_message_id TEXT);
       CREATE TABLE cli_chat_sessions (channel_id TEXT NOT NULL, provider_id TEXT NOT NULL,
       session_id TEXT NOT NULL, context_fingerprint TEXT NOT NULL,
