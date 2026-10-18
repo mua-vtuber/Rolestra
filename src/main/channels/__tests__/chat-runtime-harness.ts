@@ -28,6 +28,8 @@ import { GeneralChannelRepository } from '../general-channel-repository';
 import { GeneralChannelService, type GeneralClosedEvent } from '../general-channel-service';
 import { MessageRepository } from '../message-repository';
 import { MessageService } from '../message-service';
+import { reportInterruptedUserWhisperReplies } from '../user-whisper-recovery';
+import { UserWhisperService } from '../user-whisper-service';
 
 export interface ModelCall {
   providerId: string;
@@ -79,6 +81,19 @@ export const roomTurn = (publicText: string | null,
       return { recipientId: alias, content };
     }) });
   };
+/** A room turn that whispers to the user by the alias its hint lists under the name "User". */
+export const whisperToUser = (...contents: string[]): ModelStep => async function* (call) {
+  const alias = hintParticipants(call).find((item) => item.name === 'User')?.id;
+  if (alias === undefined) throw new Error(`Hint for ${call.providerId} does not list the user`);
+  yield JSON.stringify({ public: null, whispers: contents.map((content) => ({ recipientId: alias, content })) });
+};
+/** Every string a model could read from one call. */
+export function modelFacingText(call: ModelCall): string {
+  return [
+    ...call.messages.map((m) => m.content), call.persona, hintOf(call) ?? '',
+    JSON.stringify(call.options?.structuredOutput ?? null),
+  ].join('\n');
+}
 export const publicReply = (content: string): ModelStep => roomTurn(content);
 export const whisperTo = (recipientId: string, content: string): ModelStep =>
   roomTurn(null, [[recipientId, content]]);
@@ -104,6 +119,8 @@ export interface ChatRuntime {
   /** Global general channel lifecycle; call `provisionOnFirstRun()` to create it. */
   general: GeneralChannelService;
   messages: MessageService;
+  /** The send service the app's `chat:send-whisper` uses (spec 2026-10-18 8-2). */
+  whispers: UserWhisperService;
   coordinator: ChatSessionCoordinator;
   responder: DmAutoResponder;
   providers: Map<string, BaseProvider>;
@@ -121,10 +138,9 @@ export interface ChatRuntime {
    */
   sendUserWhisperRow(channel: Channel, recipientId: string, content: string): Message;
   /**
-   * Sends a user whisper the way the app does (spec 2026-10-18 8-2): the row
-   * and its `running` reply-status row in one transaction, then the
-   * recipient's reply call. Resolves with the stored whisper once the reply
-   * call ended.
+   * Sends a user whisper the way the app does (spec 2026-10-18 8-2), through
+   * `whispers.send`. Resolves with the stored whisper once the reply call
+   * that send started ended.
    */
   sendWhisper(channel: Channel, recipientId: string, content: string): Promise<Message>;
   /** Reply-call status rows of user whispers (`chat_user_whisper_replies`). */
@@ -151,7 +167,8 @@ export interface ChatRuntime {
   /**
    * Simulates an app crash and relaunch on the same database: the old
    * responder is abandoned mid-call, a fresh one takes over, and running
-   * rounds are interrupted exactly as bootstrap/chat-event-bridges.ts does.
+   * rounds and user whisper replies are interrupted (the replies reported)
+   * exactly as bootstrap/chat-event-bridges.ts does.
    */
   restart(): void;
   roundStatus(userMessageId: string): string | null;
@@ -252,6 +269,16 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
     return { coordinator, responder };
   };
   let current = buildResponder();
+  // The reply call each send started, by whisper id, so `sendWhisper` waits for its own call only.
+  const replyCalls = new Map<string, Promise<void>>();
+  const whispers = new UserWhisperService({
+    channels, rooms, providerLookup, messages, replies: userReplies,
+    responder: { replyToUserWhisper: (whisper, channel) => {
+      const call = current.responder.replyToUserWhisper(whisper, channel);
+      replyCalls.set(whisper.id, call);
+      return call;
+    } },
+  });
   // Same close wiring as bootstrap/chat-event-bridges.ts.
   rooms.on('closed', ({ channelId }: { channelId: string }) => current.responder.closeRoom(channelId));
   const dms = new DmChannelService(channels);
@@ -268,7 +295,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   });
 
   return {
-    db, channels, rooms, dms, general, messages, providers, calls, cooldowns, observer, activity, userReplies,
+    db, channels, rooms, dms, general, messages, whispers, providers, calls, cooldowns, observer, activity, userReplies,
     timeline: (channelId: string) => events.filter((event) => event.channelId === channelId).map((event) => event.step),
     passTurn(channel: Channel): Promise<void> {
       const message = passes.pass(channel.id);
@@ -276,7 +303,10 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
     },
     get coordinator() { return current.coordinator; },
     get responder() { return current.responder; },
-    restart(): void { current = buildResponder(); },
+    restart(): void {
+      current = buildResponder();
+      reportInterruptedUserWhisperReplies({ replies: userReplies, messages });
+    },
     roundStatus(userMessageId: string): string | null {
       const row = db.prepare('SELECT status FROM chat_whisper_rounds WHERE user_message_id = ?')
         .get(userMessageId) as { status: string } | undefined;
@@ -301,11 +331,10 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
         recipientName: recipient.displayName, content });
     },
     async sendWhisper(channel: Channel, recipientId: string, content: string): Promise<Message> {
-      const recipient = providers.get(recipientId);
-      if (!recipient) throw new Error(`Unknown whisper recipient ${recipientId}`);
-      const message = messages.appendUserWhisper({ channelId: channel.id, recipientId,
-        recipientName: recipient.displayName, content }, (stored) => userReplies.start(stored.id, channel.id));
-      await current.responder.replyToUserWhisper(message, channel);
+      const message = whispers.send({ channelId: channel.id, recipientProviderId: recipientId, content });
+      const call = replyCalls.get(message.id);
+      if (!call) throw new Error(`The send of whisper ${message.id} started no reply call`);
+      try { await call; } finally { replyCalls.delete(message.id); }
       return message;
     },
     notices(channelId: string): unknown[] {

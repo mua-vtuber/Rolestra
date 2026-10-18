@@ -10,8 +10,8 @@ import type { BaseProvider } from '../../providers/provider-interface';
 import { providerRegistry } from '../../providers/registry';
 import { participantAlias } from '../participant-alias';
 import {
-  createChatRuntime, hintOf, hintParticipants, publicReply, silentTurn, type ChatRuntime, type ModelCall,
-  type ModelStep,
+  createChatRuntime, hintOf, hintParticipants, modelFacingText, publicReply, silentTurn, whisperToUser,
+  type ChatRuntime,
 } from './chat-runtime-harness';
 
 let runtime: ChatRuntime | null = null;
@@ -22,27 +22,12 @@ afterEach(() => {
   for (const id of registered.splice(0)) providerRegistry.discardUnstarted(id);
 });
 
-/** A room turn that whispers to the user by the alias its hint lists under the name "User". */
-const whisperToUser = (...contents: string[]): ModelStep => async function* (call) {
-  const alias = hintParticipants(call).find((item) => item.name === 'User')?.id;
-  if (alias === undefined) throw new Error(`Hint for ${call.providerId} does not list the user`);
-  yield JSON.stringify({ public: null, whispers: contents.map((content) => ({ recipientId: alias, content })) });
-};
-
 /** Stores the D row: `authorId`'s answer to the user whisper `rootId`. */
 function storeReplyToUser(rt: ChatRuntime, channelId: string, authorId: string, rootId: string,
   content: string): void {
   rt.messages.appendWhisper({ channelId, authorId, recipientId: 'user', recipientKind: 'user',
     senderName: rt.providers.get(authorId)!.displayName, recipientName: 'user', content,
     sourceMessageId: rootId, replyToMessageId: rootId, threadSeq: 2 });
-}
-
-/** Every string a model could read from one call. */
-function modelFacingText(call: ModelCall): string {
-  return [
-    ...call.messages.map((m) => m.content), call.persona, hintOf(call) ?? '',
-    JSON.stringify(call.options?.structuredOutput ?? null),
-  ].join('\n');
 }
 
 describe.each(['api', 'cli'] as const)('user whisper labels in model input (%s runtime)', (kind) => {

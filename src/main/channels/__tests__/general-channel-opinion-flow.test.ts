@@ -264,6 +264,26 @@ describe('GeneralChannelOpinionFlow', () => {
       }));
       expect(postFromGeneralChannel).not.toHaveBeenCalled();
     });
+    it('does not register an opinion card from a user whisper', () => {
+      const room = mkChannel({ id: 'room', kind: 'user', name: 'Room' });
+      const postFromGeneralChannel = vi.fn();
+      const flow = new GeneralChannelOpinionFlow({
+        channelService: { get: () => room },
+        messageService: { append: vi.fn() },
+        opinionService: { postFromGeneralChannel } as Pick<OpinionService, 'postFromGeneralChannel'>,
+        roomService: { get: () => ({ archivedAt: null }) },
+      });
+      const text = '[##비밀 안건] 제목';
+      flow.onMessage(mkMessage({
+        channelId: 'room', content: text, visibility: 'whisper',
+        whisper: { recipientId: 'bob', recipientKind: 'member', senderName: 'user', recipientName: 'Bob',
+          sourceMessageId: 'm-1', replyToMessageId: null, threadSeq: 1 },
+      }));
+      expect(postFromGeneralChannel).not.toHaveBeenCalled();
+      // The same text said in public does become a card.
+      flow.onMessage(mkMessage({ channelId: 'room', content: text, visibility: 'public' }));
+      expect(postFromGeneralChannel).toHaveBeenCalledOnce();
+    });
     it('service throw → listener swallow (throw 안 함)', () => {
       const { flow, postFromGeneralChannel } = makeFlow(mkChannel());
       postFromGeneralChannel.mockImplementation(() => {

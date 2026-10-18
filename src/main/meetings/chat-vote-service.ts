@@ -14,7 +14,7 @@ import { maskSecrets } from '../log/mask-secrets';
 import {
   CHAT_HISTORY_LIMIT, CHAT_RESPONSE_MAX_BYTES, CHAT_RESPONSE_TIMEOUT_MS, LOG_ERROR_CAUSE_MAX_CHARS,
 } from '../channels/chat-limits';
-import { modelFacingBody, unwrapSingleJsonFence } from '../channels/chat-whisper-output';
+import { MODEL_USER_SPEAKER_NAME, modelFacingBody, unwrapSingleJsonFence } from '../channels/chat-whisper-output';
 import { withChatRuntimeRules } from '../members/persona-builder';
 import { participantAlias } from '../channels/participant-alias';
 import { describeChatFailure } from '../channels/chat-failure';
@@ -162,7 +162,7 @@ export class ChatVoteService {
         if (item.role === 'system') throw new SystemRowInModelInputError(opinion.channelId, null);
         return {
           role: item.role === 'assistant' ? 'assistant' : 'user',
-          content: `[Speaker: ${JSON.stringify(item.authorKind === 'user' ? 'User' :
+          content: `[Speaker: ${JSON.stringify(item.authorKind === 'user' ? MODEL_USER_SPEAKER_NAME :
             snapshots.find((part) => part.providerId === item.authorId)?.displayName
               ?? participantAlias(opinion.channelId, item.authorId))}]\n${modelFacingBody(item)}`,
         };

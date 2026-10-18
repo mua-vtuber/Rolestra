@@ -2,12 +2,12 @@ import { BrowserWindow } from 'electron';
 import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, DmAutoResponder } from '../channels/dm-auto-responder';
 import { ChatSessionCoordinator } from '../channels/chat-session-coordinator';
 import { ChatSessionRepository } from '../channels/chat-session-repository';
-import { ChatUserWhisperReplyRepository } from '../channels/chat-user-whisper-reply-repository';
 import { ChatWhisperRoundRepository } from '../channels/chat-whisper-round-repository';
 import type { DmClosedEvent } from '../channels/dm-channel-service';
 import type { GeneralClosedEvent } from '../channels/general-channel-service';
 import { getDatabase } from '../database/connection';
 import { GeneralChannelOpinionFlow } from '../channels/general-channel-opinion-flow';
+import { reportInterruptedUserWhisperReplies } from '../channels/user-whisper-recovery';
 import { tryGetLogger } from '../log/logger-accessor';
 import { providerRegistry } from '../providers/registry';
 import { StreamBridge } from '../streams/stream-bridge';
@@ -18,6 +18,10 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
   const chatRoomService = services.chatRoomService;
   const roundRepository = new ChatWhisperRoundRepository(getDatabase());
   roundRepository.interruptRunning();
+  // No reply call outlives the app: cut-off replies get their notice now (spec 2026-10-18 8-6).
+  reportInterruptedUserWhisperReplies({
+    replies: services.chatUserWhisperReplyRepository, messages: services.messageService,
+  });
   const responder = new DmAutoResponder({
     channelService: services.channelService,
     messageService: services.messageService,
@@ -28,7 +32,7 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
     consensusPath: () => services.arenaRoot.consensusPath(),
     roomService: chatRoomService,
     roundRepository,
-    userWhisperReplies: new ChatUserWhisperReplyRepository(getDatabase()),
+    userWhisperReplies: services.chatUserWhisperReplyRepository,
     cliSessionCoordinator: chatRoomService
       ? new ChatSessionCoordinator(new ChatSessionRepository(getDatabase()), services.chatCliInstructionsDir)
       : undefined,
@@ -73,7 +77,10 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
     try {
       const channel = services.channelService.get(message.channelId);
       if (!channel) return;
+      // Only public user rows start rounds: a user whisper starts its own
+      // reply call through UserWhisperService (spec 2026-10-18 8-2).
       if (
+        message.visibility === 'public' &&
         message.authorKind === 'user' &&
         message.role === 'user' &&
         (channel.kind === 'system_general' || channel.kind === 'dm' ||

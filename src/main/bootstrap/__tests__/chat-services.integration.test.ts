@@ -6,6 +6,7 @@ import { ArenaRootService } from '../../arena/arena-root-service';
 import { ChannelRepository } from '../../channels/channel-repository';
 import { closeDatabase, getDatabase, initDatabaseRoot } from '../../database/connection';
 import { runMigrations } from '../../database/migrator';
+import { insertChannel, insertProvider } from '../../database/__tests__/_helpers';
 import { ProjectRepository } from '../../projects/project-repository';
 import { createChatServices } from '../chat-services';
 import type { Channel } from '../../../shared/channel-types';
@@ -78,6 +79,36 @@ describe('chat-only Main composition on an existing database', () => {
     expect('projectService' in second).toBe(false);
     expect('meetingService' in second).toBe(false);
     expect('executionService' in second).toBe(false);
+  });
+
+  it('writes a user whisper and its reply state on one connection, in one transaction', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rolestra-chat-main-'));
+    directories.push(directory);
+    const arena = new ArenaRootService({
+      getSettings: () => ({ arenaRoot: directory }),
+      updateSettings: () => undefined,
+    });
+    await arena.ensure();
+    initDatabaseRoot(arena);
+    runMigrations();
+    const services = createChatServices(arena, asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test'));
+    const db = getDatabase();
+    insertProvider(db, 'x');
+    insertChannel(db, 'room', null, 'user');
+    db.prepare('INSERT INTO chat_rooms (channel_id, created_at) VALUES (?, 1)').run('room');
+    const replies = services.chatUserWhisperReplyRepository;
+    const send = (content: string, after?: () => void) => services.messageService.appendUserWhisper(
+      { channelId: 'room', recipientId: 'x', recipientName: 'X', content },
+      (stored) => { replies.start(stored.id, 'room'); after?.(); },
+    );
+
+    // Another connection could neither see the uncommitted whisper (foreign key) nor write under its lock.
+    const stored = send('kept');
+    expect(replies.status(stored.id)).toBe('running');
+    expect(() => send('rolled back', () => { throw new Error('crash after the state row'); }))
+      .toThrow('crash after the state row');
+    expect(db.prepare("SELECT count(*) AS n FROM messages WHERE content = 'rolled back'").get()).toEqual({ n: 0 });
+    expect(db.prepare('SELECT count(*) AS n FROM chat_user_whisper_replies').get()).toEqual({ n: 1 });
   });
 
   it('does not create the general channel again after the user deleted it', async () => {

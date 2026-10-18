@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { runMigrations } from '../../database/migrator';
 import { migrations } from '../../database/migrations';
 import { ChatWhisperRoundRepository } from '../chat-whisper-round-repository';
+import { createChatRuntime } from './chat-runtime-harness';
 
 describe('ChatWhisperRoundRepository', () => {
   it('claims only a persisted user message once and never replays after interruption', () => {
@@ -21,6 +22,20 @@ describe('ChatWhisperRoundRepository', () => {
       expect(rounds.status('room', 'user-1')).toBe('interrupted');
       expect(rounds.claim('room', 'user-1')).toBe(false);
     } finally { db.close(); }
+  });
+
+  it('refuses to claim a user whisper row', () => {
+    const rt = createChatRuntime({ api: ['x', 'y'] });
+    try {
+      const room = rt.createRoom('Room', ['x', 'y']);
+      const whisper = rt.sendUserWhisperRow(room, 'x', 'private');
+      const publicRow = rt.messages.append({ channelId: room.id, meetingId: null, authorId: 'user',
+        authorKind: 'user', role: 'user', content: 'public' });
+      const rounds = new ChatWhisperRoundRepository(rt.db);
+      expect(rounds.claim(room.id, whisper.id)).toBe(false);
+      expect(rounds.status(room.id, whisper.id)).toBeNull();
+      expect(rounds.claim(room.id, publicRow.id)).toBe(true);
+    } finally { rt.close(); }
   });
 
   it('cascades claims on channel deletion', () => {

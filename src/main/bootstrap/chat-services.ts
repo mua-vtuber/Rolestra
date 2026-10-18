@@ -6,6 +6,7 @@ import { ChannelService } from '../channels/channel-service';
 import { ChannelSummaryRepository } from '../channels/channel-summary-repository';
 import { ChatRoomRepository } from '../channels/chat-room-repository';
 import { ChatRoomService } from '../channels/chat-room-service';
+import { ChatUserWhisperReplyRepository } from '../channels/chat-user-whisper-reply-repository';
 import { DmChannelService } from '../channels/dm-channel-service';
 import { GeneralChannelRepository } from '../channels/general-channel-repository';
 import { GeneralChannelService } from '../channels/general-channel-service';
@@ -40,6 +41,12 @@ export interface ChatServices {
   /** Global general channel: created on first run only, deletable (spec 2026-10-08 F1). */
   generalChannelService: GeneralChannelService;
   messageService: MessageService;
+  /**
+   * Reply-call state of user whispers (spec 2026-10-18 8-6). Built on the
+   * same `Database` as the message repository: `appendUserWhisper` writes
+   * the whisper and its `running` row in one transaction of that connection.
+   */
+  chatUserWhisperReplyRepository: ChatUserWhisperReplyRepository;
   opinionService: OpinionService;
   opinionRepository: OpinionRepository;
   chatVoteService: ChatVoteService;
@@ -171,6 +178,7 @@ export function createChatServices(arenaRoot: ArenaRootService, chatCliInstructi
     dmChannelService: new DmChannelService(channelService),
     generalChannelService,
     messageService,
+    chatUserWhisperReplyRepository: new ChatUserWhisperReplyRepository(db),
     opinionService: new OpinionService(opinionRepository, assertChatCardChannel),
     opinionRepository,
     chatVoteService,

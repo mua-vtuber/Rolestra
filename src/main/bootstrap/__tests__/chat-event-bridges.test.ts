@@ -38,10 +38,74 @@ const general = { id: 'general', kind: 'system_general', projectId: null } as Ch
 const work = { id: 'work', kind: 'user', projectId: 'old-project' } as Channel;
 const userMessage = (channelId: string): Message => ({
   id: 'message-1', channelId, meetingId: null, authorId: 'user',
-  authorKind: 'user', role: 'user', content: 'hello', meta: null, createdAt: 1,
+  authorKind: 'user', role: 'user', content: 'hello', meta: null, createdAt: 1, visibility: 'public',
 });
 
+/** No reply call was running when the app last ended. */
+const noUserWhisperReplies = () => ({
+  interruptRunningAtStartup: vi.fn((): unknown[] => []), finish: vi.fn(), interruptChannel: vi.fn(),
+});
+
+/** Fake services for the global general channel, whose message events reach the listener. */
+function generalServices(messages: EventEmitter, append: ReturnType<typeof vi.fn>,
+  replies = noUserWhisperReplies()): ChatServices {
+  return {
+    channelService: {
+      get: (id: string) => id === 'general' ? general : work,
+      listMembers: () => [{ providerId: 'bot' }],
+      setConversationArchiveLifecycle: vi.fn(),
+    },
+    dmChannelService: new DmChannelService({ get: () => null, delete: vi.fn() }),
+    generalChannelService: new EventEmitter(),
+    messageService: Object.assign(messages, {
+      append, listByChannel: () => [userMessage('general')],
+    }),
+    memberProfileService: Object.assign(new EventEmitter(), {
+      getProfile: () => ({ characterSheet: 'Role: friend\nPersonality: warm\nExpertise: chat' }),
+    }),
+    opinionService: { postFromGeneralChannel: vi.fn() },
+    chatVoteService: { interruptChannel: vi.fn() },
+    chatUserWhisperReplyRepository: replies,
+    arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
+  } as unknown as ChatServices;
+}
+
 describe('active chat event wiring', () => {
+  it('does not start a round from a user whisper row', async () => {
+    mocks.send.mockClear();
+    mocks.streamCompletion.mockClear();
+    const messages = new EventEmitter();
+    const append = vi.fn();
+    const services = generalServices(messages, append);
+    const responder = wireChatMessageFlows(services);
+    createChatStreamBridge(services, responder);
+
+    services.messageService.emit('message', { ...userMessage('general'), visibility: 'whisper',
+      whisper: { recipientId: 'bot', recipientKind: 'member', senderName: 'user', recipientName: 'Bot',
+        sourceMessageId: 'message-1', replyToMessageId: null, threadSeq: 1 } } satisfies Message);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(mocks.streamCompletion).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
+    expect(responder.hasActiveRound('general')).toBe(false);
+    expect(mocks.send.mock.calls.filter(([type]) => type === 'stream:chat-round')).toEqual([]);
+    // The row itself still reaches the window.
+    expect(mocks.send).toHaveBeenCalledWith('stream:channel-message', expect.any(Object));
+  });
+
+  it('reports user whisper replies the last run cut off before any message flows', () => {
+    const replies = noUserWhisperReplies();
+    replies.interruptRunningAtStartup.mockReturnValueOnce([
+      { whisperMessageId: 'w1', channelId: 'room', recipientProviderId: 'bot' },
+    ]);
+    const append = vi.fn();
+    wireChatMessageFlows(generalServices(new EventEmitter(), append, replies));
+
+    expect(replies.interruptRunningAtStartup).toHaveBeenCalledOnce();
+    expect(append).toHaveBeenCalledWith({ channelId: 'room', meetingId: null, authorId: 'bot',
+      authorKind: 'member', role: 'system', content: 'reply_interrupted', meta: { chatError: 'reply_interrupted' } });
+  });
+
   it('streams a general reply while ignoring archived project messages', async () => {
     const messages = new EventEmitter();
     const append = vi.fn((input: Omit<Message, 'id' | 'createdAt' | 'meta'>) => {
@@ -65,6 +129,7 @@ describe('active chat event wiring', () => {
       }),
       opinionService: { postFromGeneralChannel: vi.fn() },
       chatVoteService: { interruptChannel: vi.fn() },
+      chatUserWhisperReplyRepository: noUserWhisperReplies(),
       arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
     } as unknown as ChatServices;
     const responder = wireChatMessageFlows(services);
@@ -130,6 +195,7 @@ describe('active chat event wiring', () => {
       }),
       opinionService: { postFromGeneralChannel: vi.fn() },
       chatVoteService: { interruptChannel: vi.fn() },
+      chatUserWhisperReplyRepository: noUserWhisperReplies(),
       arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
     } as unknown as ChatServices;
     const responder = wireChatMessageFlows(services);
@@ -181,6 +247,7 @@ describe('active chat event wiring', () => {
       }),
       opinionService: { postFromGeneralChannel: vi.fn() },
       chatVoteService: { interruptChannel: vi.fn() },
+      chatUserWhisperReplyRepository: noUserWhisperReplies(),
       arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
     } as unknown as ChatServices;
     wireChatMessageFlows(services);
