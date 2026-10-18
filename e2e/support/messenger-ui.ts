@@ -50,3 +50,39 @@ export async function createRoom(page: Page, name: string, providerIds: string[]
   await expect(page.getByTestId('thread')).toHaveAttribute('data-channel-id', room.id);
   return room.id;
 }
+
+/**
+ * Sends a user whisper the way a user does (spec 2026-10-18 user-whispers
+ * 10-1): a leading "@" opens the participant list, picking `name` draws its
+ * chip and turns the composer into whisper input, then the body goes out
+ * with Enter. Checks the chip state before sending and the cleared composer
+ * after.
+ */
+export async function whisperTo(page: Page, name: string, text: string): Promise<void> {
+  const textarea = page.getByTestId('composer-textarea');
+  await textarea.fill('@');
+  await expect(page.getByTestId('composer-whisper-list')).toBeVisible();
+  await page.getByTestId('composer-whisper-option').filter({ hasText: name }).click();
+  await expectWhisperChip(page, name);
+  await textarea.fill(text);
+  await textarea.press('Enter');
+  await expect(textarea).toHaveValue('');
+  await expect(textarea).toHaveAttribute('data-whisper', 'false');
+  await expect(page.getByTestId('composer-whisper-chip')).toHaveCount(0);
+}
+
+/** The composer shows `name`'s whisper chip and its whisper state. */
+export async function expectWhisperChip(page: Page, name: string): Promise<void> {
+  await expect(page.getByTestId('composer-whisper-chip')).toHaveText(`@${name}`);
+  await expect(page.getByTestId('composer-textarea')).toHaveAttribute('data-whisper', 'true');
+  await expect(page.getByTestId('composer-whisper-mode')).toHaveText(new RegExp(`^(귓속말|Whisper): ${escapeRegExp(name)}$`));
+}
+
+/** Every rendered whisper message (one per row in both layouts). */
+export function whisperRows(page: Page): Locator {
+  return page.locator('[data-testid="message"][data-visibility="whisper"]');
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

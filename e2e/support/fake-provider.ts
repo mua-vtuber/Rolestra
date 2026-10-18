@@ -10,10 +10,16 @@
  *   on a later reply hint ("they answered you", spec 2026-10-01 F2-5)
  *   `e2e-whisper-a` answers once more and every other model answers null, so
  *   an A→B whisper thread is exactly three rows long.
+ * - The user-whisper reply hint (spec 2026-10-18 13-2), read before the
+ *   private reply hint: `e2e-whisper-b` answers with a fixed text, every
+ *   other model (the `e2e-silent-*` ones included) answers `{"reply":null}`.
  * - `e2e-silent-*`: stays silent on every room turn (spec 2026-10-01 F3).
  * - A pass-round hint (spec 2026-10-01 F1-4): a public line naming the model.
  * - `e2e-whisper-a` with the root marker: whispers to the configured name,
  *   picking that participant's opaque alias from the hint (spec 2026-09-29 §C).
+ * - `e2e-whisper-user` on a room turn whose latest user message holds
+ *   {@link E2E_WHISPER_TO_USER}: whispers to the user, picking the alias the
+ *   hint lists under the name "User" (spec 2026-10-18 8-5-3).
  * - `e2e-busy`: answers HTTP 503, like a crowded service (spec 2026-10-08 F3).
  * - Anything else: a fixed public or plain reply.
  *
@@ -65,6 +71,21 @@ const PRIVATE_REPLY_MARKER = 'Private reply to ';
 const THREAD_CONTINUATION_MARKER = 'they answered you.';
 const PASS_ROUND_MARKER = 'The user passed without adding anything.';
 const HINT_PARTICIPANTS_MARKER = 'at most once each: ';
+/** Head of `userWhisperReplyHint()`; it differs from the two markers above. */
+export const USER_WHISPER_REPLY_MARKER = 'User whisper reply:';
+/** Name the room-turn hint lists the user under (`MODEL_USER_SPEAKER_NAME`). */
+const HINT_USER_NAME = 'User';
+
+/** A user message holding this makes `e2e-whisper-user` whisper to the user on its room turn. */
+export const E2E_WHISPER_TO_USER = 'E2E_WHISPER_TO_USER';
+
+/** Whisper texts the user-whisper spec asserts on. */
+export const E2E_USER_WHISPER_TEXT = {
+  toB: 'E2E_SECRET_U_TO_B',
+  bReply: 'E2E_B_ANSWERS_USER',
+  again: 'E2E_SECRET_U_AGAIN',
+  aiToUser: 'E2E_AI_TO_USER',
+} as const;
 
 /** Model that always answers HTTP 503 (a busy service). */
 export const E2E_BUSY_MODEL = 'e2e-busy';
@@ -120,6 +141,11 @@ function decideReply(body: ChatRequest, whisperRecipientName: string | null): st
   const latestUserMessage = body.messages.filter((message) => message.role === 'user').at(-1)?.content ?? '';
   if (body.model && VOTE_REPLIES[body.model] !== undefined &&
     has('Respond with only JSON {"opinion"')) return VOTE_REPLIES[body.model]!;
+  if (has(USER_WHISPER_REPLY_MARKER)) {
+    // Checked first: the room's output rules (in every group call) also name
+    // the "Room turn:" and private reply forms.
+    return JSON.stringify({ reply: body.model === 'e2e-whisper-b' ? E2E_USER_WHISPER_TEXT.bReply : null });
+  }
   const isPrivateReply = has(PRIVATE_REPLY_MARKER);
   const isGroup = isPrivateReply || has(ROOM_TURN_MARKER);
   const plainReply = plainReplyFor(latestUserMessage, body.model);
@@ -138,6 +164,11 @@ function decideReply(body: ChatRequest, whisperRecipientName: string | null): st
     const recipientId = hintParticipants(body.messages).find((item) => item.name === whisperRecipientName)?.id;
     if (!recipientId) throw new Error(`Room-turn hint does not list ${whisperRecipientName}`);
     return JSON.stringify({ public: null, whispers: [{ recipientId, content: E2E_WHISPER_TEXT.root }] });
+  }
+  if (isGroup && body.model === 'e2e-whisper-user' && latestUserMessage.includes(E2E_WHISPER_TO_USER)) {
+    const recipientId = hintParticipants(body.messages).find((item) => item.name === HINT_USER_NAME)?.id;
+    if (!recipientId) throw new Error(`Room-turn hint does not list ${HINT_USER_NAME}`);
+    return JSON.stringify({ public: null, whispers: [{ recipientId, content: E2E_USER_WHISPER_TEXT.aiToUser }] });
   }
   return isGroup ? JSON.stringify({ public: plainReply, whispers: [] }) : plainReply;
 }
