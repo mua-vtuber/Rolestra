@@ -49,6 +49,7 @@ export function toLastMessage(message: Message): ChannelSummaryLastMessage {
     whisper: whisper ? {
       senderName: whisper.senderName,
       recipientName: whisper.recipientName,
+      recipientKind: whisper.recipientKind,
       threadSeq: whisper.threadSeq,
       isReply: whisper.replyToMessageId !== null,
     } : null,

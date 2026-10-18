@@ -128,9 +128,21 @@ describe('ChannelSummaryRepository.listSummaries — last message and activity',
     const last = byId(new ChannelSummaryRepository(db).listSummaries(GENERAL_PARTICIPANTS), 'room-1').lastMessage;
     expect(last).toMatchObject({
       id: 'w1', visibility: 'whisper', content: null,
-      whisper: { senderName: 'AI-A', recipientName: 'AI-B', threadSeq: 1, isReply: false },
+      whisper: { senderName: 'AI-A', recipientName: 'AI-B', recipientKind: 'member', threadSeq: 1, isReply: false },
     });
     expect(JSON.stringify(last)).not.toContain('secret whisper text');
+  });
+
+  it('carries the recipient kind of a whisper last message', () => {
+    room('room-1', 'Room', [['ai-a', 'Alice']]);
+    clock += 1;
+    db.prepare(`INSERT INTO messages (id, channel_id, author_id, author_kind, role, content, created_at,
+        visibility, whisper_recipient_id, whisper_recipient_kind, whisper_sender_name, whisper_recipient_name,
+        whisper_source_message_id, whisper_reply_to_message_id, whisper_thread_seq)
+      VALUES ('uw1', 'room-1', 'user', 'user', 'user', 'psst', ?, 'whisper', 'ai-a', 'member', 'user', 'AI-A', 'uw1', NULL, 1)`)
+      .run(clock);
+    const last = byId(new ChannelSummaryRepository(db).listSummaries(GENERAL_PARTICIPANTS), 'room-1').lastMessage;
+    expect(last).toMatchObject({ authorKind: 'user', whisper: { recipientKind: 'member' } });
   });
 
   it('keeps notice and pass rows as codes', () => {

@@ -33,6 +33,7 @@ import {
   type ChannelSummaryParticipant,
 } from '../../shared/channel-summary-types';
 import type { MessageAuthorKind, MessageMeta, MessageRole } from '../../shared/message-types';
+import { storedWhisperRecipientKind } from './whisper-row';
 import { storedWhisperThreadSeq } from './whisper-thread';
 
 interface SummaryRow {
@@ -53,6 +54,7 @@ interface SummaryRow {
   visibility: 'public' | 'whisper' | null;
   whisper_sender_name: string | null;
   whisper_recipient_name: string | null;
+  whisper_recipient_kind: string | null;
   whisper_reply_to_message_id: string | null;
   whisper_thread_seq: number | null;
 }
@@ -113,6 +115,7 @@ function lastMessage(row: SummaryRow): ChannelSummaryLastMessage | null {
     whisper: whisper ? {
       senderName: row.whisper_sender_name ?? '',
       recipientName: row.whisper_recipient_name ?? '',
+      recipientKind: storedWhisperRecipientKind(row.last_id, row.whisper_recipient_kind),
       threadSeq: storedWhisperThreadSeq(row.last_id, row.whisper_thread_seq),
       isReply: row.whisper_reply_to_message_id !== null,
     } : null,
@@ -138,7 +141,7 @@ export class ChannelSummaryRepository {
                 ELSE substr(m.content, 1, ${CHANNEL_PREVIEW_MAX_CHARS}) END AS preview,
            CASE WHEN m.visibility = 'whisper' THEN NULL ELSE m.meta_json END AS meta_json,
            m.created_at AS last_created_at, m.visibility,
-           m.whisper_sender_name, m.whisper_recipient_name,
+           m.whisper_sender_name, m.whisper_recipient_name, m.whisper_recipient_kind,
            m.whisper_reply_to_message_id, m.whisper_thread_seq
       FROM visible v
       LEFT JOIN channel_read_state rs ON rs.channel_id = v.id

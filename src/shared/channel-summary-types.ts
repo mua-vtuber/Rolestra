@@ -14,6 +14,7 @@ import type {
   ChatSilenceNotice,
   MessageAuthorKind,
   MessageRole,
+  WhisperRecipientKind,
   CHAT_PASS_CODE,
 } from './message-types';
 import type { ChatVoteResult } from './chat-vote-types';
@@ -55,7 +56,13 @@ export interface ChannelSummaryLastMessage {
   /** Code fields when the row is a notice or a pass row, else `null`. */
   notice: ChannelSummaryNoticeMeta | null;
   /** Route of a whisper row (names as stored on the row), else `null`. */
-  whisper: { senderName: string; recipientName: string; threadSeq: number; isReply: boolean } | null;
+  whisper: {
+    senderName: string;
+    recipientName: string;
+    recipientKind: WhisperRecipientKind;
+    threadSeq: number;
+    isReply: boolean;
+  } | null;
 }
 
 export interface ChannelSummary {

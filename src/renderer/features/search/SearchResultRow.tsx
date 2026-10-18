@@ -11,6 +11,7 @@ import type { MouseEvent, ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { chatNoticeText } from '../messenger/chat-notice';
+import { whisperInvolvesUser, whisperRouteNames } from '../messenger/whisper-route';
 import type { MessageSearchHit } from '../../../shared/message-search-types';
 import { CHAT_WHISPER_THREAD_MAX_MESSAGES } from '../../../shared/chat-thread-limits';
 import { isChatVoteResultMessage } from '../../../shared/message-types';
@@ -50,6 +51,15 @@ export function SearchResultRow({
   const { t } = useTranslation();
   const createdAtLabel = new Date(hit.createdAt).toLocaleString(locale);
   const whisper = hit.visibility === 'whisper' ? hit.whisper : undefined;
+  const route = whisper ? { ...whisper, authorKind: hit.authorKind } : undefined;
+  const whisperNames = route ? whisperRouteNames(t, route) : undefined;
+  let whisperKind = t('messenger.whisper.label');
+  if (route && whisper && whisper.replyToMessageId !== null) {
+    whisperKind = whisperInvolvesUser(route)
+      ? t('messenger.whisper.userReplyLabel')
+      : t('messenger.whisper.threadReplyLabel', {
+        position: whisper.threadSeq, max: CHAT_WHISPER_THREAD_MAX_MESSAGES });
+  }
 
   const handleClick = (e: MouseEvent<HTMLButtonElement>): void => {
     e.preventDefault();
@@ -103,14 +113,14 @@ export function SearchResultRow({
       {whisper ? (
         <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5 text-xs text-whisper-fg">
           <span data-testid="search-result-whisper-kind" className="font-semibold">
-            {whisper.replyToMessageId === null
-              ? t('messenger.whisper.label')
-              : t('messenger.whisper.threadReplyLabel', {
-                position: whisper.threadSeq, max: CHAT_WHISPER_THREAD_MAX_MESSAGES })}
+            {whisperKind}
           </span>
           <span data-testid="search-result-whisper-route" className="min-w-0 break-words"
-            title={t('messenger.whisper.routeIdentity', { senderId: hit.authorId, recipientId: whisper.recipientId })}>
-            {whisper.senderName} {'→'} {whisper.recipientName}
+            title={t('messenger.whisper.routeIdentity', {
+              senderId: hit.authorKind === 'user' ? t('messenger.whisper.me') : hit.authorId,
+              recipientId: whisper.recipientKind === 'user' ? t('messenger.whisper.me') : whisper.recipientId,
+            })}>
+            {whisperNames?.sender} {'→'} {whisperNames?.recipient}
           </span>
           <span className="text-fg-muted">{t('messenger.whisper.observer')}</span>
         </div>

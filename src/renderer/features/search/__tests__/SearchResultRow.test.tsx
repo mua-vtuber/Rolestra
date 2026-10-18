@@ -85,6 +85,7 @@ describe('SearchResultRow', () => {
   it('identifies observer-only whisper search hits without interpreting names as HTML', () => {
     void i18next.changeLanguage('en');
     render(<SearchResultRow hit={hit({
+      authorId: 'prov-a', authorKind: 'member',
       visibility: 'whisper',
       whisper: { recipientId: 'prov-b', recipientKind: 'member', senderName: '<Alice>', recipientName: '<Bob>', sourceMessageId: 'user-1', replyToMessageId: null, threadSeq: 1 },
       snippet: '<mark>secret</mark>',
@@ -99,12 +100,33 @@ describe('SearchResultRow', () => {
   it('marks a private reply hit distinctly from the root whisper', () => {
     void i18next.changeLanguage('en');
     render(<SearchResultRow hit={hit({
+      authorId: 'prov-b', authorKind: 'member',
       visibility: 'whisper',
       whisper: { recipientId: 'prov-a', recipientKind: 'member', senderName: 'Bob', recipientName: 'Alice', sourceMessageId: 'user-1',
         replyToMessageId: 'root-1', threadSeq: 2 },
     })} onSelect={() => {}} locale="en-US" />);
     expect(screen.getByTestId('search-result-whisper-kind').textContent).toBe('Reply 2/4');
     expect(screen.getByTestId('search-result-whisper-route').textContent).toBe('Bob → Alice');
+  });
+
+  it('shows "나" on the user side of a whisper hit and no n/4 on a user thread reply', () => {
+    void i18next.changeLanguage('ko');
+    const { unmount } = render(<SearchResultRow hit={hit({
+      authorId: 'user', authorKind: 'user', visibility: 'whisper',
+      whisper: { recipientId: 'prov-b', recipientKind: 'member', senderName: 'user', recipientName: 'Bob',
+        sourceMessageId: 'user-1', replyToMessageId: null, threadSeq: 1 },
+    })} onSelect={() => {}} locale="ko-KR" />);
+    expect(screen.getByTestId('search-result-whisper-route').textContent).toBe('나 → Bob');
+    expect(screen.getByTestId('search-result-whisper-route').getAttribute('title')).not.toContain('user');
+    unmount();
+    render(<SearchResultRow hit={hit({
+      authorId: 'prov-b', authorKind: 'member', visibility: 'whisper',
+      whisper: { recipientId: 'user', recipientKind: 'user', senderName: 'Bob', recipientName: 'user',
+        sourceMessageId: 'user-1', replyToMessageId: 'w-1', threadSeq: 2 },
+    })} onSelect={() => {}} locale="ko-KR" />);
+    expect(screen.getByTestId('search-result-whisper-route').textContent).toBe('Bob → 나');
+    expect(screen.getByTestId('search-result-whisper-kind').textContent).toBe('귓속말 답장');
+    expect(screen.getByTestId('search-result-whisper-route').getAttribute('title')).not.toContain('user');
   });
 });
 

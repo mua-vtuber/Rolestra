@@ -82,9 +82,27 @@ describe('chat list labels', () => {
     const room = summary({ channelId: 'r', kind: 'room', participants: [LUNA, HAERANG] });
     const text = previewText(t, { ...room, lastMessage: last({
       visibility: 'whisper', content: null,
-      whisper: { senderName: '해랑', recipientName: '루나', threadSeq: 1, isReply: false },
+      whisper: { senderName: '해랑', recipientName: '루나', recipientKind: 'member', threadSeq: 1, isReply: false },
     }) });
     expect(text).toBe('해랑 → 루나 귓속말');
+  });
+
+  it('previews a user whisper as "나 → Bob 귓속말" without its text', () => {
+    const room = summary({ channelId: 'r', kind: 'room', participants: [LUNA, HAERANG] });
+    const text = previewText(t, { ...room, lastMessage: last({
+      authorId: 'user', authorKind: 'user', role: 'user', visibility: 'whisper', content: null,
+      whisper: { senderName: 'user', recipientName: 'Bob', recipientKind: 'member', threadSeq: 1, isReply: false },
+    }) });
+    expect(text).toBe('나 → Bob 귓속말');
+  });
+
+  it('previews an AI reply to the user as "Bob → 나 귓속말"', () => {
+    const room = summary({ channelId: 'r', kind: 'room', participants: [LUNA, HAERANG] });
+    const text = previewText(t, { ...room, lastMessage: last({
+      authorId: 'ai-bob', visibility: 'whisper', content: null,
+      whisper: { senderName: 'Bob', recipientName: 'user', recipientKind: 'user', threadSeq: 2, isReply: true },
+    }) });
+    expect(text).toBe('Bob → 나 귓속말');
   });
 
   it('translates stored notice codes instead of showing the raw code', () => {
