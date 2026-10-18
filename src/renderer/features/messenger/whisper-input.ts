@@ -3,10 +3,14 @@
  * (spec 2026-10-18 user-whispers 10-1, user decision 6).
  *
  * Only a leading "@" (after leading whitespace) makes a whisper; an "@" in
- * the middle of a sentence is plain text. A typed name becomes a recipient
- * only when it equals one participant's name exactly (case-insensitive), is
- * followed by a space, and no other name starts with that name + space — so
- * "Claude" never wins while "Claude Code" is still possible.
+ * the middle of a sentence is plain text. Invisible format characters
+ * (U+200B/C/D, U+2060, U+FEFF) before it are skipped and the fullwidth "＠"
+ * counts as "@", so neither can slip a "@" message out as public.
+ *
+ * A typed name becomes a recipient only when it equals one participant's
+ * name exactly (case-insensitive), is followed by a space, and no other name
+ * starts with that name + space — so "Claude" never wins while "Claude Code"
+ * is still possible.
  *
  * Pure functions: the composer owns state and decides when to call them
  * (never while IME composition is active).
@@ -20,8 +24,28 @@ export interface WhisperCandidate {
   displayName: string;
 }
 
-const MENTION_PREFIX = '@';
+/**
+ * What the composer knows about the room's whisper recipients. `null` (not
+ * this type) means whisper input is off; every state here keeps a leading
+ * "@" from being sent public.
+ */
+export type WhisperCandidatesState =
+  | { status: 'ready'; candidates: readonly WhisperCandidate[] }
+  | { status: 'loading' }
+  | { status: 'failed'; cause: string };
+
+/** "@" and the fullwidth "＠" (U+FF20) an IME may type. */
+const MENTION_MARKS = ['@', '\uFF20'] as const;
 const NAME_TERMINATOR = ' ';
+/** Whitespace plus invisible format characters that may precede the mark. */
+const LEADING_INVISIBLES = new Set(['\u200B', '\u200C', '\u200D', '\u2060', '\uFEFF']);
+const WHITESPACE = /\s/u;
+
+function skipLeadingIgnored(text: string): string {
+  let index = 0;
+  while (index < text.length && (WHITESPACE.test(text[index]) || LEADING_INVISIBLES.has(text[index]))) index += 1;
+  return text.slice(index);
+}
 
 function fold(text: string): string {
   return text.toLowerCase();
@@ -29,14 +53,14 @@ function fold(text: string): string {
 
 /** True when the first non-space character is "@". */
 export function startsWithMention(text: string): boolean {
-  return text.trimStart().startsWith(MENTION_PREFIX);
+  return leadingMentionQuery(text) !== null;
 }
 
 /** Text after the leading "@" (after leading spaces), or null. */
 export function leadingMentionQuery(text: string): string | null {
-  const trimmed = text.trimStart();
-  if (!trimmed.startsWith(MENTION_PREFIX)) return null;
-  return trimmed.slice(MENTION_PREFIX.length);
+  const trimmed = skipLeadingIgnored(text);
+  const mark = MENTION_MARKS.find((candidate) => trimmed.startsWith(candidate));
+  return mark === undefined ? null : trimmed.slice(mark.length);
 }
 
 /** Candidates whose name starts with the query, or equals it without trailing spaces; case-insensitive; member order kept. */

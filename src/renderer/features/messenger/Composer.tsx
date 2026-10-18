@@ -14,19 +14,17 @@
  * - send 실패 시 입력 유지 + 원인 문구를 inline 표면.
  *
  * User whispers (rooms only — `whisperCandidates` null turns them off, so
- * "@" stays plain text in the general channel and DMs):
- * - A leading "@" opens the participant list; arrows move, Enter/Tab/click
- *   pick (never send), Escape closes the list until the text changes.
- * - Typing an exact name + space picks it (`resolveTypedRecipient`), never
- *   while IME composition is active.
- * - The recipient chip lives in `whisper-draft-store` per room; the input
- *   turns `data-whisper="true"` with whisper tokens and "귓속말: 이름".
- *   Backspace at position 0 or the chip's remove button clears it.
- * - Secrecy: with no drawn chip, a message whose first non-space character
- *   is "@" — or a room whose stored recipient is not drawn — is blocked,
- *   never sent public. A chip that drops out of the candidates goes back
- *   into the text as "@name " so it stays blocked. The body is reset when
- *   the room changes so a whisper draft never lands in another room.
+ * "@" stays plain text in the general channel and DMs). The chip, the "@"
+ * list and the block rule live in `useComposerWhisper`; this component maps
+ * keys onto them:
+ * - list open: arrows move, Enter/Tab pick (never send), Escape closes it.
+ * - Backspace at position 0 or the chip's remove button clears the chip.
+ * - A typed `@name ` is picked in onChange / onCompositionEnd, never while
+ *   IME composition is active.
+ * - Secrecy: a send the hook blocks (a possible whisper without a drawn
+ *   chip) never reaches IPC; its reason shows under the input.
+ * The typed text is per room (`whisper-draft-store`), so switching rooms
+ * keeps each room's draft and never carries text into another room.
  *
  * hex literal 금지.
  */
@@ -34,8 +32,6 @@ import { clsx } from 'clsx';
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -48,14 +44,8 @@ import { LineIcon } from '../../components/shell/LineIcon';
 import { useChannelMessages } from '../../hooks/use-channel-messages';
 import { useWhisperDraftStore } from '../../stores/whisper-draft-store';
 import { useTheme } from '../../theme/use-theme';
-import {
-  leadingMentionQuery,
-  matchWhisperCandidates,
-  resolveTypedRecipient,
-  startsWithMention,
-  whisperSendErrorText,
-  type WhisperCandidate,
-} from './whisper-input';
+import { useComposerWhisper } from './use-composer-whisper';
+import { whisperSendErrorText, type WhisperCandidate, type WhisperCandidatesState } from './whisper-input';
 import { WhisperChip } from './WhisperChip';
 import { WhisperRecipientList } from './WhisperRecipientList';
 
@@ -77,17 +67,12 @@ export interface ComposerProps {
   /** Controls shown next to the input, e.g. the pass button (spec 2026-10-01 F1). */
   actions?: ReactNode;
   /**
-   * The room's participants a whisper can go to (spec 2026-10-18 10-1).
-   * Null or absent turns whisper input off (general channel, DM, read-only).
+   * The room's whisper recipients (spec 2026-10-18 10-1): ready, loading or
+   * failed. Null or absent turns whisper input off (general channel, DM,
+   * read-only). Never pass null for an open room — "@" would go public.
    */
-  whisperCandidates?: readonly WhisperCandidate[] | null;
+  whisperCandidates?: WhisperCandidatesState | null;
   className?: string;
-}
-
-interface ShownChip {
-  channelId: string;
-  providerId: string;
-  name: string;
 }
 
 function toMessage(reason: unknown): string {
@@ -109,19 +94,17 @@ export function Composer({
   const { themeKey, token } = useTheme();
   const { send, sendWhisper } = useChannelMessages(channelId);
 
-  const [value, setValue] = useState('');
+  const value = useWhisperDraftStore((state) => state.textByChannel[channelId] ?? '');
+  const setText = useWhisperDraftStore((state) => state.setText);
+  const clearRecipient = useWhisperDraftStore((state) => state.clearRecipient);
+  const focusRequest = useWhisperDraftStore((state) => state.focusRequest);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [listDismissed, setListDismissed] = useState(false);
-  const [highlight, setHighlight] = useState(0);
-  const [boundChannelId, setBoundChannelId] = useState(channelId);
-  if (boundChannelId !== channelId) {
-    // A draft (whisper body included) belongs to the room it was typed in.
-    setBoundChannelId(channelId);
-    setValue('');
+  const [errorChannelId, setErrorChannelId] = useState(channelId);
+  if (errorChannelId !== channelId) {
+    // An error line belongs to the conversation it was raised in.
+    setErrorChannelId(channelId);
     setError(null);
-    setListDismissed(false);
-    setHighlight(0);
   }
   // Tracks IME composition (Korean/Japanese/Chinese syllable assembly).
   // While true, Enter is suppressed because most IMEs use Enter to
@@ -134,47 +117,11 @@ export function Composer({
   // IME installed can fire compositionstart even for ASCII keys).
   const composingRef = useRef<boolean>(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const shownChipRef = useRef<ShownChip | null>(null);
-
-  const storedRecipientId = useWhisperDraftStore((state) => state.recipientByChannel[channelId] ?? null);
-  const setRecipient = useWhisperDraftStore((state) => state.setRecipient);
-  const clearRecipient = useWhisperDraftStore((state) => state.clearRecipient);
-  const focusRequest = useWhisperDraftStore((state) => state.focusRequest);
   const seenFocusRequestRef = useRef(focusRequest);
 
   const logLayout = token.messageLayout === 'log';
-  const candidates = !readOnly && !workflowDisabled ? whisperCandidates : null;
-  const whisperOn = candidates !== null;
-  const chip = whisperOn && storedRecipientId !== null
-    ? candidates.find((candidate) => candidate.providerId === storedRecipientId) ?? null
-    : null;
-  const matches = useMemo<WhisperCandidate[]>(() => {
-    if (candidates === null || chip !== null) return [];
-    const query = leadingMentionQuery(value);
-    return query === null ? [] : matchWhisperCandidates(query, candidates);
-  }, [candidates, chip, value]);
-  const listOpen = matches.length > 0 && !listDismissed;
-  const activeIndex = Math.min(highlight, matches.length - 1);
-
-  useLayoutEffect(() => {
-    if (storedRecipientId === null) {
-      shownChipRef.current = null;
-      return;
-    }
-    if (!whisperOn) return;
-    if (chip !== null) {
-      shownChipRef.current = { channelId, providerId: chip.providerId, name: chip.displayName };
-      return;
-    }
-    // The stored recipient is not a participant here: drop the chip. If the
-    // user saw it, put "@name " back so the body stays blocked, not public.
-    const shown = shownChipRef.current;
-    shownChipRef.current = null;
-    clearRecipient(channelId);
-    if (shown !== null && shown.channelId === channelId && shown.providerId === storedRecipientId) {
-      setValue((current) => (current.length > 0 ? `@${shown.name} ${current}` : current));
-    }
-  }, [whisperOn, storedRecipientId, chip, channelId, clearRecipient]);
+  const whisper = useComposerWhisper(channelId, !readOnly && !workflowDisabled ? whisperCandidates : null);
+  const { chip, matches, listOpen, activeIndex, blockReason } = whisper;
 
   useEffect(() => {
     if (focusRequest === seenFocusRequestRef.current) return;
@@ -182,25 +129,8 @@ export function Composer({
     textareaRef.current?.focus();
   }, [focusRequest]);
 
-  const applyText = (next: string): void => {
-    setListDismissed(false);
-    setHighlight(0);
-    if (candidates !== null && chip === null && !composingRef.current) {
-      const resolved = resolveTypedRecipient(next, candidates);
-      if (resolved !== null) {
-        setRecipient(channelId, resolved.recipient.providerId);
-        setValue(resolved.body);
-        return;
-      }
-    }
-    setValue(next);
-  };
-
   const pickRecipient = (candidate: WhisperCandidate): void => {
-    setRecipient(channelId, candidate.providerId);
-    setValue('');
-    setListDismissed(false);
-    setHighlight(0);
+    whisper.pick(candidate);
     textareaRef.current?.focus();
   };
 
@@ -208,9 +138,9 @@ export function Composer({
     if (readOnly || workflowDisabled || submitting) return;
     const content = value.trim();
     if (content.length === 0) return;
-    if (chip === null && whisperOn && (startsWithMention(value) || storedRecipientId !== null)) {
-      // Never public: a leading "@" without a drawn chip cannot be sent.
-      setError(t('messenger.composer.whisperNoMatch'));
+    const blocked = blockReason(value);
+    if (blocked !== null) {
+      setError(blocked);
       return;
     }
 
@@ -223,18 +153,18 @@ export function Composer({
       } else {
         await send({ content });
       }
-      setValue('');
+      setText(channelId, '');
       onSendSuccess?.();
     } catch (reason) {
-      // Preserve `value` (and the chip) so the user can retry without retyping.
+      // Preserve the text (and the chip) so the user can retry without retyping.
       setError(chip !== null
         ? whisperSendErrorText(t, reason)
         : t('messenger.composer.errorSend', { reason: toMessage(reason) }));
     } finally {
       setSubmitting(false);
     }
-  }, [readOnly, workflowDisabled, submitting, value, chip, whisperOn, storedRecipientId, t,
-    sendWhisper, clearRecipient, channelId, send, onSendSuccess]);
+  }, [readOnly, workflowDisabled, submitting, value, blockReason, chip, t,
+    sendWhisper, clearRecipient, channelId, send, setText, onSendSuccess]);
 
   const placeholderKey =
     workflowDisabled && disabledPlaceholderKey !== null
@@ -253,8 +183,7 @@ export function Composer({
     if (listOpen) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
-        const step = event.key === 'ArrowDown' ? 1 : -1;
-        setHighlight((activeIndex + step + matches.length) % matches.length);
+        whisper.moveHighlight(event.key === 'ArrowDown' ? 1 : -1);
         return;
       }
       if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
@@ -264,7 +193,7 @@ export function Composer({
       }
       if (event.key === 'Escape') {
         event.preventDefault();
-        setListDismissed(true);
+        whisper.dismissList();
         return;
       }
     }
@@ -272,7 +201,7 @@ export function Composer({
       const input = event.currentTarget;
       if (input.selectionStart === 0 && input.selectionEnd === 0) {
         event.preventDefault();
-        clearRecipient(channelId);
+        whisper.removeChip();
       }
       return;
     }
@@ -283,14 +212,14 @@ export function Composer({
 
   const handleCompositionEnd = (event: React.CompositionEvent<HTMLTextAreaElement>): void => {
     composingRef.current = false;
-    applyText((event.target as HTMLTextAreaElement).value);
+    whisper.applyText((event.target as HTMLTextAreaElement).value, false);
   };
 
   const inputDisabled = readOnly || workflowDisabled || submitting;
   const canSend = !inputDisabled && value.trim().length > 0;
   const whisperState = chip !== null;
   const chipElement = chip !== null
-    ? <WhisperChip name={chip.displayName} disabled={inputDisabled} onRemove={() => { clearRecipient(channelId); }} />
+    ? <WhisperChip name={chip.displayName} disabled={inputDisabled} onRemove={whisper.removeChip} />
     : null;
   const textarea = (
     <textarea
@@ -301,7 +230,7 @@ export function Composer({
       rows={1}
       disabled={inputDisabled}
       placeholder={placeholder}
-      onChange={(event) => { applyText(event.target.value); }}
+      onChange={(event) => { whisper.applyText(event.target.value, composingRef.current); }}
       onCompositionStart={() => { composingRef.current = true; }}
       onCompositionEnd={handleCompositionEnd}
       onKeyDown={handleKeyDown}

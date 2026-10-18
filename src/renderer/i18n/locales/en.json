@@ -142,6 +142,8 @@
       "whisperChipRemove": "Remove whisper recipient",
       "whisperMode": "Whisper: {{name}}",
       "whisperNoMatch": "No participant matches, so this cannot be sent. Pick one from the list or remove the leading @.",
+      "whisperParticipantsFailed": "The participant list could not be loaded, so this whisper cannot be sent. ({{reason}})",
+      "whisperParticipantsLoading": "The participant list is still loading, so this cannot be sent yet. Try again in a moment.",
       "whisperPlaceholder": "Whisper to {{name}}",
       "whisperRecipientList": "Whisper recipients"
     },

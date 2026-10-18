@@ -22,6 +22,10 @@
  * - strict-mode 이중 mount 가드: `fetchedForRef` 가 channelId 별로 1회만 fetch.
  * - 초기 실패 시 members=null 유지 (silent fallback 금지). refresh 실패 시
  *   이전 good list 유지하고 error 만 갱신.
+ * - `membersChannelId` 는 지금 `members` / `error` 가 어느 채널의 조회 결과인지
+ *   알린다(spec 2026-10-18 user-whispers 10-1). 채널을 바꾼 직후에는 이전 채널
+ *   목록이 남아 있으므로, 호출자는 이 값이 지금 채널과 같을 때만 목록을 믿는다.
+ *   채널을 바꾼 뒤 늦게 도착한 이전 채널 응답은 버린다.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -50,6 +54,8 @@ export interface UseChannelMembersResult {
   loading: boolean;
   error: Error | null;
   refresh: () => Promise<void>;
+  /** The channel the current `members` / `error` were read for; null before any read. */
+  membersChannelId: string | null;
 }
 
 function toError(reason: unknown): Error {
@@ -63,8 +69,14 @@ export function useChannelMembers(
   const [members, setMembers] = useState<MemberView[] | null>(null);
   const [loading, setLoading] = useState<boolean>(channelId !== null);
   const [error, setError] = useState<Error | null>(null);
+  const [settledChannelId, setSettledChannelId] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
+  // The channel the caller shows now; a response for another channel is stale.
+  const currentChannelRef = useRef<string | null>(channelId);
+  useEffect(() => {
+    currentChannelRef.current = channelId;
+  }, [channelId]);
   // channelId 별 strict-mode 이중 fetch 가드. channelId 가 바뀌면 리셋.
   const fetchedForRef = useRef<string | null | undefined>(undefined);
 
@@ -84,15 +96,17 @@ export function useChannelMembers(
         const { members: list } = await invoke('channel:list-members', {
           channelId,
         });
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || currentChannelRef.current !== channelId) return;
         setMembers(list);
         setError(null);
+        setSettledChannelId(channelId);
       } catch (reason) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || currentChannelRef.current !== channelId) return;
         setError(toError(reason));
         if (isInitial) setMembers(null);
+        setSettledChannelId(channelId);
       } finally {
-        if (mountedRef.current) setLoading(false);
+        if (mountedRef.current && currentChannelRef.current === channelId) setLoading(false);
       }
     },
     [channelId, channelMissing],
@@ -160,13 +174,13 @@ export function useChannelMembers(
 
   // Idle / loading / missing 분기 — 호출자에게 깔끔한 shape 만 노출.
   if (channelId === null) {
-    return { members: null, loading: false, error: null, refresh };
+    return { members: null, loading: false, error: null, refresh, membersChannelId: null };
   }
   if (channels === null) {
-    return { members: null, loading: true, error: null, refresh };
+    return { members: null, loading: true, error: null, refresh, membersChannelId: null };
   }
   if (channelMissing) {
-    return { members: null, loading: false, error: finalError, refresh };
+    return { members: null, loading: false, error: finalError, refresh, membersChannelId: channelId };
   }
-  return { members, loading, error: finalError, refresh };
+  return { members, loading, error: finalError, refresh, membersChannelId: settledChannelId };
 }

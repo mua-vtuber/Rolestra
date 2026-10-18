@@ -138,4 +138,48 @@ describe('useChannelMembers', () => {
     await waitFor(() => expect(result.current.error).toBe(failure));
     expect(result.current.members).toBeNull();
   });
+
+  it('tags members with their channel and drops a late answer for the previous channel', async () => {
+    const pending = new Map<string, (members: MemberView[]) => void>();
+    const invoke = vi.fn().mockImplementation((ch: string, data: { channelId: string }) => {
+      if (ch !== 'channel:list-members') throw new Error(`unexpected ipc ${ch}`);
+      return new Promise((resolve) => {
+        pending.set(data.channelId, (members) => resolve({ members }));
+      });
+    });
+    vi.stubGlobal('arena', { platform: 'linux', invoke });
+    const channels = [makeChannel('c-a'), makeChannel('c-b')];
+
+    const { result, rerender } = renderHook(({ id }) => useChannelMembers(id, channels), {
+      initialProps: { id: 'c-a' },
+    });
+    expect(result.current.membersChannelId).toBeNull();
+    await waitFor(() => expect(pending.has('c-a')).toBe(true));
+    pending.get('c-a')!([makeMember('alice')]);
+    await waitFor(() => expect(result.current.membersChannelId).toBe('c-a'));
+
+    rerender({ id: 'c-b' });
+    // The previous channel's list is still there, tagged with its channel.
+    expect(result.current.membersChannelId).toBe('c-a');
+    await waitFor(() => expect(pending.has('c-b')).toBe(true));
+    rerender({ id: 'c-a' });
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(3));
+    pending.get('c-b')!([makeMember('bob')]);
+    await Promise.resolve();
+    expect(result.current.membersChannelId).toBe('c-a');
+    expect(result.current.members?.map((m) => m.providerId)).toEqual(['alice']);
+
+    pending.get('c-a')!([makeMember('carol')]);
+    await waitFor(() => expect(result.current.members?.map((m) => m.providerId)).toEqual(['carol']));
+    expect(result.current.membersChannelId).toBe('c-a');
+  });
+
+  it('tags a failed read with its channel', async () => {
+    const invoke = vi.fn().mockRejectedValue(new Error('members down'));
+    vi.stubGlobal('arena', { platform: 'linux', invoke });
+    const { result } = renderHook(() => useChannelMembers('c-a', [makeChannel('c-a')]));
+    await waitFor(() => expect(result.current.error?.message).toBe('members down'));
+    expect(result.current.membersChannelId).toBe('c-a');
+    expect(result.current.members).toBeNull();
+  });
 });

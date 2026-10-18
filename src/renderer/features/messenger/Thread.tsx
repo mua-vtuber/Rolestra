@@ -33,7 +33,7 @@ import type { MessageSpeaker } from './Message';
 import { renderMessageList } from './MessageList';
 import { PassTurnButton } from './PassTurnButton';
 import { RoomHeader } from './RoomHeader';
-import type { WhisperCandidate } from './whisper-input';
+import type { WhisperCandidatesState } from './whisper-input';
 
 export interface ThreadProps {
   /** Opens the delete confirm for a DM or the general channel. */
@@ -55,7 +55,7 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
   const setGlobalChannelId = useActiveChannelStore((state) => state.setGlobalChannelId);
   const activeChannel = available.find((channel) => channel.id === activeChannelId) ?? null;
   const memberChannels = activeChannel === null && authoritative === null ? null : available;
-  const { members } = useChannelMembers(activeChannelId, memberChannels);
+  const { members, error: membersError, membersChannelId } = useChannelMembers(activeChannelId, memberChannels);
   const { messages, loading, error, refresh, loadOlder, hasOlder, loadingOlder } = useChannelMessages(activeChannelId);
   const summary = useChannelSummaryStore((state) =>
     state.summaries?.find((item) => item.channelId === activeChannelId) ?? null);
@@ -91,13 +91,20 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
     (member, seat) => [member.providerId, { name: member.displayName, seat, profile: member }])), [members]);
   const nameByProvider = useMemo(() => new Map([...speakers].map(
     ([providerId, speaker]) => [providerId, speaker.name] as const)), [speakers]);
-  // Whisper input is for open chat rooms only (spec 2026-10-18 10-1). While the
-  // room's members are not loaded the list is empty, so a leading "@" is
-  // blocked instead of falling back to a public send.
+  // Whisper input is for open chat rooms only (spec 2026-10-18 10-1). Members
+  // still read for another room (right after a switch) count as loading, and
+  // a failed read keeps its cause; both block a leading "@" in the composer.
   const roomOpen = activeChannel?.isChatRoom === true && !activeChannel.readOnly;
-  const whisperCandidates = useMemo<WhisperCandidate[] | null>(() => roomOpen
-    ? (members ?? []).map((member) => ({ providerId: member.providerId, displayName: member.displayName }))
-    : null, [roomOpen, members]);
+  const whisperCandidates = useMemo<WhisperCandidatesState | null>(() => {
+    if (!roomOpen) return null;
+    if (membersChannelId !== activeChannelId) return { status: 'loading' };
+    if (members !== null) {
+      return { status: 'ready', candidates: members.map((member) => (
+        { providerId: member.providerId, displayName: member.displayName })) };
+    }
+    if (membersError !== null) return { status: 'failed', cause: membersError.message };
+    return { status: 'loading' };
+  }, [roomOpen, membersChannelId, activeChannelId, members, membersError]);
 
   const newestStoredId = useMemo(() => {
     const stored = (messages ?? []).filter((message) =>

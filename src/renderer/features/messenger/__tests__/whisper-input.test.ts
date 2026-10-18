@@ -49,4 +49,21 @@ describe('whisper-input', () => {
     expect(leadingMentionQuery('  @소')).toBe('소');
     expect(resolveTypedRecipient('hi @소라 ', C)).toBeNull();
   });
+
+  it('skips leading invisible format characters before the @', () => {
+    for (const mark of ['​', '‌', '‍', '⁠', '﻿']) {
+      expect(startsWithMention(`${mark}@nobody hi`)).toBe(true);
+      expect(startsWithMention(` ${mark} @nobody hi`)).toBe(true);
+    }
+    expect(leadingMentionQuery('​﻿@소')).toBe('소');
+    expect(resolveTypedRecipient('⁠@소라 hi', C)).toEqual({ recipient: C[2], body: 'hi' });
+    expect(startsWithMention('​hi @소라')).toBe(false);
+  });
+
+  it('treats a fullwidth ＠ (U+FF20) as @', () => {
+    expect(startsWithMention('＠nobody hi')).toBe(true);
+    expect(startsWithMention('  ＠nobody')).toBe(true);
+    expect(leadingMentionQuery('＠소')).toBe('소');
+    expect(resolveTypedRecipient('＠소라 hi', C)).toEqual({ recipient: C[2], body: 'hi' });
+  });
 });

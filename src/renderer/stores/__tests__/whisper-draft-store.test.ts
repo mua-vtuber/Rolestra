@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { useWhisperDraftStore } from '../whisper-draft-store';
 
-beforeEach(() => useWhisperDraftStore.setState({ recipientByChannel: {}, focusRequest: 0 }));
+beforeEach(() => useWhisperDraftStore.setState({ recipientByChannel: {}, textByChannel: {}, focusRequest: 0 }));
 
 describe('whisper draft store (spec 2026-10-18 10-1, 10-2)', () => {
   it('keeps the whisper recipient per room', () => {
@@ -33,5 +33,14 @@ describe('whisper draft store (spec 2026-10-18 10-1, 10-2)', () => {
     expect(useWhisperDraftStore.getState().focusRequest).toBe(1);
     replyTo('room-a', 'y');
     expect(useWhisperDraftStore.getState().focusRequest).toBe(2);
+  });
+
+  it('keeps the unsent text per room and drops an emptied entry', () => {
+    const { setText } = useWhisperDraftStore.getState();
+    setText('room-a', 'public draft');
+    setText('room-b', 'whisper body');
+    expect(useWhisperDraftStore.getState().textByChannel).toEqual({ 'room-a': 'public draft', 'room-b': 'whisper body' });
+    setText('room-a', '');
+    expect(useWhisperDraftStore.getState().textByChannel).toEqual({ 'room-b': 'whisper body' });
   });
 });

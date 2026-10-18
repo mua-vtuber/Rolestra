@@ -29,6 +29,7 @@ import {
   useThemeStore,
 } from '../../../theme/theme-store';
 import type { ThemeKey } from '../../../theme/theme-tokens';
+import type { WhisperCandidate, WhisperCandidatesState } from '../whisper-input';
 import type { Message } from '../../../../shared/message-types';
 
 function makeAppendResult(content: string): { message: Message } {
@@ -94,7 +95,7 @@ function renderWithTheme(
 
 beforeEach(() => {
   vi.unstubAllGlobals();
-  useWhisperDraftStore.setState({ recipientByChannel: {}, focusRequest: 0 });
+  useWhisperDraftStore.setState({ recipientByChannel: {}, textByChannel: {}, focusRequest: 0 });
   useThemeStore.setState({ themeKey: DEFAULT_THEME, mode: DEFAULT_MODE });
   void i18next.changeLanguage('ko');
 });
@@ -275,11 +276,13 @@ describe('Composer — source-level hex color literal guard', () => {
 
 describe('Composer — whispers (spec 2026-10-18 §10-1)', () => {
   const ROOM = 'room-a';
-  const CANDIDATES = [
+  const CANDIDATE_LIST = [
     { providerId: 'a', displayName: 'Alice' },
     { providerId: 'b', displayName: 'Bob' },
     { providerId: 'c', displayName: '소라' },
   ];
+  const ready = (candidates: readonly WhisperCandidate[]): WhisperCandidatesState => ({ status: 'ready', candidates });
+  const CANDIDATES = ready(CANDIDATE_LIST);
 
   function sendChannels(invoke: ReturnType<typeof vi.fn>): string[] {
     return invoke.mock.calls.map((call) => call[0] as string)
@@ -409,7 +412,7 @@ describe('Composer — whispers (spec 2026-10-18 §10-1)', () => {
     // "@Claude" stays unresolved while "Claude Code" is possible, so it is still blocked.
     const ambiguous = [{ providerId: 'x', displayName: 'Claude' }, { providerId: 'y', displayName: 'Claude Code' }];
     cleanup();
-    renderRoom(ROOM, ambiguous);
+    renderRoom(ROOM, ready(ambiguous));
     fireEvent.change(textarea(), { target: { value: '@Claude 안녕' } });
     fireEvent.keyDown(textarea(), { key: 'Enter' });
     expect(screen.getByTestId('composer-error')).toBeTruthy();
@@ -509,7 +512,7 @@ describe('Composer — whispers (spec 2026-10-18 §10-1)', () => {
     expect(screen.getByTestId('composer-whisper-chip').textContent).toContain('Bob');
   });
 
-  it('does not carry a whisper body into another room', () => {
+  it('keeps each room draft: a whisper body never shows in another room and comes back with its chip', () => {
     stubBridge();
     act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });
     const view = renderRoom();
@@ -518,6 +521,82 @@ describe('Composer — whispers (spec 2026-10-18 §10-1)', () => {
     view.rerender(<ThemeProvider><Composer channelId="room-b" whisperCandidates={CANDIDATES} /></ThemeProvider>);
     expect(textarea().value).toBe('');
     expect(textarea().getAttribute('data-whisper')).toBe('false');
+
+    view.rerender(<ThemeProvider><Composer channelId={ROOM} whisperCandidates={CANDIDATES} /></ThemeProvider>);
+    expect(textarea().value).toBe('secret');
+    expect(screen.getByTestId('composer-whisper-chip').textContent).toContain('Bob');
+  });
+
+  it('keeps a public draft when switching rooms and back', () => {
+    stubBridge();
+    const view = renderWithTheme('tactical', <Composer channelId="general" />);
+    fireEvent.change(textarea(), { target: { value: 'public draft' } });
+
+    view.rerender(<ThemeProvider><Composer channelId={ROOM} whisperCandidates={CANDIDATES} /></ThemeProvider>);
+    expect(textarea().value).toBe('');
+    fireEvent.change(textarea(), { target: { value: 'room text' } });
+
+    view.rerender(<ThemeProvider><Composer channelId="general" /></ThemeProvider>);
+    expect(textarea().value).toBe('public draft');
+    view.rerender(<ThemeProvider><Composer channelId={ROOM} whisperCandidates={CANDIDATES} /></ThemeProvider>);
+    expect(textarea().value).toBe('room text');
+  });
+
+  it('keeps the stored chip while candidates load and blocks any send until they are ready', async () => {
+    const invoke = stubBridge();
+    act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });
+    const view = renderRoom(ROOM, { status: 'loading' });
+
+    expect(screen.queryByTestId('composer-whisper-chip')).toBeNull();
+    fireEvent.change(textarea(), { target: { value: 'secret' } });
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+    expect(screen.getByTestId('composer-error').textContent)
+      .toBe('참가자 목록을 아직 불러오는 중이라 보낼 수 없습니다. 잠시 뒤 다시 보내 주세요.');
+    await Promise.resolve();
+    expect(sendChannels(invoke)).toEqual([]);
+    expect(useWhisperDraftStore.getState().recipientByChannel[ROOM]).toBe('b');
+
+    view.rerender(<ThemeProvider><Composer channelId={ROOM} whisperCandidates={CANDIDATES} /></ThemeProvider>);
+    expect(screen.getByTestId('composer-whisper-chip').textContent).toContain('Bob');
+    expect(textarea().value).toBe('secret');
+  });
+
+  it('blocks a leading @ while candidates load', async () => {
+    const invoke = stubBridge();
+    renderRoom(ROOM, { status: 'loading' });
+    fireEvent.change(textarea(), { target: { value: '@Bob hi' } });
+    expect(screen.queryByTestId('composer-whisper-chip')).toBeNull();
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+    expect(screen.getByTestId('composer-error').textContent).toContain('불러오는 중');
+    await Promise.resolve();
+    expect(sendChannels(invoke)).toEqual([]);
+  });
+
+  it('shows the member load failure cause, keeps the chip and blocks the send', async () => {
+    const invoke = stubBridge();
+    act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });
+    renderRoom(ROOM, { status: 'failed', cause: 'members down' });
+
+    fireEvent.change(textarea(), { target: { value: '@Bob hi' } });
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+    expect(screen.getByTestId('composer-error').textContent)
+      .toBe('참가자 목록을 불러오지 못해 귓속말을 보낼 수 없습니다. (members down)');
+    await Promise.resolve();
+    expect(sendChannels(invoke)).toEqual([]);
+    expect(useWhisperDraftStore.getState().recipientByChannel[ROOM]).toBe('b');
+  });
+
+  it('blocks invisible-prefixed and fullwidth @ messages', async () => {
+    const invoke = stubBridge();
+    renderRoom();
+    for (const text of ['​@nobody hi', '﻿ @nobody hi', '⁠‍@x', '＠nobody hi']) {
+      fireEvent.change(textarea(), { target: { value: text } });
+      fireEvent.keyDown(textarea(), { key: 'Escape' });
+      fireEvent.keyDown(textarea(), { key: 'Enter' });
+      expect(screen.getByTestId('composer-error').textContent).toContain('맞는 참가자가 없어');
+    }
+    await Promise.resolve();
+    expect(sendChannels(invoke)).toEqual([]);
   });
 
   it('drops a chip whose recipient left the candidates and keeps that text blocked', async () => {
@@ -526,7 +605,7 @@ describe('Composer — whispers (spec 2026-10-18 §10-1)', () => {
     const view = renderRoom();
     fireEvent.change(textarea(), { target: { value: 'secret' } });
 
-    const withoutBob = CANDIDATES.filter((c) => c.providerId !== 'b');
+    const withoutBob = ready(CANDIDATE_LIST.filter((c) => c.providerId !== 'b'));
     view.rerender(<ThemeProvider><Composer channelId={ROOM} whisperCandidates={withoutBob} /></ThemeProvider>);
 
     expect(screen.queryByTestId('composer-whisper-chip')).toBeNull();

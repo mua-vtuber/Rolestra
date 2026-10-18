@@ -142,6 +142,8 @@
       "whisperChipRemove": "귓속말 받는 사람 지우기",
       "whisperMode": "귓속말: {{name}}",
       "whisperNoMatch": "맞는 참가자가 없어 보낼 수 없습니다. 목록에서 고르거나 맨 앞의 @ 를 지워 주세요.",
+      "whisperParticipantsFailed": "참가자 목록을 불러오지 못해 귓속말을 보낼 수 없습니다. ({{reason}})",
+      "whisperParticipantsLoading": "참가자 목록을 아직 불러오는 중이라 보낼 수 없습니다. 잠시 뒤 다시 보내 주세요.",
       "whisperPlaceholder": "{{name}}에게 귓속말 보내기",
       "whisperRecipientList": "귓속말 받을 참가자"
     },
