@@ -1,0 +1,52 @@
+/**
+ * whisper-input (spec 2026-10-18 user-whispers 10-1) — the pure rules the
+ * composer uses to read a leading "@" and to pick a whisper recipient.
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  leadingMentionQuery,
+  matchWhisperCandidates,
+  resolveTypedRecipient,
+  startsWithMention,
+} from '../whisper-input';
+
+const C = [
+  { providerId: 'a', displayName: 'Claude' },
+  { providerId: 'b', displayName: 'Claude Code' },
+  { providerId: 'c', displayName: '소라' },
+];
+
+describe('whisper-input', () => {
+  it('narrows by name prefix, case-insensitive, in member order', () => {
+    expect(matchWhisperCandidates('cl', C).map((c) => c.providerId)).toEqual(['a', 'b']);
+    expect(matchWhisperCandidates('Claude ', C).map((c) => c.providerId)).toEqual(['a', 'b']);
+    expect(matchWhisperCandidates('', C).map((c) => c.providerId)).toEqual(['a', 'b', 'c']);
+    expect(matchWhisperCandidates('nobody', C)).toEqual([]);
+  });
+
+  it('does not resolve "@Claude " while another name starts with "Claude "', () => {
+    expect(resolveTypedRecipient('@Claude 안녕', C)).toBeNull();
+    expect(resolveTypedRecipient('@Claude Code 안녕', C)).toEqual({ recipient: C[1], body: '안녕' });
+  });
+
+  it('resolves an exact name followed by a space', () => {
+    expect(resolveTypedRecipient('@소라 ', C)).toEqual({ recipient: C[2], body: '' });
+    expect(resolveTypedRecipient('@소라', C)).toBeNull();
+    expect(resolveTypedRecipient('  @claude code hi there', C)).toEqual({ recipient: C[1], body: 'hi there' });
+  });
+
+  it('does not resolve when two participants share the same name', () => {
+    const twins = [{ providerId: 'x', displayName: 'Bob' }, { providerId: 'y', displayName: 'bob' }];
+    expect(resolveTypedRecipient('@Bob hi', twins)).toBeNull();
+  });
+
+  it('treats only a leading @ (after spaces) as a whisper', () => {
+    expect(startsWithMention('  @소라 hi')).toBe(true);
+    expect(startsWithMention('\n@소라 hi')).toBe(true);
+    expect(startsWithMention('hi @소라')).toBe(false);
+    expect(leadingMentionQuery('hi @소라')).toBeNull();
+    expect(leadingMentionQuery('  @소')).toBe('소');
+    expect(resolveTypedRecipient('hi @소라 ', C)).toBeNull();
+  });
+});

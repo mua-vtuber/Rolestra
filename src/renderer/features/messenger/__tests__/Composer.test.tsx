@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -20,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Composer } from '../Composer';
 import { i18next } from '../../../i18n';
+import { useWhisperDraftStore } from '../../../stores/whisper-draft-store';
 import { ThemeProvider } from '../../../theme/theme-provider';
 import {
   DEFAULT_MODE,
@@ -49,6 +51,8 @@ interface BridgeHandlers {
   initialMessages?: Message[];
   onAppend?: (payload: { channelId: string; content: string }) => void;
   appendShouldFail?: boolean;
+  onSendWhisper?: (payload: { channelId: string; recipientProviderId: string; content: string }) => void;
+  sendWhisperError?: Error;
 }
 
 function stubBridge(
@@ -67,6 +71,13 @@ function stubBridge(
       }
       return makeAppendResult(payload.content);
     }
+    if (channel === 'chat:send-whisper') {
+      const payload = data as { channelId: string; recipientProviderId: string; content: string };
+      handlers.onSendWhisper?.(payload);
+      if (handlers.sendWhisperError) throw handlers.sendWhisperError;
+      return { message: { ...makeAppendResult(payload.content).message, id: 'w-new', channelId: payload.channelId,
+        visibility: 'whisper' } };
+    }
     throw new Error(`no mock for channel ${channel}`);
   });
   vi.stubGlobal('arena', { platform: 'linux', invoke });
@@ -83,6 +94,7 @@ function renderWithTheme(
 
 beforeEach(() => {
   vi.unstubAllGlobals();
+  useWhisperDraftStore.setState({ recipientByChannel: {}, focusRequest: 0 });
   useThemeStore.setState({ themeKey: DEFAULT_THEME, mode: DEFAULT_MODE });
   void i18next.changeLanguage('ko');
 });
@@ -258,5 +270,282 @@ describe('Composer — source-level hex color literal guard', () => {
       'utf-8',
     );
     expect(source.match(/#[0-9a-fA-F]{3,6}\b/g)).toBeNull();
+  });
+});
+
+describe('Composer — whispers (spec 2026-10-18 §10-1)', () => {
+  const ROOM = 'room-a';
+  const CANDIDATES = [
+    { providerId: 'a', displayName: 'Alice' },
+    { providerId: 'b', displayName: 'Bob' },
+    { providerId: 'c', displayName: '소라' },
+  ];
+
+  function sendChannels(invoke: ReturnType<typeof vi.fn>): string[] {
+    return invoke.mock.calls.map((call) => call[0] as string)
+      .filter((channel) => channel === 'message:append' || channel === 'chat:send-whisper');
+  }
+
+  function renderRoom(channelId = ROOM, candidates = CANDIDATES): ReturnType<typeof render> {
+    return renderWithTheme('tactical', <Composer channelId={channelId} whisperCandidates={candidates} />);
+  }
+
+  function textarea(): HTMLTextAreaElement {
+    return screen.getByTestId('composer-textarea') as HTMLTextAreaElement;
+  }
+
+  it('opens the participant list on a leading @ and picks with Enter without sending', async () => {
+    const invoke = stubBridge();
+    renderRoom();
+
+    fireEvent.change(textarea(), { target: { value: '@' } });
+    const list = screen.getByTestId('composer-whisper-list');
+    expect(list.getAttribute('aria-label')).toBe('귓속말 받을 참가자');
+    expect(screen.getAllByTestId('composer-whisper-option').map((o) => o.textContent)).toEqual(['Alice', 'Bob', '소라']);
+
+    fireEvent.change(textarea(), { target: { value: '@b' } });
+    expect(screen.getAllByTestId('composer-whisper-option').map((o) => o.textContent)).toEqual(['Bob']);
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+
+    expect(screen.getByTestId('composer-whisper-chip').textContent).toContain('Bob');
+    expect(textarea().value).toBe('');
+    expect(screen.queryByTestId('composer-whisper-list')).toBeNull();
+    await waitFor(() => expect(useWhisperDraftStore.getState().recipientByChannel[ROOM]).toBe('b'));
+    expect(sendChannels(invoke)).toEqual([]);
+  });
+
+  it('moves the highlight with the arrow keys and picks with Tab or a click', () => {
+    stubBridge();
+    renderRoom();
+
+    fireEvent.change(textarea(), { target: { value: '@' } });
+    fireEvent.keyDown(textarea(), { key: 'ArrowDown' });
+    fireEvent.keyDown(textarea(), { key: 'ArrowDown' });
+    fireEvent.keyDown(textarea(), { key: 'ArrowUp' });
+    const options = screen.getAllByTestId('composer-whisper-option');
+    expect(options.map((o) => o.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
+    fireEvent.keyDown(textarea(), { key: 'Tab' });
+    expect(useWhisperDraftStore.getState().recipientByChannel[ROOM]).toBe('b');
+
+    act(() => { useWhisperDraftStore.getState().clearRecipient(ROOM); });
+    fireEvent.change(textarea(), { target: { value: '@' } });
+    fireEvent.click(screen.getAllByTestId('composer-whisper-option')[2]);
+    expect(useWhisperDraftStore.getState().recipientByChannel[ROOM]).toBe('c');
+  });
+
+  it('closes only the list with Escape and reopens it when the text changes', () => {
+    const invoke = stubBridge();
+    renderRoom();
+
+    fireEvent.change(textarea(), { target: { value: '@' } });
+    fireEvent.keyDown(textarea(), { key: 'Escape' });
+    expect(screen.queryByTestId('composer-whisper-list')).toBeNull();
+    expect(textarea().value).toBe('@');
+    fireEvent.change(textarea(), { target: { value: '@A' } });
+    expect(screen.getByTestId('composer-whisper-list')).toBeTruthy();
+    expect(sendChannels(invoke)).toEqual([]);
+  });
+
+  it('shows the whisper state, chip and placeholder once a recipient is set', () => {
+    stubBridge();
+    renderRoom();
+    expect(textarea().getAttribute('data-whisper')).toBe('false');
+
+    fireEvent.change(textarea(), { target: { value: '@Bob 안녕' } });
+
+    expect(textarea().getAttribute('data-whisper')).toBe('true');
+    expect(textarea().value).toBe('안녕');
+    expect(screen.getByTestId('composer-whisper-mode').textContent).toBe('귓속말: Bob');
+    expect(textarea().placeholder).toBe('Bob에게 귓속말 보내기');
+    expect(textarea().className).toContain('border-whisper-border');
+    expect(textarea().className).toContain('bg-whisper-bg');
+  });
+
+  it('sends a chip message through chat:send-whisper and clears the input', async () => {
+    const onSendWhisper = vi.fn();
+    const invoke = stubBridge({ onSendWhisper });
+    const onSendSuccess = vi.fn();
+    act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });
+    renderWithTheme('tactical',
+      <Composer channelId={ROOM} whisperCandidates={CANDIDATES} onSendSuccess={onSendSuccess} />);
+
+    fireEvent.change(textarea(), { target: { value: '  hi  ' } });
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+
+    await waitFor(() => expect(onSendSuccess).toHaveBeenCalledTimes(1));
+    expect(onSendWhisper).toHaveBeenCalledWith({ channelId: ROOM, recipientProviderId: 'b', content: 'hi' });
+    expect(sendChannels(invoke)).toEqual(['chat:send-whisper']);
+    expect(textarea().value).toBe('');
+    expect(screen.queryByTestId('composer-whisper-chip')).toBeNull();
+    expect(useWhisperDraftStore.getState().recipientByChannel[ROOM]).toBeUndefined();
+  });
+
+  it('blocks a leading @ with no matching participant and never calls IPC', async () => {
+    const invoke = stubBridge();
+    renderRoom();
+
+    fireEvent.change(textarea(), { target: { value: '@nobody hi' } });
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+    fireEvent.click(screen.getByTestId('composer-send'));
+
+    expect(screen.getByTestId('composer-error').textContent)
+      .toBe('맞는 참가자가 없어 보낼 수 없습니다. 목록에서 고르거나 맨 앞의 @ 를 지워 주세요.');
+    expect(textarea().value).toBe('@nobody hi');
+    await Promise.resolve();
+    expect(sendChannels(invoke)).toEqual([]);
+  });
+
+  it('blocks a message whose first non-space character is @ without a chip', async () => {
+    const invoke = stubBridge();
+    renderRoom();
+
+    fireEvent.change(textarea(), { target: { value: '  @nobody hi' } });
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+
+    expect(screen.getByTestId('composer-error').textContent).toContain('맞는 참가자가 없어');
+    await Promise.resolve();
+    expect(sendChannels(invoke)).toEqual([]);
+
+    // "@Claude" stays unresolved while "Claude Code" is possible, so it is still blocked.
+    const ambiguous = [{ providerId: 'x', displayName: 'Claude' }, { providerId: 'y', displayName: 'Claude Code' }];
+    cleanup();
+    renderRoom(ROOM, ambiguous);
+    fireEvent.change(textarea(), { target: { value: '@Claude 안녕' } });
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+    expect(screen.getByTestId('composer-error')).toBeTruthy();
+    await Promise.resolve();
+    expect(sendChannels(invoke)).toEqual([]);
+  });
+
+  it('does not resolve a typed recipient while IME composition is active', () => {
+    stubBridge();
+    renderRoom();
+
+    fireEvent.compositionStart(textarea());
+    fireEvent.change(textarea(), { target: { value: '@소라 ' } });
+    expect(screen.queryByTestId('composer-whisper-chip')).toBeNull();
+    expect(textarea().value).toBe('@소라 ');
+
+    fireEvent.compositionEnd(textarea(), { target: { value: '@소라 ' } });
+    expect(screen.getByTestId('composer-whisper-chip').textContent).toContain('소라');
+    expect(textarea().value).toBe('');
+  });
+
+  it('removes the chip with Backspace at the start and keeps the body', () => {
+    stubBridge();
+    act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });
+    renderRoom();
+
+    fireEvent.change(textarea(), { target: { value: 'body' } });
+    textarea().setSelectionRange(2, 2);
+    fireEvent.keyDown(textarea(), { key: 'Backspace' });
+    expect(screen.getByTestId('composer-whisper-chip')).toBeTruthy();
+
+    textarea().setSelectionRange(0, 0);
+    fireEvent.keyDown(textarea(), { key: 'Backspace' });
+    expect(screen.queryByTestId('composer-whisper-chip')).toBeNull();
+    expect(textarea().value).toBe('body');
+    expect(textarea().getAttribute('data-whisper')).toBe('false');
+  });
+
+  it('removes the chip with its remove button', () => {
+    stubBridge();
+    act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });
+    renderRoom();
+
+    const remove = screen.getByTestId('composer-whisper-chip-remove');
+    expect(remove.getAttribute('aria-label')).toBe('귓속말 받는 사람 지우기');
+    fireEvent.click(remove);
+    expect(screen.queryByTestId('composer-whisper-chip')).toBeNull();
+  });
+
+  it('keeps the input and shows the translated refusal when the whisper is refused', async () => {
+    stubBridge({ sendWhisperError: new Error('Error invoking remote method: user_whisper_rejected:room_archived') });
+    act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });
+    renderRoom();
+
+    fireEvent.change(textarea(), { target: { value: 'hi' } });
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+
+    await waitFor(() => expect(screen.getByTestId('composer-error').textContent)
+      .toBe('보관된 대화에는 귓속말을 보낼 수 없습니다.'));
+    expect(textarea().value).toBe('hi');
+    expect(screen.getByTestId('composer-whisper-chip')).toBeTruthy();
+  });
+
+  it('shows the cause when the whisper fails for another reason', async () => {
+    stubBridge({ sendWhisperError: new Error('ipc down') });
+    act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });
+    renderRoom();
+
+    fireEvent.change(textarea(), { target: { value: 'hi' } });
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+
+    await waitFor(() => expect(screen.getByTestId('composer-error').textContent)
+      .toBe('귓속말을 보내지 못했습니다. (ipc down)'));
+    expect(textarea().value).toBe('hi');
+  });
+
+  it('treats @ as plain text when whisper input is off (general channel)', async () => {
+    const onAppend = vi.fn();
+    stubBridge({ onAppend });
+    renderWithTheme('tactical', <Composer channelId="general" />);
+
+    fireEvent.change(textarea(), { target: { value: '@Bob hi' } });
+    expect(screen.queryByTestId('composer-whisper-list')).toBeNull();
+    expect(screen.queryByTestId('composer-whisper-chip')).toBeNull();
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+
+    await waitFor(() => expect(onAppend).toHaveBeenCalledWith({ channelId: 'general', content: '@Bob hi' }));
+  });
+
+  it('uses the chip of the active room only', () => {
+    stubBridge();
+    act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });
+    const view = renderWithTheme('tactical', <Composer channelId="room-b" whisperCandidates={CANDIDATES} />);
+    expect(screen.queryByTestId('composer-whisper-chip')).toBeNull();
+
+    view.rerender(<ThemeProvider><Composer channelId={ROOM} whisperCandidates={CANDIDATES} /></ThemeProvider>);
+    expect(screen.getByTestId('composer-whisper-chip').textContent).toContain('Bob');
+  });
+
+  it('does not carry a whisper body into another room', () => {
+    stubBridge();
+    act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });
+    const view = renderRoom();
+    fireEvent.change(textarea(), { target: { value: 'secret' } });
+
+    view.rerender(<ThemeProvider><Composer channelId="room-b" whisperCandidates={CANDIDATES} /></ThemeProvider>);
+    expect(textarea().value).toBe('');
+    expect(textarea().getAttribute('data-whisper')).toBe('false');
+  });
+
+  it('drops a chip whose recipient left the candidates and keeps that text blocked', async () => {
+    const invoke = stubBridge();
+    act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });
+    const view = renderRoom();
+    fireEvent.change(textarea(), { target: { value: 'secret' } });
+
+    const withoutBob = CANDIDATES.filter((c) => c.providerId !== 'b');
+    view.rerender(<ThemeProvider><Composer channelId={ROOM} whisperCandidates={withoutBob} /></ThemeProvider>);
+
+    expect(screen.queryByTestId('composer-whisper-chip')).toBeNull();
+    await waitFor(() => expect(useWhisperDraftStore.getState().recipientByChannel[ROOM]).toBeUndefined());
+    expect(textarea().value).toBe('@Bob secret');
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+    expect(screen.getByTestId('composer-error')).toBeTruthy();
+    await Promise.resolve();
+    expect(sendChannels(invoke)).toEqual([]);
+  });
+
+  it('focuses the composer when reply button requests focus', () => {
+    stubBridge();
+    renderRoom();
+    expect(document.activeElement).not.toBe(textarea());
+
+    act(() => { useWhisperDraftStore.getState().replyTo(ROOM, 'a'); });
+
+    expect(document.activeElement).toBe(textarea());
+    expect(screen.getByTestId('composer-whisper-chip').textContent).toContain('Alice');
   });
 });

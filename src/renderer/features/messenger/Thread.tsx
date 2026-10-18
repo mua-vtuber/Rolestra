@@ -33,6 +33,7 @@ import type { MessageSpeaker } from './Message';
 import { renderMessageList } from './MessageList';
 import { PassTurnButton } from './PassTurnButton';
 import { RoomHeader } from './RoomHeader';
+import type { WhisperCandidate } from './whisper-input';
 
 export interface ThreadProps {
   /** Opens the delete confirm for a DM or the general channel. */
@@ -90,6 +91,13 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
     (member, seat) => [member.providerId, { name: member.displayName, seat, profile: member }])), [members]);
   const nameByProvider = useMemo(() => new Map([...speakers].map(
     ([providerId, speaker]) => [providerId, speaker.name] as const)), [speakers]);
+  // Whisper input is for open chat rooms only (spec 2026-10-18 10-1). While the
+  // room's members are not loaded the list is empty, so a leading "@" is
+  // blocked instead of falling back to a public send.
+  const roomOpen = activeChannel?.isChatRoom === true && !activeChannel.readOnly;
+  const whisperCandidates = useMemo<WhisperCandidate[] | null>(() => roomOpen
+    ? (members ?? []).map((member) => ({ providerId: member.providerId, displayName: member.displayName }))
+    : null, [roomOpen, members]);
 
   const newestStoredId = useMemo(() => {
     const stored = (messages ?? []).filter((message) =>
@@ -194,6 +202,7 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
         </div>
         <ChatActivityIndicator key={`activity-${activeChannel.id}`} channelId={activeChannel.id} names={nameByProvider} />
         <Composer channelId={activeChannel.id} readOnly={activeChannel.readOnly}
+          whisperCandidates={whisperCandidates}
           onSendSuccess={() => {
             followLatestRef.current = true;
             void refresh();
