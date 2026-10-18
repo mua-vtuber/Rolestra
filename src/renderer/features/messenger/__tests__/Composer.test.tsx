@@ -489,6 +489,35 @@ describe('Composer — whispers (spec 2026-10-18 §10-1)', () => {
     expect(textarea().value).toBe('hi');
   });
 
+  it('keeps a send in flight and its late error in the room it was made in', async () => {
+    const base = stubBridge() as unknown as (channel: string, data: unknown) => Promise<unknown>;
+    let rejectWhisper: (reason: Error) => void = () => { throw new Error('Whisper send not started'); };
+    const invoke = vi.fn((channel: string, data: unknown): Promise<unknown> => channel === 'chat:send-whisper'
+      ? new Promise((_resolve, reject) => { rejectWhisper = reject; })
+      : base(channel, data));
+    vi.stubGlobal('arena', { platform: 'linux', invoke });
+    act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });
+    const view = renderRoom();
+    fireEvent.change(textarea(), { target: { value: 'secret' } });
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+    await waitFor(() => expect(textarea().disabled).toBe(true));
+
+    view.rerender(<ThemeProvider><Composer channelId="room-b" whisperCandidates={CANDIDATES} /></ThemeProvider>);
+    // Room B is not locked by room A's send.
+    expect(textarea().disabled).toBe(false);
+    fireEvent.change(textarea(), { target: { value: 'hello' } });
+    expect((screen.getByTestId('composer-send') as HTMLButtonElement).disabled).toBe(false);
+
+    await act(async () => { rejectWhisper(new Error('ipc down')); await Promise.resolve(); });
+    expect(screen.queryByTestId('composer-error')).toBeNull();
+    expect(textarea().value).toBe('hello');
+
+    view.rerender(<ThemeProvider><Composer channelId={ROOM} whisperCandidates={CANDIDATES} /></ThemeProvider>);
+    expect(screen.getByTestId('composer-error').textContent).toBe('귓속말을 보내지 못했습니다. (ipc down)');
+    expect(textarea().value).toBe('secret');
+    expect(textarea().disabled).toBe(false);
+  });
+
   it('treats @ as plain text when whisper input is off (general channel)', async () => {
     const onAppend = vi.fn();
     stubBridge({ onAppend });
@@ -589,7 +618,8 @@ describe('Composer — whispers (spec 2026-10-18 §10-1)', () => {
   it('blocks invisible-prefixed and fullwidth @ messages', async () => {
     const invoke = stubBridge();
     renderRoom();
-    for (const text of ['​@nobody hi', '﻿ @nobody hi', '⁠‍@x', '＠nobody hi']) {
+    for (const text of ['​@nobody hi', '﻿ @nobody hi', '⁠‍@x', '＠nobody hi',
+      '\u200E@nobody hi', '\u200F @nobody hi', '\u00AD@nobody hi', '\uFE6Bnobody hi', '\u200E\uFE6Bnobody hi']) {
       fireEvent.change(textarea(), { target: { value: text } });
       fireEvent.keyDown(textarea(), { key: 'Escape' });
       fireEvent.keyDown(textarea(), { key: 'Enter' });

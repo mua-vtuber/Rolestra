@@ -3,9 +3,11 @@
  * (spec 2026-10-18 user-whispers 10-1, user decision 6).
  *
  * Only a leading "@" (after leading whitespace) makes a whisper; an "@" in
- * the middle of a sentence is plain text. Invisible format characters
- * (U+200B/C/D, U+2060, U+FEFF) before it are skipped and the fullwidth "＠"
- * counts as "@", so neither can slip a "@" message out as public.
+ * the middle of a sentence is plain text. Every Unicode format character
+ * (category Cf: zero-width spaces and joiners, direction marks U+200E/F and
+ * U+061C, soft hyphen U+00AD, U+2060, U+FEFF, ...) before it is skipped, and
+ * the fullwidth "＠" and small "﹫" count as "@", so none of them can slip a
+ * "@" message out as public.
  *
  * A typed name becomes a recipient only when it equals one participant's
  * name exactly (case-insensitive), is followed by a space, and no other name
@@ -34,17 +36,14 @@ export type WhisperCandidatesState =
   | { status: 'loading' }
   | { status: 'failed'; cause: string };
 
-/** "@" and the fullwidth "＠" (U+FF20) an IME may type. */
-const MENTION_MARKS = ['@', '\uFF20'] as const;
+/** "@", the fullwidth "＠" (U+FF20) an IME may type, and the small "﹫" (U+FE6B). */
+const MENTION_MARKS = ['@', '\uFF20', '\uFE6B'] as const;
 const NAME_TERMINATOR = ' ';
-/** Whitespace plus invisible format characters that may precede the mark. */
-const LEADING_INVISIBLES = new Set(['\u200B', '\u200C', '\u200D', '\u2060', '\uFEFF']);
-const WHITESPACE = /\s/u;
+/** Leading whitespace plus any invisible format character (Unicode category Cf). */
+const LEADING_IGNORED = /^[\s\p{Cf}]*/u;
 
 function skipLeadingIgnored(text: string): string {
-  let index = 0;
-  while (index < text.length && (WHITESPACE.test(text[index]) || LEADING_INVISIBLES.has(text[index]))) index += 1;
-  return text.slice(index);
+  return text.replace(LEADING_IGNORED, '');
 }
 
 function fold(text: string): string {

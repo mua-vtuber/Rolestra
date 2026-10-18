@@ -60,6 +60,24 @@ describe('whisper-input', () => {
     expect(startsWithMention('​hi @소라')).toBe(false);
   });
 
+  it('skips any Unicode format character before the @, such as direction marks and the soft hyphen', () => {
+    // U+200E, U+200F, U+061C, U+00AD, U+2066, U+202A: pasted text often starts with one of these.
+    for (const mark of ['\u200E', '\u200F', '\u061C', '\u00AD', '\u2066', '\u202A']) {
+      expect(startsWithMention(`${mark}@nobody hi`)).toBe(true);
+      expect(startsWithMention(` ${mark}\u00AD @nobody hi`)).toBe(true);
+      expect(resolveTypedRecipient(`${mark}@소라 hi`, C)).toEqual({ recipient: C[2], body: 'hi' });
+    }
+    expect(startsWithMention('\u200Ehi @소라')).toBe(false);
+  });
+
+  it('treats a small ﹫ (U+FE6B) as @', () => {
+    expect(startsWithMention('\uFE6Bnobody hi')).toBe(true);
+    expect(startsWithMention('\u200F \uFE6Bnobody')).toBe(true);
+    expect(leadingMentionQuery('\uFE6B소')).toBe('소');
+    expect(resolveTypedRecipient('\uFE6B소라 hi', C)).toEqual({ recipient: C[2], body: 'hi' });
+    expect(startsWithMention('hi \uFE6B소라')).toBe(false);
+  });
+
   it('treats a fullwidth ＠ (U+FF20) as @', () => {
     expect(startsWithMention('＠nobody hi')).toBe(true);
     expect(startsWithMention('  ＠nobody')).toBe(true);

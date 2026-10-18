@@ -24,7 +24,10 @@
  * - Secrecy: a send the hook blocks (a possible whisper without a drawn
  *   chip) never reaches IPC; its reason shows under the input.
  * The typed text is per room (`whisper-draft-store`), so switching rooms
- * keeps each room's draft and never carries text into another room.
+ * keeps each room's draft and never carries text into another room. The
+ * same holds for a send in flight and its error line: both are kept by room,
+ * so a send that ends after a room switch shows its result in its own room
+ * and never locks or marks the room now open.
  *
  * hex literal 금지.
  */
@@ -98,14 +101,28 @@ export function Composer({
   const setText = useWhisperDraftStore((state) => state.setText);
   const clearRecipient = useWhisperDraftStore((state) => state.clearRecipient);
   const focusRequest = useWhisperDraftStore((state) => state.focusRequest);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [errorChannelId, setErrorChannelId] = useState(channelId);
-  if (errorChannelId !== channelId) {
-    // An error line belongs to the conversation it was raised in.
-    setErrorChannelId(channelId);
-    setError(null);
-  }
+  // Rooms with a send in flight, and each room's error line: a send belongs
+  // to the room it was made in, even after the user switched rooms.
+  const [submittingChannels, setSubmittingChannels] = useState<ReadonlySet<string>>(() => new Set());
+  const [errorByChannel, setErrorByChannel] = useState<Readonly<Record<string, string>>>({});
+  const submitting = submittingChannels.has(channelId);
+  const error = errorByChannel[channelId] ?? null;
+  const setChannelError = useCallback((targetChannelId: string, message: string | null): void => {
+    setErrorByChannel((previous) => {
+      if (message !== null) return { ...previous, [targetChannelId]: message };
+      if (!(targetChannelId in previous)) return previous;
+      const { [targetChannelId]: _cleared, ...rest } = previous;
+      return rest;
+    });
+  }, []);
+  const setChannelSubmitting = useCallback((targetChannelId: string, active: boolean): void => {
+    setSubmittingChannels((previous) => {
+      const next = new Set(previous);
+      if (active) next.add(targetChannelId);
+      else next.delete(targetChannelId);
+      return next;
+    });
+  }, []);
   // Tracks IME composition (Korean/Japanese/Chinese syllable assembly).
   // While true, Enter is suppressed because most IMEs use Enter to
   // finalize the candidate — firing `send` on that keystroke would
@@ -140,12 +157,13 @@ export function Composer({
     if (content.length === 0) return;
     const blocked = blockReason(value);
     if (blocked !== null) {
-      setError(blocked);
+      setChannelError(channelId, blocked);
       return;
     }
 
-    setSubmitting(true);
-    setError(null);
+    // `channelId` is this send's room for its whole life, even after a room switch.
+    setChannelSubmitting(channelId, true);
+    setChannelError(channelId, null);
     try {
       if (chip !== null) {
         await sendWhisper({ recipientProviderId: chip.providerId, content });
@@ -157,13 +175,13 @@ export function Composer({
       onSendSuccess?.();
     } catch (reason) {
       // Preserve the text (and the chip) so the user can retry without retyping.
-      setError(chip !== null
+      setChannelError(channelId, chip !== null
         ? whisperSendErrorText(t, reason)
         : t('messenger.composer.errorSend', { reason: toMessage(reason) }));
     } finally {
-      setSubmitting(false);
+      setChannelSubmitting(channelId, false);
     }
-  }, [readOnly, workflowDisabled, submitting, value, blockReason, chip, t,
+  }, [readOnly, workflowDisabled, submitting, value, blockReason, chip, t, setChannelError, setChannelSubmitting,
     sendWhisper, clearRecipient, channelId, send, setText, onSendSuccess]);
 
   const placeholderKey =
