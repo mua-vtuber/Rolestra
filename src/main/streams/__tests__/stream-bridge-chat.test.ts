@@ -57,8 +57,9 @@ describe('live chat StreamBridge', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     bridge.onOutbound((event) => received.push(event));
     bridge.connect({ chatResponder: { source: responder, activityEvent: 'activity', roundEvent: 'round' } });
-    const turn = { channelId: 'room', providerId: 'ai-1', phase: 'writing', kind: 'turn' };
-    const whisper = { channelId: 'room', providerId: 'ai-1', phase: 'idle', kind: 'whisper', peerProviderId: 'ai-2' };
+    const turn = { channelId: 'room', providerId: 'ai-1', callId: 'c-1', phase: 'writing', kind: 'turn' };
+    const whisper = { channelId: 'room', providerId: 'ai-1', callId: 'c-2', phase: 'idle', kind: 'whisper',
+      peerProviderId: 'ai-2' };
     responder.emit('activity', turn);
     responder.emit('activity', whisper);
     responder.emit('activity', { ...turn, phase: 'typing' });
@@ -69,6 +70,21 @@ describe('live chat StreamBridge', () => {
     ]);
     expect(warn).toHaveBeenCalledTimes(2);
     expect([...LIVE_STREAM_EVENTS]).toContain('stream:chat-activity');
+  });
+
+  it('forwards a user-whisper reply activity with its callId and drops one without callId', () => {
+    const bridge = new StreamBridge();
+    const responder = new EventEmitter();
+    const received: StreamEvent[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    bridge.onOutbound((event) => received.push(event));
+    bridge.connect({ chatResponder: { source: responder, activityEvent: 'activity', roundEvent: 'round' } });
+    const reply = { channelId: 'room', providerId: 'ai-1', callId: 'c-1', phase: 'writing', kind: 'user_whisper' };
+    responder.emit('activity', reply);
+    responder.emit('activity', { ...reply, callId: undefined });
+    responder.emit('activity', { ...reply, kind: 'user' });
+    expect(received).toEqual([{ type: 'stream:chat-activity', payload: reply }]);
+    expect(warn).toHaveBeenCalledTimes(2);
   });
 
   it('forwards the round signal and drops a malformed one (QA M1)', () => {

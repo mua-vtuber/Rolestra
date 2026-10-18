@@ -124,6 +124,7 @@ describe('DmAutoResponder.closeRoom cleans up the CLI coordinator even if the ro
         claim: () => true, finish: vi.fn(), interrupt: vi.fn(),
         interruptChannel, interruptRunning: vi.fn(),
       },
+      userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
     } as unknown as DmAutoResponderDeps);
 
     expect(() => responder.closeRoom('dm-1')).not.toThrow();

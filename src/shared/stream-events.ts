@@ -41,14 +41,24 @@ export interface StreamNotificationPrefsChangedPayload {
 export const CHAT_ACTIVITY_PHASES = ['queued', 'writing', 'idle'] as const;
 export type ChatActivityPhase = (typeof CHAT_ACTIVITY_PHASES)[number];
 
-/** 정규 차례인지, 귓속말 답장이라면 상대가 누구인지. */
+/**
+ * 정규 차례인지, AI 사이 귓속말 답장이라면 상대가 누구인지, 아니면 사용자 귓속말에
+ * 답장을 쓰는 중인지 (spec 2026-10-18 8-7). `whisper` 는 AI ↔ AI 전용이다.
+ */
 export type ChatActivityTarget =
   | { kind: 'turn' }
-  | { kind: 'whisper'; peerProviderId: string };
+  | { kind: 'whisper'; peerProviderId: string }
+  | { kind: 'user_whisper' };
 
+/**
+ * `callId` 는 제공자 호출 하나마다 새로 만든 id 로, 그 호출의 모든 단계가 같은 값을
+ * 갖는다. 한 방에서 바퀴 차례와 사용자 귓속말 답장이 동시에 돌 수 있어서 화면은
+ * 방 → callId 로 줄을 구분한다.
+ */
 export type StreamChatActivityPayload = {
   channelId: string;
   providerId: string;
+  callId: string;
   phase: ChatActivityPhase;
 } & ChatActivityTarget;
 

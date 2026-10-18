@@ -82,11 +82,12 @@ describe('active chat event wiring', () => {
     });
     expect(mocks.send).toHaveBeenCalledWith('stream:channel-message', expect.any(Object));
     // The writing indicator reaches the window too (spec 2026-10-01 F5).
-    expect(mocks.send.mock.calls.filter(([type]) => type === 'stream:chat-activity').map(([, payload]) => payload))
-      .toEqual([
-        { channelId: 'general', providerId: 'bot', phase: 'writing', kind: 'turn' },
-        { channelId: 'general', providerId: 'bot', phase: 'idle', kind: 'turn' },
-      ]);
+    const activity = mocks.send.mock.calls.filter(([type]) => type === 'stream:chat-activity').map(([, payload]) => payload);
+    expect(activity).toEqual([
+      { channelId: 'general', providerId: 'bot', callId: expect.any(String), phase: 'writing', kind: 'turn' },
+      { channelId: 'general', providerId: 'bot', callId: expect.any(String), phase: 'idle', kind: 'turn' },
+    ]);
+    expect(new Set(activity.map((payload) => (payload as { callId: string }).callId)).size).toBe(1);
     // So does the round signal around it (QA M1).
     expect(mocks.send.mock.calls.filter(([type]) => type === 'stream:chat-round').map(([, payload]) => payload))
       .toEqual([{ channelId: 'general', active: true }, { channelId: 'general', active: false }]);

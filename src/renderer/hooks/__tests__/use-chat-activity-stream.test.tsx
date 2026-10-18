@@ -48,7 +48,7 @@ describe('useChatActivityStream (spec 2026-10-01 F5, QA M1)', () => {
     await waitFor(() => expect(bridge.invoke).toHaveBeenCalledWith('chat:list-active-rounds', undefined));
     await act(async () => { await Promise.resolve(); });
     act(() => {
-      bridge.activity({ channelId: 'room', providerId: 'ai-a', phase: 'writing', kind: 'turn' });
+      bridge.activity({ channelId: 'room', providerId: 'ai-a', callId: 'call-ai-a', phase: 'writing', kind: 'turn' });
       bridge.round({ channelId: 'room', active: true });
     });
     expect(Object.keys(useChatActivityStore.getState().byChannel.room ?? {})).toEqual(['ai-a']);

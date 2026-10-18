@@ -87,6 +87,7 @@ function setup(outputs: Record<string, string[]>) {
     providerLookup: { get: (id: string) => providers.get(id) },
     memberProfileLookup: { getProfile: vi.fn() },
     consensusPath: () => '/consensus', roomService, roundRepository,
+    userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
   } as unknown as DmAutoResponderDeps);
   return { responder, rows, append, appendWhisper, listByChannel, calls,
     roundRepository, providers, archive: () => { archivedAt = 1; },

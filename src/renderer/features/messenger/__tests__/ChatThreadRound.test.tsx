@@ -152,13 +152,13 @@ describe('pass button (F1)', () => {
     const { apply, applyRound } = useChatActivityStore.getState();
     act(() => {
       applyRound({ channelId: room.id, active: true });
-      apply({ channelId: room.id, providerId: 'ai-a', phase: 'writing', kind: 'turn' });
+      apply({ channelId: room.id, providerId: 'ai-a', callId: 'call-ai-a', phase: 'writing', kind: 'turn' });
     });
     expect(button.disabled).toBe(true);
-    act(() => apply({ channelId: room.id, providerId: 'ai-a', phase: 'idle', kind: 'turn' }));
+    act(() => apply({ channelId: room.id, providerId: 'ai-a', callId: 'call-ai-a', phase: 'idle', kind: 'turn' }));
     expect(button.disabled).toBe(true);
     expect(screen.getByTestId('chat-activity-indicator').textContent).toBe('');
-    act(() => apply({ channelId: room.id, providerId: 'ai-b', phase: 'queued', kind: 'turn' }));
+    act(() => apply({ channelId: room.id, providerId: 'ai-b', callId: 'call-ai-b', phase: 'queued', kind: 'turn' }));
     expect(button.disabled).toBe(true);
     act(() => applyRound({ channelId: room.id, active: false }));
     expect(button.disabled).toBe(false);
@@ -182,11 +182,11 @@ describe('pass button (F1)', () => {
     render(<Thread onCreateRoom={vi.fn()} />);
     const button = await screen.findByTestId('chat-pass-turn') as HTMLButtonElement;
     expect(button.disabled).toBe(false);
-    act(() => useChatActivityStore.getState().apply({ channelId: general.id, providerId: 'ai-a', phase: 'writing', kind: 'turn' }));
+    act(() => useChatActivityStore.getState().apply({ channelId: general.id, providerId: 'ai-a', callId: 'call-ai-a', phase: 'writing', kind: 'turn' }));
     expect(button.disabled).toBe(false);
-    act(() => useChatActivityStore.getState().apply({ channelId: room.id, providerId: 'ai-b', phase: 'queued', kind: 'turn' }));
+    act(() => useChatActivityStore.getState().apply({ channelId: room.id, providerId: 'ai-b', callId: 'call-ai-b', phase: 'queued', kind: 'turn' }));
     expect(button.disabled).toBe(true);
-    act(() => useChatActivityStore.getState().apply({ channelId: room.id, providerId: 'ai-b', phase: 'idle', kind: 'turn' }));
+    act(() => useChatActivityStore.getState().apply({ channelId: room.id, providerId: 'ai-b', callId: 'call-ai-b', phase: 'idle', kind: 'turn' }));
     expect(button.disabled).toBe(false);
   });
 });
@@ -200,7 +200,7 @@ describe('writing indicator (F5)', () => {
     await waitFor(() => expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(room.id));
     await screen.findByTestId('chat-pass-turn');
     act(() => useChatActivityStore.getState().apply({
-      channelId: room.id, providerId: 'ai-b', phase: 'writing', kind: 'whisper', peerProviderId: 'ai-a',
+      channelId: room.id, providerId: 'ai-b', callId: 'call-ai-b', phase: 'writing', kind: 'whisper', peerProviderId: 'ai-a',
     }));
     await waitFor(() => expect(screen.getByTestId('chat-activity-indicator').textContent)
       .toBe('Bob → Alice 귓속말 입력 중…'));
@@ -209,7 +209,7 @@ describe('writing indicator (F5)', () => {
     open(general);
     render(<Thread onCreateRoom={vi.fn()} />);
     await screen.findByTestId('chat-activity-indicator');
-    act(() => useChatActivityStore.getState().apply({ channelId: general.id, providerId: 'ai-a', phase: 'writing', kind: 'turn' }));
+    act(() => useChatActivityStore.getState().apply({ channelId: general.id, providerId: 'ai-a', callId: 'call-ai-a', phase: 'writing', kind: 'turn' }));
     await waitFor(() => expect(screen.getByTestId('chat-activity-indicator').textContent).toBe('Alice 입력 중…'));
   });
 });

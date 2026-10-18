@@ -62,6 +62,11 @@ export interface ChatTurnCall {
   /** JSON format the model must return (spec 2026-10-08 F2). Rooms and whisper replies only; DMs have none. */
   structuredOutput?: StructuredOutputSpec;
   consume(raw: string): void;
+  /**
+   * Runs in the same transaction as the failure notice this call stores, if
+   * it stores one (a user-whisper reply finishes its state there, F22).
+   */
+  withinFailureNotice?: () => void;
 }
 
 /** The stored row a round is bound to, and whether it came from the pass button (F1). */

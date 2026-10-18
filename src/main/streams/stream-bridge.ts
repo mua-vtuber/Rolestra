@@ -159,8 +159,9 @@ export class StreamBridge {
       case 'stream:chat-activity':
         return typeof payload.channelId === 'string'
           && typeof payload.providerId === 'string'
+          && typeof payload.callId === 'string'
           && (CHAT_ACTIVITY_PHASES as readonly unknown[]).includes(payload.phase)
-          && (payload.kind === 'turn'
+          && (payload.kind === 'turn' || payload.kind === 'user_whisper'
             || (payload.kind === 'whisper' && typeof payload.peerProviderId === 'string'));
       case 'stream:chat-round':
         return typeof payload.channelId === 'string' && typeof payload.active === 'boolean';

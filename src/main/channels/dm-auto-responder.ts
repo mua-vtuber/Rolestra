@@ -27,8 +27,14 @@
  * provider text. Notices are observer-only: no model
  * input reads them (`message-visibility.ts`). A room closed by archive,
  * delete, pause or shutdown ends the turn without a notice.
+ *
+ * A user whisper starts its recipient's reply call (`replyToUserWhisper`,
+ * spec 2026-10-18 8-3) beside the round queue, so one room can have a round
+ * turn and several reply calls running at once; `ChatCallTracker` keeps their
+ * abort controllers and writing indicators apart by `callId` (8-4).
  */
 
+import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Channel } from '../../shared/channel-types';
 import type { ChatRoomMember } from '../../shared/chat-room-types';
@@ -55,6 +61,9 @@ import type { ChannelService } from './channel-service';
 import type { MessageService } from './message-service';
 import type { ChatRoomService } from './chat-room-service';
 import type { ChatSessionCoordinator } from './chat-session-coordinator';
+import { ChatCallTracker, type TrackedChatCall } from './chat-call-tracker';
+import type { ChatUserWhisperReplyRepository } from './chat-user-whisper-reply-repository';
+import { ChatUserWhisperTurns } from './chat-user-whisper-turns';
 import {
   CHAT_HISTORY_LIMIT, CHAT_RESPONSE_TIMEOUT_MS, DM_ERROR_DETAIL_MAX_CHARS, LOG_ERROR_CAUSE_MAX_CHARS,
 } from './chat-limits';
@@ -90,6 +99,8 @@ export interface DmAutoResponderDeps {
     interruptChannel(channelId: string): void;
     interruptRunning(): void;
   };
+  /** Reply-call state of user whispers (spec 2026-10-18 8-6). */
+  userWhisperReplies: Pick<ChatUserWhisperReplyRepository, 'finish' | 'interruptChannel'>;
 }
 
 /**
@@ -112,15 +123,18 @@ export const CHAT_ROUND_EVENT = 'round';
 export class DmAutoResponder extends EventEmitter {
   private shuttingDown = false;
   private readonly pendingByRoom = new Map<string, Promise<void>>();
-  private readonly abortByRoom = new Map<string, AbortController>();
+  /** User-whisper reply calls still running, per room; never part of the round queue. */
+  private readonly pendingRepliesByRoom = new Map<string, Set<Promise<void>>>();
   private readonly closedRooms = new Set<string>();
   private readonly pausedRooms = new Set<string>();
   private readonly closeTasks = new Set<Promise<void>>();
-  /** The one provider call each channel has queued or writing (a channel runs its calls in turn). */
-  private readonly inFlightByRoom = new Map<string, ChatTurnCall>();
+  /** Every provider call each channel has queued or writing, and their abort controllers. */
+  private readonly calls = new ChatCallTracker();
   /** Closed rooms whose round already reported `false` while their last promise still settles. */
   private readonly roundEndedEarly = new Set<string>();
   private readonly roomTurns: ChatRoomTurns;
+  /** Null without a room service: no chat room, so no user whisper can exist. */
+  private readonly userWhisperTurns: ChatUserWhisperTurns | null;
   constructor(private readonly deps: DmAutoResponderDeps) {
     super();
     this.roomTurns = new ChatRoomTurns({
@@ -134,6 +148,13 @@ export class DmAutoResponder extends EventEmitter {
       reportTurnFailure: (channelId, senderId, error) =>
         this.reportFailure(channelId, senderId, error, { group: true, timedOut: false, action: 'turn-start-failed' }),
     });
+    this.userWhisperTurns = deps.roomService ? new ChatUserWhisperTurns({
+      roomService: deps.roomService, messageService: deps.messageService,
+      userWhisperReplies: deps.userWhisperReplies,
+      callTurn: (turn) => this.callTurn(turn),
+      isChannelClosed: (channelId) => this.isChannelClosed(channelId),
+      assertChannelActive: (channelId) => this.assertChannelActive(channelId),
+    }) : null;
   }
 
   /**
@@ -165,6 +186,74 @@ export class DmAutoResponder extends EventEmitter {
         this.pendingByRoom.delete(channel.id);
         if (!this.roundEndedEarly.delete(channel.id)) this.reportRound(channel.id, false);
       }
+    }
+  }
+
+  /**
+   * Runs the reply call of a stored user whisper (spec 2026-10-18 8-3)
+   * outside the round queue: no round signal, no effect on `hasActiveRound`.
+   * Unless the room closed, the reply-call state ends `finished`. This
+   * promise never rejects: an unexpected error stores the room's failure
+   * notice here and still finishes the state, so no failure stays hidden in
+   * a caller that only logs.
+   */
+  replyToUserWhisper(whisper: ChannelMessage, channel: Channel): Promise<void> {
+    const task = this.runUserWhisperReply(whisper, channel);
+    let replies = this.pendingRepliesByRoom.get(channel.id);
+    if (!replies) {
+      replies = new Set();
+      this.pendingRepliesByRoom.set(channel.id, replies);
+    }
+    const tracked = replies;
+    tracked.add(task);
+    void task.finally(() => {
+      tracked.delete(task);
+      if (tracked.size === 0 && this.pendingRepliesByRoom.get(channel.id) === tracked) {
+        this.pendingRepliesByRoom.delete(channel.id);
+      }
+    });
+    return task;
+  }
+
+  /** Resolves once the room has no user-whisper reply call left running. */
+  async whenUserWhisperRepliesSettled(channelId: string): Promise<void> {
+    for (let replies = this.pendingRepliesByRoom.get(channelId); replies !== undefined;
+      replies = this.pendingRepliesByRoom.get(channelId)) {
+      await Promise.allSettled([...replies]);
+    }
+  }
+
+  private async runUserWhisperReply(whisper: ChannelMessage, channel: Channel): Promise<void> {
+    try {
+      if (!this.userWhisperTurns) throw new Error('Chat room service unavailable: user whisper replies need rooms');
+      const outcome = await this.userWhisperTurns.reply(channel, whisper);
+      // A closed room's state belongs to the close path: `interrupted`, or left for the next start after shutdown.
+      if (outcome !== 'closed') this.deps.userWhisperReplies.finish(whisper.id);
+    } catch (error) {
+      this.settleFailedUserWhisperReply(whisper, channel, error);
+    }
+  }
+
+  /** The F4 contract: notice and `finished` for an open room; a closed room gets neither. Never throws. */
+  private settleFailedUserWhisperReply(whisper: ChannelMessage, channel: Channel, error: unknown): void {
+    const logFailure = (action: string, cause: unknown): void => {
+      tryGetLogger()?.error({ component: 'dm-auto-responder', action, result: 'failure',
+        metadata: { channelId: channel.id, messageId: whisper.id,
+          error: maskSecrets(cause instanceof Error ? cause.message : String(cause)).slice(0, LOG_ERROR_CAUSE_MAX_CHARS) } });
+    };
+    if (this.isChannelClosed(channel.id)) {
+      logFailure('user-whisper-reply-closed', error);
+      return;
+    }
+    // The notice and `finished` land together (F22). When that write fails
+    // the state stays `running`, so the next start still tells the user the
+    // reply was cut off instead of ending it with no trace.
+    try {
+      this.reportFailure(channel.id, whisper.whisper?.recipientId ?? whisper.authorId, error,
+        { group: true, timedOut: false, action: 'turn-start-failed',
+          withinTransaction: () => this.deps.userWhisperReplies.finish(whisper.id) });
+    } catch (noticeError) {
+      logFailure('user-whisper-reply-notice-failed', noticeError);
     }
   }
 
@@ -274,23 +363,25 @@ export class DmAutoResponder extends EventEmitter {
   private async callTurn(turn: ChatTurnCall): Promise<boolean> {
     this.assertChannelActive(turn.channel.id);
     const provider = this.deps.providerLookup.get(turn.providerId);
-    this.reportActivity(turn, provider !== undefined && isCliProvider(provider) ? 'queued' : 'writing');
+    const call: TrackedChatCall = { callId: randomUUID(), turn };
+    this.reportActivity(call, provider !== undefined && isCliProvider(provider) ? 'queued' : 'writing');
     try {
-      return await this.callProvider(turn, provider);
+      return await this.callProvider(call, provider);
     } finally {
-      this.reportActivity(turn, 'idle');
+      this.reportActivity(call, 'idle');
     }
   }
 
-  private async callProvider(turn: ChatTurnCall, provider: BaseProvider | undefined): Promise<boolean> {
+  private async callProvider(call: TrackedChatCall, provider: BaseProvider | undefined): Promise<boolean> {
+    const { turn } = call;
     const { channel, providerId, roomMembers, group } = turn;
     if (!provider) {
-      this.appendSystemError(channel.id, providerId, 'provider_unavailable');
+      this.appendSystemError(channel.id, providerId, 'provider_unavailable', undefined, turn.withinFailureNotice);
       return false;
     }
 
     const controller = new AbortController();
-    this.abortByRoom.set(channel.id, controller);
+    this.calls.addController(channel.id, controller);
     // The response clock covers this turn's own provider call only. A CLI turn
     // may first wait behind other rooms on the shared CLI queue; that wait is
     // not charged (the coordinator calls onStart when the turn leaves it).
@@ -301,7 +392,7 @@ export class DmAutoResponder extends EventEmitter {
     };
     const startWriting = (): void => {
       startClock();
-      this.reportActivity(turn, 'writing');
+      this.reportActivity(call, 'writing');
     };
     try {
       if (
@@ -358,11 +449,12 @@ export class DmAutoResponder extends EventEmitter {
     } catch (err) {
       if (this.isChannelClosed(channel.id)) return false;
       controller.abort();
-      this.reportFailure(channel.id, providerId, err, { group, timedOut, action: 'generate-failed' });
+      this.reportFailure(channel.id, providerId, err,
+        { group, timedOut, action: 'generate-failed', withinTransaction: turn.withinFailureNotice });
       return false;
     } finally {
       clearTimeout(timeout);
-      if (this.abortByRoom.get(channel.id) === controller) this.abortByRoom.delete(channel.id);
+      this.calls.removeController(channel.id, controller);
     }
   }
 
@@ -372,17 +464,21 @@ export class DmAutoResponder extends EventEmitter {
    * starts); `idle` is reported once per call, possibly early by
    * {@link endChannelActivity} when the room closes.
    */
-  private reportActivity(turn: ChatTurnCall, phase: ChatActivityPhase): void {
-    const channelId = turn.channel.id;
+  private reportActivity(call: TrackedChatCall, phase: ChatActivityPhase): void {
+    const channelId = call.turn.channel.id;
     if (phase === 'idle') {
-      if (this.inFlightByRoom.get(channelId) !== turn) return;
-      this.inFlightByRoom.delete(channelId);
+      if (!this.calls.release(channelId, call.callId)) return;
     } else {
       if (this.isChannelClosed(channelId)) return;
-      this.inFlightByRoom.set(channelId, turn);
+      this.calls.markActive(channelId, call);
     }
+    this.emitActivity(call, phase);
+  }
+
+  private emitActivity(call: TrackedChatCall, phase: ChatActivityPhase): void {
+    const { turn } = call;
     this.emitSignal(CHAT_ACTIVITY_EVENT, {
-      channelId, providerId: turn.providerId, phase, ...turn.activity,
+      channelId: turn.channel.id, providerId: turn.providerId, callId: call.callId, phase, ...turn.activity,
     } satisfies StreamChatActivityPayload);
   }
 
@@ -390,10 +486,9 @@ export class DmAutoResponder extends EventEmitter {
     this.emitSignal(CHAT_ROUND_EVENT, { channelId, active } satisfies StreamChatRoundPayload);
   }
 
-  /** Ends the writing indicator of a channel whose room just closed or paused (QA m6). */
+  /** Ends the writing indicator of every call of a channel whose room just closed or paused (QA m6). */
   private endChannelActivity(channelId: string): void {
-    const turn = this.inFlightByRoom.get(channelId);
-    if (turn) this.reportActivity(turn, 'idle');
+    for (const call of this.calls.releaseChannel(channelId)) this.emitActivity(call, 'idle');
   }
 
   /** A listener failure is logged and never breaks the turn or round it reports on. */
@@ -420,7 +515,9 @@ export class DmAutoResponder extends EventEmitter {
    */
   private reportFailure(channelId: string, providerId: string, error: unknown,
     context: { group: boolean; timedOut: boolean;
-      action: 'generate-failed' | 'whisper-store-failed' | 'turn-start-failed' }): void {
+      action: 'generate-failed' | 'whisper-store-failed' | 'turn-start-failed';
+      /** Runs in the notice's own transaction (see `appendSystemError`). */
+      withinTransaction?: () => void }): void {
     const errMsg = error instanceof Error ? error.message : String(error);
     const failure = describeChatFailure(error, context.timedOut,
       this.deps.providerLookup.get(providerId)?.config ?? null);
@@ -438,7 +535,7 @@ export class DmAutoResponder extends EventEmitter {
       causeDetail: failure.causeDetail,
       dmDetail: !context.group && code === 'provider_error' && failure.cause === null
         ? dmErrorDetail(errMsg) : undefined,
-    });
+    }, context.withinTransaction);
   }
 
   /**
@@ -473,8 +570,7 @@ export class DmAutoResponder extends EventEmitter {
 
   closeRoom(channelId: string): void {
     this.closedRooms.add(channelId);
-    this.abortByRoom.get(channelId)?.abort();
-    this.abortByRoom.delete(channelId);
+    this.calls.abortChannel(channelId);
     // The observer stops seeing "writing" / "waiting" now, not when a queued
     // CLI turn of this room finally reaches the front of the shared queue.
     this.endChannelActivity(channelId);
@@ -491,6 +587,13 @@ export class DmAutoResponder extends EventEmitter {
       tryGetLogger()?.error({ component: 'dm-auto-responder', action: 'interrupt-round',
         result: 'failure', metadata: { channelId, error: error instanceof Error ? error.message : String(error) } });
     }
+    // Same rule for the room's running user-whisper replies (spec 2026-10-18 8-6).
+    try {
+      this.deps.userWhisperReplies.interruptChannel(channelId);
+    } catch (error) {
+      tryGetLogger()?.error({ component: 'dm-auto-responder', action: 'interrupt-user-whisper-replies',
+        result: 'failure', metadata: { channelId, error: error instanceof Error ? error.message : String(error) } });
+    }
     const closeTask = this.deps.cliSessionCoordinator?.closeRoom(channelId).catch((error: unknown) => {
       tryGetLogger()?.error({ component: 'dm-auto-responder', action: 'close-room',
         result: 'failure', metadata: { channelId, error: String(error) } });
@@ -504,11 +607,11 @@ export class DmAutoResponder extends EventEmitter {
   /** Legacy general export keeps the channel row, but starts a fresh conversation. */
   async pauseRoom(channelId: string): Promise<void> {
     this.pausedRooms.add(channelId);
-    this.abortByRoom.get(channelId)?.abort();
+    this.calls.abortChannel(channelId);
     this.endChannelActivity(channelId);
     this.deps.roundRepository?.interruptChannel(channelId);
     const pending = this.pendingByRoom.get(channelId);
-    if (pending) await Promise.allSettled([pending]);
+    await Promise.allSettled([...(pending ? [pending] : []), ...(this.pendingRepliesByRoom.get(channelId) ?? [])]);
     await this.deps.cliSessionCoordinator?.closeRoom(channelId);
   }
 
@@ -518,9 +621,11 @@ export class DmAutoResponder extends EventEmitter {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
-    for (const controller of this.abortByRoom.values()) controller.abort();
+    this.calls.abortAll();
     this.deps.roundRepository?.interruptRunning();
-    await Promise.allSettled([...this.pendingByRoom.values()]);
+    // Reply-call states stay as they are: the next start interrupts them (spec 2026-10-18 8-6).
+    const replies = [...this.pendingRepliesByRoom.values()].flatMap((set) => [...set]);
+    await Promise.allSettled([...this.pendingByRoom.values(), ...replies]);
     await Promise.allSettled([...this.closeTasks]);
     await this.deps.cliSessionCoordinator?.shutdown();
   }
@@ -580,12 +685,15 @@ export class DmAutoResponder extends EventEmitter {
   /**
    * Stores a code (never a sentence). `cause` / `causeDetail` are the known
    * failure cause; `dmDetail` is the DM-only masked raw line.
+   * `withinTransaction` runs in the notice's own transaction; a closed room
+   * stores no notice, so it does not run then either.
    */
   private appendSystemError(
     channelId: string,
     providerId: string,
     code: ChatErrorCode,
     extra?: { cause: ProviderFailureCause | null; causeDetail: string | null; dmDetail: string | undefined },
+    withinTransaction?: () => void,
   ): void {
     if (this.isChannelClosed(channelId)) return;
     const provider = this.deps.providerLookup.get(providerId);
@@ -605,7 +713,7 @@ export class DmAutoResponder extends EventEmitter {
           ...(extra?.dmDetail ? { chatErrorDetail: extra.dmDetail } : {}),
           ...(code === 'usage_limit' && provider ? { chatErrorSpeakerName: provider.displayName } : {}),
         },
-      });
+      }, withinTransaction);
     } catch (error) {
       if (!this.isChannelClosed(channelId)) throw error;
     }

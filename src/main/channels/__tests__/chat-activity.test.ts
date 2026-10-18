@@ -85,6 +85,27 @@ describe('chat activity events (F5)', () => {
     expect(steps(rt)).toEqual(['bob:turn:queued', 'bob:turn:writing', 'bob:turn:idle']);
   });
 
+  it('gives every activity event a callId shared by its phases', async () => {
+    const rt = runtime = createChatRuntime({ api: ['alice'], cli: ['bob'] });
+    const room = rt.createRoom('Room', ['alice', 'bob']);
+    rt.script('alice', whisperTo('bob', 'root'), privateReply(null));
+    rt.script('bob', privateReply('answer'), publicReply('bob public'));
+
+    await rt.sendUser(room, 'U1');
+
+    const byCall = new Map<string, string[]>();
+    for (const event of rt.activity) {
+      expect(typeof event.callId).toBe('string');
+      byCall.set(event.callId, [...(byCall.get(event.callId) ?? []), `${event.providerId}:${event.kind}:${event.phase}`]);
+    }
+    expect([...byCall.values()]).toEqual([
+      ['alice:turn:writing', 'alice:turn:idle'],
+      ['bob:whisper:queued', 'bob:whisper:writing', 'bob:whisper:idle'],
+      ['alice:whisper:writing', 'alice:whisper:idle'],
+      ['bob:turn:queued', 'bob:turn:writing', 'bob:turn:idle'],
+    ]);
+  });
+
   it('reports a DM reply as a turn', async () => {
     const rt = runtime = createChatRuntime({ api: ['bob'] });
     const dm = rt.channels.createDm('bob');

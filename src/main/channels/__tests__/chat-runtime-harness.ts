@@ -19,6 +19,7 @@ import { ChatRoomRepository } from '../chat-room-repository';
 import { ChatRoomService } from '../chat-room-service';
 import { ChatSessionCoordinator } from '../chat-session-coordinator';
 import { ChatSessionRepository } from '../chat-session-repository';
+import { ChatUserWhisperReplyRepository } from '../chat-user-whisper-reply-repository';
 import { ChatWhisperRoundRepository } from '../chat-whisper-round-repository';
 import { ChatPassService } from '../chat-pass-service';
 import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, DmAutoResponder } from '../dm-auto-responder';
@@ -119,6 +120,15 @@ export interface ChatRuntime {
    * only; the responder is not run, so no reply call happens.
    */
   sendUserWhisperRow(channel: Channel, recipientId: string, content: string): Message;
+  /**
+   * Sends a user whisper the way the app does (spec 2026-10-18 8-2): the row
+   * and its `running` reply-status row in one transaction, then the
+   * recipient's reply call. Resolves with the stored whisper once the reply
+   * call ended.
+   */
+  sendWhisper(channel: Channel, recipientId: string, content: string): Promise<Message>;
+  /** Reply-call status rows of user whispers (`chat_user_whisper_replies`). */
+  userReplies: ChatUserWhisperReplyRepository;
   /** Every activity event the responder emitted (spec 2026-10-01 F5), in order. */
   activity: StreamChatActivityPayload[];
   /**
@@ -203,6 +213,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   const messages = new MessageService(new MessageRepository(db), {
     assertAppendAllowed: (channelId) => rooms.assertAppendAllowed(channelId),
   });
+  const userReplies = new ChatUserWhisperReplyRepository(db);
   const buildResponder = (): { coordinator: ChatSessionCoordinator; responder: DmAutoResponder } => {
     const coordinator = new ChatSessionCoordinator(new ChatSessionRepository(db),
       asAbsolutePath('C:/chat-cli-instructions', 'chat-runtime-harness'), (source) => {
@@ -229,7 +240,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
     const responder = new DmAutoResponder({
       channelService: channels, messageService: messages, providerLookup,
       memberProfileLookup: profiles, consensusPath: () => 'C:/chat-consensus',
-      roomService: rooms, roundRepository, cliSessionCoordinator: coordinator,
+      roomService: rooms, roundRepository, cliSessionCoordinator: coordinator, userWhisperReplies: userReplies,
     });
     responder.on(CHAT_ACTIVITY_EVENT, (event: StreamChatActivityPayload) => {
       activity.push(event);
@@ -257,7 +268,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   });
 
   return {
-    db, channels, rooms, dms, general, messages, providers, calls, cooldowns, observer, activity,
+    db, channels, rooms, dms, general, messages, providers, calls, cooldowns, observer, activity, userReplies,
     timeline: (channelId: string) => events.filter((event) => event.channelId === channelId).map((event) => event.step),
     passTurn(channel: Channel): Promise<void> {
       const message = passes.pass(channel.id);
@@ -288,6 +299,14 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
       if (!recipient) throw new Error(`Unknown whisper recipient ${recipientId}`);
       return messages.appendUserWhisper({ channelId: channel.id, recipientId,
         recipientName: recipient.displayName, content });
+    },
+    async sendWhisper(channel: Channel, recipientId: string, content: string): Promise<Message> {
+      const recipient = providers.get(recipientId);
+      if (!recipient) throw new Error(`Unknown whisper recipient ${recipientId}`);
+      const message = messages.appendUserWhisper({ channelId: channel.id, recipientId,
+        recipientName: recipient.displayName, content }, (stored) => userReplies.start(stored.id, channel.id));
+      await current.responder.replyToUserWhisper(message, channel);
+      return message;
     },
     notices(channelId: string): unknown[] {
       return observer(channelId).filter((m) => m.role === 'system' && m.meta?.chatError !== undefined)

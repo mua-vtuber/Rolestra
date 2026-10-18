@@ -105,6 +105,7 @@ describe('legacy general conversation export', () => {
         consensusPath: () => root,
         roundRepository: { claim: () => true, finish: vi.fn(), interrupt: vi.fn(),
           interruptChannel: vi.fn(), interruptRunning: vi.fn() },
+        userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
       } as unknown as DmAutoResponderDeps);
       const interruptVote = vi.fn();
       const voteService = new ChatVoteService(

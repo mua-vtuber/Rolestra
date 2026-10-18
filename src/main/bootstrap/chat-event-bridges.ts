@@ -2,6 +2,7 @@ import { BrowserWindow } from 'electron';
 import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, DmAutoResponder } from '../channels/dm-auto-responder';
 import { ChatSessionCoordinator } from '../channels/chat-session-coordinator';
 import { ChatSessionRepository } from '../channels/chat-session-repository';
+import { ChatUserWhisperReplyRepository } from '../channels/chat-user-whisper-reply-repository';
 import { ChatWhisperRoundRepository } from '../channels/chat-whisper-round-repository';
 import type { DmClosedEvent } from '../channels/dm-channel-service';
 import type { GeneralClosedEvent } from '../channels/general-channel-service';
@@ -27,6 +28,7 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
     consensusPath: () => services.arenaRoot.consensusPath(),
     roomService: chatRoomService,
     roundRepository,
+    userWhisperReplies: new ChatUserWhisperReplyRepository(getDatabase()),
     cliSessionCoordinator: chatRoomService
       ? new ChatSessionCoordinator(new ChatSessionRepository(getDatabase()), services.chatCliInstructionsDir)
       : undefined,

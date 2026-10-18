@@ -336,8 +336,13 @@ export class MessageService extends EventEmitter {
    *   `authorId !== 'user'`.
    * @throws {AuthorTriggerError}      DB trigger rejected the row
    *   (typically `authorKind='member'` with an unknown `authorId`).
+   *
+   * `withinTransaction` runs in the same SQLite transaction as the INSERT
+   * (a notice that ends a user-whisper reply call finishes its state there,
+   * spec 2026-10-18 8-3), so either both writes land or neither does. The
+   * `'message'` event goes out only after the transaction committed.
    */
-  append(input: AppendMessageInput): Message {
+  append(input: AppendMessageInput, withinTransaction?: (message: Message) => void): Message {
     this.roomGuard?.assertAppendAllowed(input.channelId);
     // (1) Literal guard — cheap, runs before we touch SQLite.
     if (
@@ -361,7 +366,14 @@ export class MessageService extends EventEmitter {
     };
 
     try {
-      this.repo.insert(message);
+      if (withinTransaction) {
+        this.repo.transaction(() => {
+          this.repo.insert(message);
+          withinTransaction(message);
+        });
+      } else {
+        this.repo.insert(message);
+      }
     } catch (err) {
       const phrase = asAuthorTriggerError(err);
       if (phrase !== null) {
@@ -405,8 +417,13 @@ export class MessageService extends EventEmitter {
    * Stores an AI-written whisper (AI -> AI, or AI -> the user). Cheap shape
    * checks run here; the thread and source rules live in
    * `whisper-append-rules.ts`, and the insert trigger repeats both.
+   *
+   * `withinTransaction` runs in the same SQLite transaction as the INSERT (an
+   * AI's reply to a user whisper finishes its reply-call state there, spec
+   * 2026-10-18 8-3), so either both writes land or neither does. The
+   * `'message'` event goes out only after the transaction committed.
    */
-  appendWhisper(input: AppendWhisperInput): Message {
+  appendWhisper(input: AppendWhisperInput, withinTransaction?: (message: Message) => void): Message {
     this.roomGuard?.assertAppendAllowed(input.channelId);
     if (!input.authorId || !input.recipientId ||
         !input.senderName.trim() || !input.recipientName.trim() ||
@@ -426,7 +443,14 @@ export class MessageService extends EventEmitter {
         recipientName: input.recipientName, sourceMessageId: input.sourceMessageId,
         replyToMessageId: input.replyToMessageId ?? null, threadSeq },
     };
-    this.repo.insert(message);
+    if (withinTransaction) {
+      this.repo.transaction(() => {
+        this.repo.insert(message);
+        withinTransaction(message);
+      });
+    } else {
+      this.repo.insert(message);
+    }
     this.broadcast(message);
     return message;
   }

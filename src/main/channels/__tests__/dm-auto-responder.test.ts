@@ -172,6 +172,7 @@ describe('DmAutoResponder', () => {
       memberProfileLookup,
       cliWorkspaceResolver,
       consensusPath,
+      userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
     } as unknown as DmAutoResponderDeps);
   });
 
@@ -197,7 +198,7 @@ describe('DmAutoResponder', () => {
     await responder.handle(mkChannelMessage('hi'), dmChannel);
     expect(messageService.append).toHaveBeenCalledWith(expect.objectContaining({
       authorId: 'system', authorKind: 'system', role: 'system',
-    }));
+    }), undefined);
   });
 
   it('does not append an error after a room archives during generation', async () => {
@@ -216,7 +217,7 @@ describe('DmAutoResponder', () => {
     };
     const roomResponder = new DmAutoResponder({
       channelService, messageService, providerLookup, memberProfileLookup,
-      consensusPath, roomService,
+      consensusPath, roomService, userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
     } as unknown as DmAutoResponderDeps);
     await roomResponder.handle(mkChannelMessage('hi'), dmChannel);
     expect(messageService.append).not.toHaveBeenCalled();
@@ -253,7 +254,7 @@ describe('DmAutoResponder', () => {
     };
     const roomResponder = new DmAutoResponder({
       channelService, messageService, providerLookup, memberProfileLookup,
-      consensusPath, roomService,
+      consensusPath, roomService, userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
     } as unknown as DmAutoResponderDeps);
     await roomResponder.handle(mkChannelMessage('hi'), room);
     expect(stream.mock.calls[0]?.[1]).toContain('Frozen persona at creation');
@@ -523,6 +524,7 @@ describe('DmAutoResponder', () => {
         content: 'provider_error',
         meta: { chatError: 'provider_error', chatErrorDetail: 'profile unavailable' },
       }),
+      undefined,
     );
   });
 
@@ -634,6 +636,7 @@ describe('DmAutoResponder — CLI workspace (R12-X T4)', () => {
       cliWorkspaceResolver,
       consensusPath,
       cliSessionCoordinator,
+      userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
     } as unknown as DmAutoResponderDeps);
   }
 
