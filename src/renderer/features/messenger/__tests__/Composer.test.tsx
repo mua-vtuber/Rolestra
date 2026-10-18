@@ -629,6 +629,44 @@ describe('Composer — whispers (spec 2026-10-18 §10-1)', () => {
     expect(sendChannels(invoke)).toEqual([]);
   });
 
+  it('blocks @ messages prefixed with Hangul fillers or the braille blank', async () => {
+    const invoke = stubBridge();
+    renderRoom();
+    for (const text of ['\u3164@nobody secret', '\u115F@nobody secret', '\u1160 @nobody secret',
+      '\uFFA0@nobody secret', '\u2800@nobody secret', '\u3164\u200B\uFF20nobody secret']) {
+      fireEvent.change(textarea(), { target: { value: text } });
+      fireEvent.keyDown(textarea(), { key: 'Escape' });
+      fireEvent.keyDown(textarea(), { key: 'Enter' });
+      expect(screen.getByTestId('composer-error').textContent).toContain('맞는 참가자가 없어');
+      expect(textarea().value).toBe(text);
+    }
+    await Promise.resolve();
+    expect(sendChannels(invoke)).toEqual([]);
+  });
+
+  it('turns a Hangul-filler-prefixed @name into a chip and sends it only as a whisper', async () => {
+    const onSendWhisper = vi.fn();
+    const invoke = stubBridge({ onSendWhisper });
+    renderRoom();
+
+    fireEvent.change(textarea(), { target: { value: '\u3164@Bob secret' } });
+    expect(screen.getByTestId('composer-whisper-chip').textContent).toContain('Bob');
+    expect(textarea().value).toBe('secret');
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+
+    await waitFor(() => expect(sendChannels(invoke)).toEqual(['chat:send-whisper']));
+    expect(onSendWhisper).toHaveBeenCalledWith({ channelId: ROOM, recipientProviderId: 'b', content: 'secret' });
+  });
+
+  it('sends a message with Hangul fillers before a mid-text @ as public', async () => {
+    const invoke = stubBridge();
+    renderRoom();
+    fireEvent.change(textarea(), { target: { value: 'hi \u3164@Bob \u2800 there' } });
+    fireEvent.keyDown(textarea(), { key: 'Enter' });
+    await waitFor(() => expect(sendChannels(invoke)).toEqual(['message:append']));
+    expect(screen.queryByTestId('composer-error')).toBeNull();
+  });
+
   it('drops a chip whose recipient left the candidates and keeps that text blocked', async () => {
     const invoke = stubBridge();
     act(() => { useWhisperDraftStore.getState().setRecipient(ROOM, 'b'); });

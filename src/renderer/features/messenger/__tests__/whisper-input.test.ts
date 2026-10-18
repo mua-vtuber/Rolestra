@@ -70,6 +70,20 @@ describe('whisper-input', () => {
     expect(startsWithMention('\u200Ehi @소라')).toBe(false);
   });
 
+  it('skips blank-rendering letters and symbols before the @, such as Hangul fillers and the braille blank', () => {
+    // U+3164, U+115F, U+1160, U+FFA0 (Hangul fillers, Lo), U+2800 (braille blank, So),
+    // U+034F and U+FE0F (default-ignorable marks): all render as nothing or a blank.
+    for (const mark of ['\u3164', '\u115F', '\u1160', '\uFFA0', '\u2800', '\u034F', '\uFE0F']) {
+      expect(startsWithMention(`${mark}@Bob secret`)).toBe(true);
+      expect(startsWithMention(` ${mark}\u200B${mark} \uFF20Bob secret`)).toBe(true);
+      expect(leadingMentionQuery(`${mark}@소`)).toBe('소');
+      expect(resolveTypedRecipient(`${mark}@소라 hi`, C)).toEqual({ recipient: C[2], body: 'hi' });
+      expect(startsWithMention(`hi${mark}@소라`)).toBe(false);
+      expect(startsWithMention(`hi ${mark} @소라`)).toBe(false);
+      expect(resolveTypedRecipient(`@소라 a${mark}b`, C)).toEqual({ recipient: C[2], body: `a${mark}b` });
+    }
+  });
+
   it('treats a small ﹫ (U+FE6B) as @', () => {
     expect(startsWithMention('\uFE6Bnobody hi')).toBe(true);
     expect(startsWithMention('\u200F \uFE6Bnobody')).toBe(true);

@@ -5,9 +5,13 @@
  * Only a leading "@" (after leading whitespace) makes a whisper; an "@" in
  * the middle of a sentence is plain text. Every Unicode format character
  * (category Cf: zero-width spaces and joiners, direction marks U+200E/F and
- * U+061C, soft hyphen U+00AD, U+2060, U+FEFF, ...) before it is skipped, and
- * the fullwidth "＠" and small "﹫" count as "@", so none of them can slip a
- * "@" message out as public.
+ * U+061C, soft hyphen U+00AD, U+2060, U+FEFF, ...) before it is skipped, as
+ * is every other character that renders blank: the Unicode
+ * Default_Ignorable_Code_Point set (Hangul fillers U+3164, U+115F, U+1160,
+ * U+FFA0, variation selectors, U+034F, ...) and the braille blank U+2800.
+ * The fullwidth "＠" and small "﹫" count as "@", so none of them can slip a
+ * "@" message out as public. The same characters after the first visible
+ * one are plain text.
  *
  * A typed name becomes a recipient only when it equals one participant's
  * name exactly (case-insensitive), is followed by a space, and no other name
@@ -39,8 +43,12 @@ export type WhisperCandidatesState =
 /** "@", the fullwidth "＠" (U+FF20) an IME may type, and the small "﹫" (U+FE6B). */
 const MENTION_MARKS = ['@', '\uFF20', '\uFE6B'] as const;
 const NAME_TERMINATOR = ' ';
-/** Leading whitespace plus any invisible format character (Unicode category Cf). */
-const LEADING_IGNORED = /^[\s\p{Cf}]*/u;
+/**
+ * Leading whitespace plus anything that renders blank: format characters
+ * (category Cf), default-ignorable code points (which include the Hangul
+ * fillers, category Lo) and the braille blank U+2800 (category So).
+ */
+const LEADING_IGNORED = /^[\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]*/u;
 
 function skipLeadingIgnored(text: string): string {
   return text.replace(LEADING_IGNORED, '');
