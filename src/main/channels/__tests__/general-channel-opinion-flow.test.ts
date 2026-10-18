@@ -259,7 +259,7 @@ describe('GeneralChannelOpinionFlow', () => {
       flow.onMessage(mkMessage({
         content: '[##private strategy]',
         visibility: 'whisper',
-        whisper: { recipientId: 'bob', senderName: 'Alice', recipientName: 'Bob',
+        whisper: { recipientId: 'bob', recipientKind: 'member', senderName: 'Alice', recipientName: 'Bob',
           sourceMessageId: 'user-1', replyToMessageId: null, threadSeq: 1 },
       }));
       expect(postFromGeneralChannel).not.toHaveBeenCalled();

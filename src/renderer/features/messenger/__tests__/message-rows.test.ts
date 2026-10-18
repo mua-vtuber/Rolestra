@@ -19,7 +19,7 @@ function whisper(id: string, authorId: string, recipientId: string, at: number, 
   return msg(id, authorId, at, {
     visibility: 'whisper',
     whisper: {
-      recipientId, senderName: authorId, recipientName: recipientId, sourceMessageId: 'u0',
+      recipientId, recipientKind: 'member', senderName: authorId, recipientName: recipientId, sourceMessageId: 'u0',
       replyToMessageId: seq === 1 ? null : 'w-root', threadSeq: seq,
     },
   });

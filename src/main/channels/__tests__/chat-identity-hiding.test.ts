@@ -67,7 +67,7 @@ describe('AI identity hiding (spec 2026-09-29 §C)', () => {
     // names for the observer; models must see the current names instead.
     const oldUser = rt.messages.append({ channelId: roomId, meetingId: null, authorId: 'user',
       authorKind: 'user', role: 'user', content: 'earlier question' });
-    rt.messages.appendWhisper({ channelId: roomId, authorId: 'claude', recipientId: 'codex',
+    rt.messages.appendWhisper({ channelId: roomId, authorId: 'claude', recipientId: 'codex', recipientKind: 'member',
       content: 'old secret', senderName: 'Claude Code', recipientName: 'Codex CLI',
       sourceMessageId: oldUser.id, replyToMessageId: null });
 

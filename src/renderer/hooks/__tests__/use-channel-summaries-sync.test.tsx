@@ -129,7 +129,7 @@ describe('useChannelSummariesSync', () => {
 
     act(() => bridge.emit({
       ...aiMessage('room-1', 'w1', 400), content: 'private words', visibility: 'whisper',
-      whisper: { recipientId: 'ai-b', senderName: 'Alice', recipientName: 'Bob', sourceMessageId: 'u1', replyToMessageId: null, threadSeq: 1 },
+      whisper: { recipientId: 'ai-b', recipientKind: 'member', senderName: 'Alice', recipientName: 'Bob', sourceMessageId: 'u1', replyToMessageId: null, threadSeq: 1 },
     }));
     expect(rowOf('room-1')).toMatchObject({ unreadCount: 1, lastMessage: { content: null, whisper: { senderName: 'Alice', recipientName: 'Bob' } } });
     expect(JSON.stringify(rowOf('room-1'))).not.toContain('private words');

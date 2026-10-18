@@ -56,7 +56,7 @@ describe('legacy general conversation export', () => {
         authorId: 'alice', authorKind: 'member', role: 'assistant',
         content: 'old private note', meta: null, createdAt: 2,
         visibility: 'whisper', whisper: {
-          recipientId: 'bob', senderName: 'Alice', recipientName: 'Bob',
+          recipientId: 'bob', recipientKind: 'member', senderName: 'Alice', recipientName: 'Bob',
           sourceMessageId: 'old-user', replyToMessageId: null, threadSeq: 1,
         },
       }, user('queued-user')];

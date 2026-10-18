@@ -350,6 +350,7 @@
         "provider_error": "An AI response failed.",
         "provider_unavailable": "An AI is unavailable.",
         "recipient_unavailable": "The whisper could not be delivered — the recipient is no longer in this room.",
+        "reply_interrupted": "The whisper reply stopped because the app restarted.",
         "timeout": "An AI response timed out.",
         "usage_limit": "{{name}} is too exhausted to respond. The usage limit has been reached.",
         "whisper_limit": "The response was too long to store."

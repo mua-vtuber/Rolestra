@@ -123,11 +123,11 @@ describe('MessageService', () => {
     const source = messageService.append({ channelId, authorId: 'user', authorKind: 'user',
       role: 'user', content: 'opening' });
     const secret = messageService.appendWhisper({ channelId, authorId: 'alice',
-      recipientId: 'bob', senderName: 'Alice', recipientName: 'Bob',
+      recipientId: 'bob', recipientKind: 'member', senderName: 'Alice', recipientName: 'Bob',
       sourceMessageId: source.id, content: 'hidden apricot' });
     const publicMessage = messageService.append({ channelId, authorId: 'alice', authorKind: 'member',
       role: 'assistant', content: 'public apricot' });
-    messageService.appendWhisper({ channelId, authorId: 'bob', recipientId: 'alice',
+    messageService.appendWhisper({ channelId, authorId: 'bob', recipientId: 'alice', recipientKind: 'member',
       senderName: 'Bob', recipientName: 'Alice', sourceMessageId: source.id,
       replyToMessageId: secret.id, threadSeq: 2, content: 'reply apricot' });
     expect(messageService.listByChannel(channelId, { limit: 1 }).map((m) => m.content))
@@ -170,7 +170,7 @@ describe('MessageService', () => {
     seedProvider(db, 'bob');
     const source = messageService.append({ channelId, authorId: 'user', authorKind: 'user',
       role: 'user', content: 'start' });
-    const rootInput = { channelId, authorId: 'alice', recipientId: 'bob',
+    const rootInput = { channelId, authorId: 'alice', recipientId: 'bob', recipientKind: 'member' as const,
       senderName: 'Alice', recipientName: 'Bob', sourceMessageId: source.id,
       content: 'secret' };
     const root = messageService.appendWhisper(rootInput);
@@ -193,7 +193,7 @@ describe('MessageService', () => {
       role: 'user', content: 'start' });
     const names = { alice: 'Alice', bob: 'Bob', carol: 'Carol' } as const;
     const base = (authorId: keyof typeof names, recipientId: keyof typeof names) => ({
-      channelId, authorId, recipientId, senderName: names[authorId], recipientName: names[recipientId],
+      channelId, authorId, recipientId, recipientKind: 'member' as const, senderName: names[authorId], recipientName: names[recipientId],
       sourceMessageId: source.id, content: `${authorId} to ${recipientId}` });
     const root = messageService.appendWhisper(base('alice', 'bob'));
     expect(root.whisper?.threadSeq).toBe(1);

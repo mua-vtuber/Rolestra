@@ -28,8 +28,16 @@ export type MessageViewer =
   | { kind: 'observer' }
   | { kind: 'provider'; providerId: string };
 
+/**
+ * Who receives a whisper (migration 041): an AI (`'member'`) or the user
+ * (`'user'`, whose recipient id is {@link USER_AUTHOR_LITERAL}). Every stored
+ * whisper carries one; the recipient id alone cannot tell the two apart.
+ */
+export type WhisperRecipientKind = 'member' | 'user';
+
 export interface WhisperDetails {
   recipientId: string;
+  recipientKind: WhisperRecipientKind;
   senderName: string;
   recipientName: string;
   sourceMessageId: string;
@@ -64,6 +72,8 @@ export const CHAT_ERROR_CODES = [
   'participant_alias_collision',
   // 합의 폴더 설정이 앱 데이터 폴더를 품고 있어 CLI 지시문 파일을 그 밖에 둘 수 없음.
   'consensus_folder_contains_app_data',
+  // 앱이 다시 시작되어 진행 중이던 사용자 귓속말 답장 호출이 끊김.
+  'reply_interrupted',
 ] as const;
 export type ChatErrorCode = (typeof CHAT_ERROR_CODES)[number];
 
@@ -74,10 +84,11 @@ export function isChatErrorCode(value: unknown): value is ChatErrorCode {
 /**
  * 침묵 알림 코드 (2026-09-28 귓속말 규칙, 2026-10-01 F3). `turn_passed` 는 차례에서
  * 공개 발언도 귓속말도 하지 않은 경우, `reply_passed` 는 받은 귓속말에 답장하지 않은
- * 경우다. `round_all_silent` 는 한 바퀴에서 모든 AI 의 정규 차례가 침묵이었다는
+ * 경우, `user_whisper_passed` 는 사용자가 보낸 귓속말에 답하지 않은 경우다.
+ * `round_all_silent` 는 한 바퀴에서 모든 AI 의 정규 차례가 침묵이었다는
  * 바퀴 단위 알림이라 말한 사람이 없다. 오류가 아니다 — 화면은 흐린 한 줄로 보인다.
  */
-const CHAT_SPEAKER_SILENCE_CODES = ['turn_passed', 'reply_passed'] as const;
+const CHAT_SPEAKER_SILENCE_CODES = ['turn_passed', 'reply_passed', 'user_whisper_passed'] as const;
 export type ChatSpeakerSilenceCode = (typeof CHAT_SPEAKER_SILENCE_CODES)[number];
 export const CHAT_ROUND_SILENCE_CODE = 'round_all_silent' as const;
 

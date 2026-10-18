@@ -60,6 +60,7 @@ import {
   type MessageSearchResult,
   type RecentMessage,
   type MessageViewer,
+  type WhisperRecipientKind,
 } from '../../shared/message-types';
 import type { MessageSearchHit } from '../../shared/message-search-types';
 import { tryGetLogger } from '../log/logger-accessor';
@@ -243,6 +244,8 @@ export type AppendWhisperInput = {
   channelId: string;
   authorId: string;
   recipientId: string;
+  /** Who receives the whisper (migration 041); stored as `whisper_recipient_kind`. */
+  recipientKind: WhisperRecipientKind;
   senderName: string;
   recipientName: string;
   sourceMessageId: string;
@@ -443,7 +446,7 @@ export class MessageService extends EventEmitter {
       authorId: input.authorId, authorKind: 'member', role: 'assistant',
       content: input.content, meta: null, createdAt: Date.now(),
       visibility: 'whisper',
-      whisper: { recipientId: input.recipientId, senderName: input.senderName,
+      whisper: { recipientId: input.recipientId, recipientKind: input.recipientKind, senderName: input.senderName,
         recipientName: input.recipientName, sourceMessageId: input.sourceMessageId,
         replyToMessageId, threadSeq },
     };

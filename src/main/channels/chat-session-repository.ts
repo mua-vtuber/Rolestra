@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { Message } from '../../shared/message-types';
 import { messageAudienceSql, messageVisibilitySql } from './message-visibility';
-import { storedWhisperThreadSeq } from './whisper-thread';
+import { storedWhisperDetails, type StoredWhisperColumns } from './whisper-row';
 
 export interface ChatSessionCheckpoint {
   channelId: string;
@@ -20,8 +20,7 @@ interface CheckpointRow {
   last_message_id: string | null;
 }
 
-interface MessageRow {
-  id: string;
+interface MessageRow extends StoredWhisperColumns {
   channel_id: string;
   meeting_id: string | null;
   author_id: string;
@@ -31,12 +30,6 @@ interface MessageRow {
   meta_json: string | null;
   created_at: number;
   visibility: 'public' | 'whisper';
-  whisper_recipient_id: string | null;
-  whisper_sender_name: string | null;
-  whisper_recipient_name: string | null;
-  whisper_source_message_id: string | null;
-  whisper_reply_to_message_id: string | null;
-  whisper_thread_seq: number | null;
 }
 
 function toMessage(row: MessageRow): Message {
@@ -46,14 +39,7 @@ function toMessage(row: MessageRow): Message {
     content: row.content,
     meta: row.meta_json === null ? null : JSON.parse(row.meta_json) as Message['meta'],
     createdAt: row.created_at, visibility: row.visibility,
-    ...(row.visibility === 'whisper' ? { whisper: {
-      recipientId: row.whisper_recipient_id ?? '',
-      senderName: row.whisper_sender_name ?? '',
-      recipientName: row.whisper_recipient_name ?? '',
-      sourceMessageId: row.whisper_source_message_id ?? '',
-      replyToMessageId: row.whisper_reply_to_message_id,
-      threadSeq: storedWhisperThreadSeq(row.id, row.whisper_thread_seq),
-    } } : {}),
+    ...(row.visibility === 'whisper' ? { whisper: storedWhisperDetails(row) } : {}),
   };
 }
 

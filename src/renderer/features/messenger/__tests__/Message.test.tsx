@@ -113,7 +113,7 @@ describe('Message — the user bubble', () => {
 
 describe('Message — observer whisper history', () => {
   const whisper = {
-    recipientId: 'prov-bob', senderName: 'Alex', recipientName: 'Alex',
+    recipientId: 'prov-bob', recipientKind: 'member' as const, senderName: 'Alex', recipientName: 'Alex',
     sourceMessageId: 'user-1', replyToMessageId: null, threadSeq: 1,
   };
 

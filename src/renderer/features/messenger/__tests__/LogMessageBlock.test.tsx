@@ -71,7 +71,7 @@ describe('LogMessageBlock', () => {
   it('draws a whisper block wholly in the whisper color with its route and kind', () => {
     renderRetro(<LogMessageBlock speaker={speaker(0)} messages={[message('w', {
       visibility: 'whisper', whisper: {
-        recipientId: 'prov-luna', senderName: 'Sora', recipientName: 'Luna',
+        recipientId: 'prov-luna', recipientKind: 'member', senderName: 'Sora', recipientName: 'Luna',
         sourceMessageId: 'user-1', replyToMessageId: null, threadSeq: 1,
       },
     })]} />);

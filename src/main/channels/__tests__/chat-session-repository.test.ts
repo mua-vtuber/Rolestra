@@ -14,7 +14,7 @@ describe('ChatSessionRepository', () => {
         author_id TEXT NOT NULL, author_kind TEXT NOT NULL, role TEXT NOT NULL,
         content TEXT NOT NULL, meta_json TEXT, created_at INTEGER NOT NULL,
         visibility TEXT NOT NULL DEFAULT 'public', whisper_recipient_id TEXT,
-        whisper_sender_name TEXT, whisper_recipient_name TEXT,
+        whisper_recipient_kind TEXT, whisper_sender_name TEXT, whisper_recipient_name TEXT,
         whisper_source_message_id TEXT, whisper_reply_to_message_id TEXT,
         whisper_thread_seq INTEGER
       );
@@ -39,7 +39,7 @@ describe('ChatSessionRepository', () => {
   function whisper(id: string, authorId: string, recipientId: string): void {
     message(id, 'room-a', authorId, 'assistant');
     db.prepare(`UPDATE messages SET visibility = 'whisper', whisper_recipient_id = ?,
-      whisper_sender_name = ?, whisper_recipient_name = ?, whisper_source_message_id = 'seen',
+      whisper_recipient_kind = 'member', whisper_sender_name = ?, whisper_recipient_name = ?, whisper_source_message_id = 'seen',
       whisper_thread_seq = 1
       WHERE id = ?`).run(recipientId, authorId, recipientId, id);
   }

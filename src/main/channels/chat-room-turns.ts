@@ -211,7 +211,7 @@ export class ChatRoomTurns {
           throw error instanceof InvalidChatOutputError ? new WhisperRecipientUnavailableError() : error;
         }
         this.deps.messageService.appendWhisper({
-          channelId: channel.id, authorId, recipientId, content: reply,
+          channelId: channel.id, authorId, recipientId, recipientKind: 'member', content: reply,
           senderName: this.nameFor(channel.id, authorId, roomMembers), recipientName: otherName,
           sourceMessageId: thread.sourceMessageId, replyToMessageId: thread.rootId, threadSeq: seq,
         });
@@ -237,7 +237,7 @@ export class ChatRoomTurns {
     try {
       this.assertLivePair(channelId, senderId, recipient.providerId);
       return this.deps.messageService.appendWhisper({
-        channelId, authorId: senderId, recipientId: recipient.providerId, content, senderName,
+        channelId, authorId: senderId, recipientId: recipient.providerId, recipientKind: 'member', content, senderName,
         recipientName: recipient.displayName, sourceMessageId, replyToMessageId: null,
       });
     } catch (error) {

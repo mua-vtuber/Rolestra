@@ -235,7 +235,7 @@ describe('chat thread', () => {
       authorId: 'ai-a', authorKind: 'member', role: 'assistant',
       content: 'Saved private text', meta: null, createdAt: 1_700_000_000_000,
       visibility: 'whisper', whisper: {
-        recipientId: 'ai-b', senderName: 'Alice', recipientName: 'Bob',
+        recipientId: 'ai-b', recipientKind: 'member', senderName: 'Alice', recipientName: 'Bob',
         sourceMessageId: 'user-1', replyToMessageId: null, threadSeq: 1,
       },
     }, {
@@ -243,7 +243,7 @@ describe('chat thread', () => {
       authorId: 'ai-b', authorKind: 'member', role: 'assistant',
       content: 'Saved private reply', meta: null, createdAt: 1_700_000_000_001,
       visibility: 'whisper', whisper: {
-        recipientId: 'ai-a', senderName: 'Bob', recipientName: 'Alice',
+        recipientId: 'ai-a', recipientKind: 'member', senderName: 'Bob', recipientName: 'Alice',
         sourceMessageId: 'user-1', replyToMessageId: 'private-1', threadSeq: 2,
       },
     }];
@@ -297,7 +297,7 @@ describe('chat thread', () => {
       authorId: 'ai-a', authorKind: 'member', role: 'assistant',
       content: 'Private line', meta: null, createdAt: 1_700_000_000_000,
       visibility: 'whisper', whisper: {
-        recipientId: 'ai-b', senderName: 'Alice', recipientName: 'Bob',
+        recipientId: 'ai-b', recipientKind: 'member', senderName: 'Alice', recipientName: 'Bob',
         sourceMessageId: 'user-1', replyToMessageId: null, threadSeq: 1,
       },
     };

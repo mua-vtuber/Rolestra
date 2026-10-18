@@ -43,7 +43,7 @@ function setup(outputs: Record<string, string[]>) {
     return row;
   });
   const appendWhisper = vi.fn((input: {
-    channelId: string; authorId: string; recipientId: string; content: string;
+    channelId: string; authorId: string; recipientId: string; recipientKind: 'member' | 'user'; content: string;
     senderName: string; recipientName: string; sourceMessageId: string;
     replyToMessageId: string | null;
     threadSeq?: number;
@@ -53,7 +53,7 @@ function setup(outputs: Record<string, string[]>) {
       authorId: input.authorId, authorKind: 'member', role: 'assistant',
       content: input.content, meta: null, createdAt: rows.length + 1,
       visibility: 'whisper', whisper: {
-        recipientId: input.recipientId, senderName: input.senderName,
+        recipientId: input.recipientId, recipientKind: input.recipientKind, senderName: input.senderName,
         recipientName: input.recipientName, sourceMessageId: input.sourceMessageId,
         replyToMessageId: input.replyToMessageId, threadSeq: input.threadSeq ?? 1,
       },

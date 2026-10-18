@@ -49,6 +49,7 @@ import { migration as m037 } from './037-vote-result-message';
 import { migration as m038 } from './038-cli-command-name';
 import { migration as m039 } from './039-install-markers';
 import { migration as m040 } from './040-chat-vote-error-cause';
+import { migration as m041 } from './041-user-whispers';
 
 /**
  * Ordered list of all v3 migrations.
@@ -95,4 +96,5 @@ export const migrations: Migration[] = [
   m038,
   m039,
   m040,
+  m041,
 ];

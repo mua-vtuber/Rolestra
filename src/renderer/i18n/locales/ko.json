@@ -345,6 +345,7 @@
         "provider_error": "AI 응답에 실패했습니다.",
         "provider_unavailable": "AI에 연결할 수 없습니다.",
         "recipient_unavailable": "상대가 더 이상 이 방에 없어 귓속말을 전달하지 못했습니다.",
+        "reply_interrupted": "앱이 다시 시작되어 귓속말 답장이 중단되었습니다.",
         "timeout": "AI 응답 시간이 초과되었습니다.",
         "usage_limit": "{{name}}: 지쳐서 응답할 수 없습니다. 사용량 한도에 도달했습니다.",
         "whisper_limit": "응답이 너무 길어 저장할 수 없습니다."

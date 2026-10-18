@@ -50,9 +50,9 @@ function message(channelId: string, row: Row): void {
 function whisper(channelId: string, id: string, author: string, recipient: string, source: string): void {
   clock += 1;
   db.prepare(`INSERT INTO messages (id, channel_id, author_id, author_kind, role, content, created_at,
-      visibility, whisper_recipient_id, whisper_sender_name, whisper_recipient_name,
+      visibility, whisper_recipient_id, whisper_recipient_kind, whisper_sender_name, whisper_recipient_name,
       whisper_source_message_id, whisper_reply_to_message_id, whisper_thread_seq)
-    VALUES (?, ?, ?, 'member', 'assistant', 'secret whisper text', ?, 'whisper', ?, ?, ?, ?, NULL, 1)`)
+    VALUES (?, ?, ?, 'member', 'assistant', 'secret whisper text', ?, 'whisper', ?, 'member', ?, ?, ?, NULL, 1)`)
     .run(id, channelId, author, clock, recipient, author.toUpperCase(), recipient.toUpperCase(), source);
 }
 

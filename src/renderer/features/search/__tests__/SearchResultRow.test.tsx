@@ -86,7 +86,7 @@ describe('SearchResultRow', () => {
     void i18next.changeLanguage('en');
     render(<SearchResultRow hit={hit({
       visibility: 'whisper',
-      whisper: { recipientId: 'prov-b', senderName: '<Alice>', recipientName: '<Bob>', sourceMessageId: 'user-1', replyToMessageId: null, threadSeq: 1 },
+      whisper: { recipientId: 'prov-b', recipientKind: 'member', senderName: '<Alice>', recipientName: '<Bob>', sourceMessageId: 'user-1', replyToMessageId: null, threadSeq: 1 },
       snippet: '<mark>secret</mark>',
     })} onSelect={() => {}} locale="en-US" />);
     expect(screen.getByTestId('search-result-row').getAttribute('data-visibility')).toBe('whisper');
@@ -100,7 +100,7 @@ describe('SearchResultRow', () => {
     void i18next.changeLanguage('en');
     render(<SearchResultRow hit={hit({
       visibility: 'whisper',
-      whisper: { recipientId: 'prov-a', senderName: 'Bob', recipientName: 'Alice', sourceMessageId: 'user-1',
+      whisper: { recipientId: 'prov-a', recipientKind: 'member', senderName: 'Bob', recipientName: 'Alice', sourceMessageId: 'user-1',
         replyToMessageId: 'root-1', threadSeq: 2 },
     })} onSelect={() => {}} locale="en-US" />);
     expect(screen.getByTestId('search-result-whisper-kind').textContent).toBe('Reply 2/4');

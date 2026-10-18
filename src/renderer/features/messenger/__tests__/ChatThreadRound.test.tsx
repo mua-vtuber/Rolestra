@@ -221,7 +221,7 @@ describe('whisper threads in the observer view (F2-8)', () => {
       id, channelId: room.id, meetingId: null, authorId, authorKind: 'member', role: 'assistant',
       content: `thread line ${seq}`, meta: null, createdAt: at, visibility: 'whisper',
       whisper: {
-        recipientId, senderName: authorId === 'ai-a' ? 'Alice' : 'Bob',
+        recipientId, recipientKind: 'member', senderName: authorId === 'ai-a' ? 'Alice' : 'Bob',
         recipientName: recipientId === 'ai-a' ? 'Alice' : 'Bob',
         sourceMessageId: 'user-1', replyToMessageId: seq === 1 ? null : 'root', threadSeq: seq,
       },

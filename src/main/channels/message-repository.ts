@@ -50,10 +50,10 @@ import {
 } from '../../shared/message-search-types';
 import { RECENT_MESSAGE_EXCERPT_LEN } from '../../shared/constants';
 import { messageVisibilitySql } from './message-visibility';
-import { storedWhisperThreadSeq } from './whisper-thread';
+import { storedWhisperDetails, type StoredWhisperColumns } from './whisper-row';
 
 /** Snake-case row shape as returned by better-sqlite3. */
-interface MessageRow {
+interface MessageRow extends StoredWhisperColumns {
   id: string;
   channel_id: string;
   meeting_id: string | null;
@@ -64,12 +64,6 @@ interface MessageRow {
   meta_json: string | null;
   created_at: number;
   visibility: 'public' | 'whisper';
-  whisper_recipient_id: string | null;
-  whisper_sender_name: string | null;
-  whisper_recipient_name: string | null;
-  whisper_source_message_id: string | null;
-  whisper_reply_to_message_id: string | null;
-  whisper_thread_seq: number | null;
 }
 
 /** Row shape for the search query that joins `bm25()` as `rank`. */
@@ -86,14 +80,7 @@ function parseMeta(raw: string | null): MessageMeta | null {
 }
 
 function rowToMessage(row: MessageRow): Message {
-  const whisper = row.visibility === 'whisper' ? {
-    recipientId: row.whisper_recipient_id ?? '',
-    senderName: row.whisper_sender_name ?? '',
-    recipientName: row.whisper_recipient_name ?? '',
-    sourceMessageId: row.whisper_source_message_id ?? '',
-    replyToMessageId: row.whisper_reply_to_message_id,
-    threadSeq: storedWhisperThreadSeq(row.id, row.whisper_thread_seq),
-  } : undefined;
+  const whisper = row.visibility === 'whisper' ? storedWhisperDetails(row) : undefined;
   return {
     id: row.id,
     channelId: row.channel_id,
@@ -190,9 +177,9 @@ export class MessageRepository {
         `INSERT INTO messages (
            id, channel_id, meeting_id, author_id, author_kind, role,
            content, meta_json, created_at, visibility, whisper_recipient_id,
-           whisper_sender_name, whisper_recipient_name, whisper_source_message_id,
-           whisper_reply_to_message_id, whisper_thread_seq
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           whisper_recipient_kind, whisper_sender_name, whisper_recipient_name,
+           whisper_source_message_id, whisper_reply_to_message_id, whisper_thread_seq
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         message.id,
@@ -206,6 +193,7 @@ export class MessageRepository {
         message.createdAt,
         message.visibility ?? 'public',
         message.whisper?.recipientId ?? null,
+        message.whisper?.recipientKind ?? null,
         message.whisper?.senderName ?? null,
         message.whisper?.recipientName ?? null,
         message.whisper?.sourceMessageId ?? null,
