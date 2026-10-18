@@ -4,14 +4,18 @@
  *
  * - Activity: main reports each provider call of a chat turn as `queued`,
  *   `writing` and finally `idle` (`stream:chat-activity`). The store keeps
- *   the calls still in progress, per channel and provider; `idle` removes
- *   the entry. The indicator line reads this.
+ *   the calls still in progress, per channel and call id (spec 2026-10-18
+ *   8-7: one AI can have a round call and a user-whisper reply call at the
+ *   same time); `idle` removes the entry. The indicator line reads this.
  * - Rounds: main reports whether a channel has a round running or waiting
  *   (`stream:chat-round`), which stays on between turns. A reloaded renderer
  *   starts from `chat:list-active-rounds`. The pass button reads both.
  *
  * When a round ends nothing of it can still be running, so its channel's
- * activity entries go too (a closed room clears at once, QA m6).
+ * round-call entries go too (a closed room clears at once, QA m6). A
+ * user-whisper reply call runs beside rounds and leaves only on its own
+ * `idle` (main sends one for every call when a room closes, 8-4); it never
+ * makes the channel busy for the pass button.
  */
 import { create } from 'zustand';
 
@@ -20,13 +24,14 @@ import type {
 } from '../../shared/stream-events';
 
 export interface ChatActivityEntry {
+  callId: string;
   providerId: string;
   phase: Exclude<ChatActivityPhase, 'idle'>;
   target: ChatActivityTarget;
 }
 
 export interface ChatActivityState {
-  /** channelId → providerId → the call in progress. */
+  /** channelId → callId → the call in progress. */
   byChannel: Record<string, Record<string, ChatActivityEntry>>;
   /** Channels whose round is running or waiting. */
   activeRounds: Record<string, true>;
@@ -37,9 +42,24 @@ export interface ChatActivityState {
 }
 
 function targetOf(payload: StreamChatActivityPayload): ChatActivityTarget {
-  return payload.kind === 'whisper'
-    ? { kind: 'whisper', peerProviderId: payload.peerProviderId }
-    : { kind: 'turn' };
+  switch (payload.kind) {
+    case 'whisper': return { kind: 'whisper', peerProviderId: payload.peerProviderId };
+    case 'user_whisper': return { kind: 'user_whisper' };
+    case 'turn': return { kind: 'turn' };
+  }
+}
+
+/** A user-whisper reply call runs beside rounds, so it is not part of one. */
+function isRoundCall(entry: ChatActivityEntry): boolean {
+  return entry.target.kind !== 'user_whisper';
+}
+
+/** `byChannel` with this channel set to `entries`; the channel key goes when none remain. */
+function withChannelEntries(
+  byChannel: ChatActivityState['byChannel'], channelId: string, entries: Record<string, ChatActivityEntry>,
+): ChatActivityState['byChannel'] {
+  const others = without(byChannel, channelId);
+  return Object.keys(entries).length === 0 ? others : { ...others, [channelId]: entries };
 }
 
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -52,33 +72,32 @@ export const useChatActivityStore = create<ChatActivityState>()((set) => ({
   apply: (payload) => set((state) => {
     const current = state.byChannel[payload.channelId] ?? {};
     if (payload.phase === 'idle') {
-      if (!(payload.providerId in current)) return state;
-      const rest = without(current, payload.providerId);
-      const others = without(state.byChannel, payload.channelId);
-      return { byChannel: Object.keys(rest).length === 0 ? others : { ...others, [payload.channelId]: rest } };
+      if (!(payload.callId in current)) return state;
+      return { byChannel: withChannelEntries(state.byChannel, payload.channelId, without(current, payload.callId)) };
     }
+    const entry: ChatActivityEntry = {
+      callId: payload.callId, providerId: payload.providerId, phase: payload.phase, target: targetOf(payload),
+    };
+    return { byChannel: { ...state.byChannel, [payload.channelId]: { ...current, [payload.callId]: entry } } };
+  }),
+  applyRound: ({ channelId, active }) => set((state) => {
+    if (active) return { activeRounds: { ...state.activeRounds, [channelId]: true } };
+    const current = state.byChannel[channelId] ?? {};
+    const replies = Object.fromEntries(Object.entries(current).filter(([, entry]) => !isRoundCall(entry)));
     return {
-      byChannel: {
-        ...state.byChannel,
-        [payload.channelId]: {
-          ...current,
-          [payload.providerId]: { providerId: payload.providerId, phase: payload.phase, target: targetOf(payload) },
-        },
-      },
+      activeRounds: without(state.activeRounds, channelId),
+      byChannel: withChannelEntries(state.byChannel, channelId, replies),
     };
   }),
-  applyRound: ({ channelId, active }) => set((state) => active
-    ? { activeRounds: { ...state.activeRounds, [channelId]: true } }
-    : { activeRounds: without(state.activeRounds, channelId), byChannel: without(state.byChannel, channelId) }),
   setActiveRounds: (channelIds) => set({
     activeRounds: Object.fromEntries(channelIds.map((channelId) => [channelId, true] as const)),
   }),
   reset: () => set({ byChannel: {}, activeRounds: {} }),
 }));
 
-/** True while any call of this channel's round is queued or writing. */
+/** True while any call of this channel's round is queued or writing (user-whisper replies do not count). */
 export function channelHasActivity(state: Pick<ChatActivityState, 'byChannel'>, channelId: string): boolean {
-  return Object.keys(state.byChannel[channelId] ?? {}).length > 0;
+  return Object.values(state.byChannel[channelId] ?? {}).some(isRoundCall);
 }
 
 /** True while this channel's round runs or waits, including between turns. */

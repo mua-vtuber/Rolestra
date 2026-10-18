@@ -16,6 +16,11 @@
  *   시킬 키는 `meta.clientId` 이고, list 에 동일 `clientId` 를 가진 row 가
  *   이미 존재하면 임시 row 만 drop 하고 swap 은 생략한다. 즉 client-id 기반
  *   reconciliation 으로 double-insert 방지.
+ * - **사용자 귓속말 (spec 2026-10-18 10-1).** `sendWhisper()` 는 임시 row 를
+ *   쓰지 않는다(임시 row 가 공개 말풍선 모양으로 잠깐이라도 보이면 안 된다).
+ *   `chat:send-whisper` 가 돌려준 저장 row 를 id 중복 없이 넣고, 실패는 `send`
+ *   와 같이 `error` + ErrorBoundary 토스트 + 다시 던짐으로 알린다. 같은 방을
+ *   여는 다른 훅 인스턴스(Thread)는 스트림으로 같은 row 를 받는다.
  * - `refresh()`는 현재 채널 기준 재조회. `loadOlder()`는 stable message ID
  *   cursor로 과거 페이지를 앞에 붙인다.
  *
@@ -42,6 +47,11 @@ export interface SendMessageInput {
   mentions?: string[];
 }
 
+export interface SendWhisperInput {
+  recipientProviderId: string;
+  content: string;
+}
+
 export interface UseChannelMessagesResult {
   messages: Message[] | null;
   loading: boolean;
@@ -52,6 +62,8 @@ export interface UseChannelMessagesResult {
   loadingOlder: boolean;
   /** 메시지를 보낸다. 성공 시 반환된 `Message`를 그대로 호출자에 전달한다. */
   send: (input: SendMessageInput) => Promise<Message>;
+  /** 채팅방 AI 한 명에게 귓속말을 보낸다. 저장된 `Message` 를 돌려준다. */
+  sendWhisper: (input: SendWhisperInput) => Promise<Message>;
 }
 
 /** Optimistic rows carry `pending-<clientId>` until the server row replaces them. */
@@ -71,6 +83,18 @@ function makeClientId(): string {
     return crypto.randomUUID();
   }
   return `cid-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+/** A user-authored row the stream may deliver: no optimistic copy exists to reconcile with. */
+function isStreamedUserRow(message: Message): boolean {
+  return message.visibility === 'whisper' || isChatPassMessage(message) || isChatVoteResultMessage(message);
+}
+
+/** Appends `incoming` unless a row with its id is already listed. */
+function appendOnce(prev: Message[] | null, incoming: Message): Message[] {
+  if (prev === null) return [incoming];
+  if (prev.some((m) => m.id === incoming.id)) return prev;
+  return [...prev, incoming];
 }
 
 /** Reads `meta.clientId` if present (renderer-only metadata). */
@@ -188,9 +212,10 @@ export function useChannelMessages(
   // 다른 surface (예: dm-auto-responder) 에서 append 될 때 자동 표시.
   // 이전에는 useChannelMessages 가 invalidation/stream 모두 X — 사용자가
   // 다른 탭 다녀와야 응답 메시지가 보였다 (dogfooding round 1 보고 #2).
-  // user 메시지는 send() 의 optimistic + invoke resolve reconcile 에 맡기고
-  // 본 stream 에서는 skip — server 가 meta.clientId 를 echo 안 하므로
+  // 공개 user 메시지는 send() 의 optimistic + invoke resolve reconcile 에
+  // 맡기고 본 stream 에서는 skip — server 가 meta.clientId 를 echo 안 하므로
   // stream payload 만으로는 임시 row 와 매칭할 키가 없어 중복 노출 위험.
+  // 사용자 귓속말·넘김·투표 결과 row 는 임시 row 가 없으므로 id 로 하나만 넣는다.
   // P4 본격 일반 채널 흐름 land 시 토큰 단위 stream (typing indicator)
   // surface 정의 — 그 전까지는 *완성 메시지 단위* 자동 표시가 minimal.
   useEffect(() => {
@@ -206,13 +231,8 @@ export function useChannelMessages(
           messagesChannelRef.current !== channelId) return;
         const incoming = payload.message;
         if (incoming.channelId !== channelId) return;
-        // Pass and vote-result rows have no optimistic copy to reconcile.
-        if (incoming.authorKind === 'user' && !isChatPassMessage(incoming) && !isChatVoteResultMessage(incoming)) return;
-        setMessages((prev) => {
-          if (prev === null) return [incoming];
-          if (prev.some((m) => m.id === incoming.id)) return prev;
-          return [...prev, incoming];
-        });
+        if (incoming.authorKind === 'user' && !isStreamedUserRow(incoming)) return;
+        setMessages((prev) => appendOnce(prev, incoming));
       },
     );
     return off;
@@ -362,15 +382,38 @@ export function useChannelMessages(
     [channelId, throwToBoundary],
   );
 
+  const sendWhisper = useCallback(
+    async (input: SendWhisperInput): Promise<Message> => {
+      if (channelId === null) {
+        throw new Error('cannot send whisper: no active channel');
+      }
+      try {
+        const { message } = await invoke('chat:send-whisper', {
+          channelId, recipientProviderId: input.recipientProviderId, content: input.content,
+        });
+        if (mountedRef.current && activeChannelRef.current === channelId &&
+          messagesChannelRef.current === channelId) {
+          setMessages((prev) => appendOnce(prev, message));
+        }
+        return message;
+      } catch (reason) {
+        if (mountedRef.current && activeChannelRef.current === channelId) setError(toError(reason));
+        if (activeChannelRef.current === channelId) throwToBoundary(reason);
+        throw reason;
+      }
+    },
+    [channelId, throwToBoundary],
+  );
+
   // channelId=null은 idle. state에 이전 채널의 messages가 남아 있어도
   // 소비자에게는 비우고 전달한다(stale-flash 방지).
   if (channelId === null) {
     return { messages: null, loading: false, error: null, refresh, loadOlder,
-      hasOlder: false, loadingOlder: false, send };
+      hasOlder: false, loadingOlder: false, send, sendWhisper };
   }
   const current = dataChannelId === channelId;
   return { messages: current ? messages : null, loading: current ? loading : true,
     error: current ? error : null, refresh, loadOlder,
     hasOlder: current ? hasOlder : false, loadingOlder: current ? loadingOlder : false,
-    send };
+    send, sendWhisper };
 }

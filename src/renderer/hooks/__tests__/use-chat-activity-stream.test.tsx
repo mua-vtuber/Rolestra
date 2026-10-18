@@ -51,7 +51,7 @@ describe('useChatActivityStream (spec 2026-10-01 F5, QA M1)', () => {
       bridge.activity({ channelId: 'room', providerId: 'ai-a', callId: 'call-ai-a', phase: 'writing', kind: 'turn' });
       bridge.round({ channelId: 'room', active: true });
     });
-    expect(Object.keys(useChatActivityStore.getState().byChannel.room ?? {})).toEqual(['ai-a']);
+    expect(Object.keys(useChatActivityStore.getState().byChannel.room ?? {})).toEqual(['call-ai-a']);
     expect(channelBusy(useChatActivityStore.getState(), 'room')).toBe(true);
 
     view.unmount();

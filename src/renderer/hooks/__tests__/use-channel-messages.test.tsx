@@ -22,6 +22,150 @@ function makeMessage(overrides: Partial<Message> = {}): Message {
   };
 }
 
+function makeUserWhisper(overrides: Partial<Message> = {}): Message {
+  return makeMessage({
+    id: 'w-1', content: 'psst', visibility: 'whisper',
+    whisper: { recipientId: 'ai-x', recipientKind: 'member', senderName: 'user', recipientName: 'X',
+      sourceMessageId: 'w-1', replyToMessageId: null, threadSeq: 1 },
+    ...overrides,
+  });
+}
+
+/** A stream bridge that fans each emitted payload out to every listener. */
+function stubStreamBridge(invoke: ReturnType<typeof vi.fn>): (payload: { message: Message }) => void {
+  const listeners = new Set<(payload: { message: Message }) => void>();
+  vi.stubGlobal('arena', { platform: 'linux', invoke,
+    onStream: (_type: string, listener: (payload: { message: Message }) => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    } });
+  return (payload) => listeners.forEach((listener) => listener(payload));
+}
+
+describe('useChannelMessages sendWhisper (spec 2026-10-18 10-1)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('sendWhisper adds the stored row once even when the stream delivers it first', async () => {
+    const stored = makeUserWhisper();
+    let resolveSend: ((value: { message: Message }) => void) | undefined;
+    const invoke = vi.fn((channel: string) => {
+      if (channel === 'message:list-by-channel') return Promise.resolve({ messages: [] });
+      if (channel === 'chat:send-whisper') {
+        return new Promise<{ message: Message }>((resolve) => { resolveSend = resolve; });
+      }
+      return Promise.reject(new Error(`no mock for ${channel}`));
+    });
+    const emit = stubStreamBridge(invoke);
+    const { result } = renderHook(() => useChannelMessages('c-a'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let sendPromise: Promise<Message> | undefined;
+    await act(async () => {
+      sendPromise = result.current.sendWhisper({ recipientProviderId: 'ai-x', content: 'psst' });
+      await Promise.resolve();
+    });
+    act(() => emit({ message: stored }));
+    let returned: Message | undefined;
+    await act(async () => {
+      resolveSend?.({ message: stored });
+      returned = await sendPromise;
+    });
+
+    expect(returned).toEqual(stored);
+    expect(invoke).toHaveBeenCalledWith('chat:send-whisper', {
+      channelId: 'c-a', recipientProviderId: 'ai-x', content: 'psst',
+    });
+    expect(result.current.messages).toEqual([stored]);
+  });
+
+  it('sendWhisper never shows a pending public row', async () => {
+    let resolveSend: ((value: { message: Message }) => void) | undefined;
+    const invoke = vi.fn((channel: string) => {
+      if (channel === 'message:list-by-channel') return Promise.resolve({ messages: [] });
+      return new Promise<{ message: Message }>((resolve) => { resolveSend = resolve; });
+    });
+    stubStreamBridge(invoke);
+    const { result } = renderHook(() => useChannelMessages('c-a'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let sendPromise: Promise<Message> | undefined;
+    await act(async () => {
+      sendPromise = result.current.sendWhisper({ recipientProviderId: 'ai-x', content: 'psst' });
+      await Promise.resolve();
+    });
+    expect(result.current.messages).toEqual([]);
+
+    await act(async () => {
+      resolveSend?.({ message: makeUserWhisper() });
+      await sendPromise;
+    });
+    expect(result.current.messages?.some((m) => m.authorKind === 'user' && m.visibility !== 'whisper')).toBe(false);
+    expect(result.current.messages?.map((m) => m.id)).toEqual(['w-1']);
+  });
+
+  it('keeps the input-side error on a refused whisper', async () => {
+    const refusal = new Error("Error invoking remote method 'chat:send-whisper': Error: user_whisper_rejected:recipient_not_in_room");
+    const invoke = vi.fn((channel: string) => channel === 'message:list-by-channel'
+      ? Promise.resolve({ messages: [makeMessage({ id: 'm-1' })] })
+      : Promise.reject(refusal));
+    stubStreamBridge(invoke);
+    const { result } = renderHook(() => useChannelMessages('c-a'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await expect(result.current.sendWhisper({ recipientProviderId: 'ai-x', content: 'psst' })).rejects.toBe(refusal);
+    });
+    expect(result.current.error).toBe(refusal);
+    expect(result.current.messages?.map((m) => m.id)).toEqual(['m-1']);
+  });
+
+  it('sendWhisper throws when channelId is null', async () => {
+    const invoke = vi.fn();
+    vi.stubGlobal('arena', { platform: 'linux', invoke });
+    const { result } = renderHook(() => useChannelMessages(null));
+    await expect(result.current.sendWhisper({ recipientProviderId: 'ai-x', content: 'x' })).rejects.toThrow(/no active channel/);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('adds a user whisper row that arrives only through the stream', async () => {
+    const invoke = vi.fn().mockResolvedValue({ messages: [] });
+    const emit = stubStreamBridge(invoke);
+    const { result } = renderHook(() => useChannelMessages('c-a'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const row = makeUserWhisper();
+
+    act(() => {
+      emit({ message: row });
+      emit({ message: row });
+      emit({ message: makeMessage({ id: 'public-typed' }) });
+      emit({ message: makeUserWhisper({ id: 'w-other-room', channelId: 'c-b' }) });
+    });
+    expect(result.current.messages).toEqual([row]);
+  });
+
+  it('shows a whisper sent from one hook instance in another instance of the same room (Composer and Thread)', async () => {
+    const stored = makeUserWhisper();
+    const invoke = vi.fn((channel: string) => channel === 'message:list-by-channel'
+      ? Promise.resolve({ messages: [] })
+      : Promise.resolve({ message: stored }));
+    const emit = stubStreamBridge(invoke);
+    const composer = renderHook(() => useChannelMessages('c-a'));
+    const thread = renderHook(() => useChannelMessages('c-a'));
+    await waitFor(() => expect(thread.result.current.loading).toBe(false));
+    await waitFor(() => expect(composer.result.current.loading).toBe(false));
+
+    await act(async () => {
+      await composer.result.current.sendWhisper({ recipientProviderId: 'ai-x', content: 'psst' });
+    });
+    act(() => emit({ message: stored }));
+    expect(thread.result.current.messages).toEqual([stored]);
+    expect(composer.result.current.messages).toEqual([stored]);
+  });
+});
+
 describe('useChannelMessages', () => {
   beforeEach(() => {
     vi.unstubAllGlobals();

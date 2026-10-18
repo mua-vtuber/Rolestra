@@ -32,13 +32,14 @@ export function ChatActivityIndicator({ channelId, names }: ChatActivityIndicato
   const { token } = useTheme();
   const entries = useChatActivityStore((state) => state.byChannel[channelId] ?? NO_ACTIVITY);
   const nameOf = (providerId: string): string => names.get(providerId) ?? t('messenger.activity.unknownName');
-  const lines = Object.values(entries).map((entry) => {
+  const textOf = (entry: ChatActivityEntry): string => {
     const name = nameOf(entry.providerId);
     if (entry.phase === 'queued') return t('messenger.activity.queued', { name });
     return entry.target.kind === 'whisper'
       ? t('messenger.activity.whisperWriting', { name, peer: nameOf(entry.target.peerProviderId) })
       : t('messenger.activity.writing', { name });
-  });
+  };
+  const lines = Object.values(entries).map((entry) => ({ callId: entry.callId, text: textOf(entry) }));
   const active = lines.length > 0;
 
   if (token.messageLayout === 'log') {
@@ -47,8 +48,8 @@ export function ChatActivityIndicator({ channelId, names }: ChatActivityIndicato
         className="min-h-5 px-7 py-0.5 text-preview text-fg-muted">
         {active ? <>
           {lines.map((line, index) => (
-            <span key={line} className="mr-3">
-              {`${LOG_ACTIVITY_MARK} ${line}`}
+            <span key={line.callId} className="mr-3">
+              {`${LOG_ACTIVITY_MARK} ${line.text}`}
               {index === 0 ? <span aria-hidden="true" className="ml-1 inline-block h-3.5 w-2 bg-brand align-middle" /> : null}
             </span>
           ))}
@@ -68,7 +69,7 @@ export function ChatActivityIndicator({ channelId, names }: ChatActivityIndicato
           <span className="h-1.5 w-1.5 bg-fg-muted opacity-40" />
         </span>
       ) : null}
-      {lines.join(' · ')}
+      {lines.map((line) => line.text).join(' · ')}
     </div>
   );
 }
