@@ -13,6 +13,7 @@ import { LogMessageBlock } from './LogMessageBlock';
 import { Message, type MessageSpeaker } from './Message';
 import { buildMessageRows } from './message-rows';
 import { SystemMessage } from './SystemMessage';
+import type { WhisperReplyTarget } from './WhisperReplyButton';
 import { longDateLabel } from './time-format';
 
 export function renderMessageList(
@@ -21,6 +22,8 @@ export function renderMessageList(
   speakers: ReadonlyMap<string, MessageSpeaker>,
   layout: MessageLayout,
   language: string,
+  /** The "reply" target for whispers to the user; null outside an open room. */
+  whisperReply: WhisperReplyTarget | null,
 ): ReactElement[] {
   return buildMessageRows(messages, layout).map((row) => {
     switch (row.kind) {
@@ -30,10 +33,10 @@ export function renderMessageList(
         return <SystemMessage key={row.key} message={row.message} />;
       case 'message':
         return <Message key={row.key} message={row.message} groupStart={row.groupStart}
-          speaker={speakers.get(row.message.authorId) ?? null} />;
+          speaker={speakers.get(row.message.authorId) ?? null} whisperReply={whisperReply} />;
       case 'log-block': {
         const authorId = row.messages[0]?.authorId;
-        return <LogMessageBlock key={row.key} messages={row.messages}
+        return <LogMessageBlock key={row.key} messages={row.messages} whisperReply={whisperReply}
           speaker={authorId === undefined ? null : speakers.get(authorId) ?? null} />;
       }
     }

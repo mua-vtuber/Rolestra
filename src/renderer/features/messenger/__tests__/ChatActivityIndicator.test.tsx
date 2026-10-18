@@ -58,6 +58,32 @@ describe('ChatActivityIndicator (spec 2026-10-01 F5)', () => {
   });
 });
 
+describe('ChatActivityIndicator — user-whisper replies (spec 2026-10-18 10-4)', () => {
+  it('shows "Bob → 나 귓속말 입력 중…" for a reply call beside a round call of the same AI', () => {
+    render(<ChatActivityIndicator channelId="room" names={names} />);
+    const line = screen.getByTestId('chat-activity-indicator');
+    act(() => {
+      const { apply } = useChatActivityStore.getState();
+      apply({ channelId: 'room', providerId: 'ai-b', callId: 'call-round', phase: 'writing', kind: 'turn' });
+      apply({ channelId: 'room', providerId: 'ai-b', callId: 'call-reply', phase: 'writing', kind: 'user_whisper' });
+    });
+    expect(line.textContent).toBe('Bob 입력 중… · Bob → 나 귓속말 입력 중…');
+
+    act(() => useChatActivityStore.getState().apply({ channelId: 'room', providerId: 'ai-b', callId: 'call-round', phase: 'idle', kind: 'turn' }));
+    expect(line.textContent).toBe('Bob → 나 귓속말 입력 중…');
+  });
+
+  it('keeps the plain waiting text for a queued reply call, and speaks English', () => {
+    void i18next.changeLanguage('en');
+    render(<ChatActivityIndicator channelId="room" names={names} />);
+    const line = screen.getByTestId('chat-activity-indicator');
+    act(() => useChatActivityStore.getState().apply({ channelId: 'room', providerId: 'ai-b', callId: 'call-reply', phase: 'queued', kind: 'user_whisper' }));
+    expect(line.textContent).toBe('Bob is waiting…');
+    act(() => useChatActivityStore.getState().apply({ channelId: 'room', providerId: 'ai-b', callId: 'call-reply', phase: 'writing', kind: 'user_whisper' }));
+    expect(line.textContent).toBe('Bob → me, whispering…');
+  });
+});
+
 describe('ChatActivityIndicator — log layout (spec 2026-10-01-messenger-redesign.md R3-6)', () => {
   afterEach(() => useThemeStore.setState({ themeKey: DEFAULT_THEME, mode: DEFAULT_MODE }));
 

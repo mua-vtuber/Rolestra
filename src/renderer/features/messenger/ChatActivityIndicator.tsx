@@ -7,6 +7,10 @@
  * translated "unknown participant" label, never its provider id. The status
  * region always exists so screen readers announce each change politely.
  *
+ * A user-whisper reply call reads "Alice → 나 귓속말 입력 중…" (spec
+ * 2026-10-18 10-4); entries are per call, so the same AI's round turn and
+ * reply call show side by side.
+ *
  * Look (spec 2026-10-01-messenger-redesign.md R3-6): bubbles show a
  * three-dot bubble before the text; the log layout writes `* … ▌` lines.
  */
@@ -35,9 +39,11 @@ export function ChatActivityIndicator({ channelId, names }: ChatActivityIndicato
   const textOf = (entry: ChatActivityEntry): string => {
     const name = nameOf(entry.providerId);
     if (entry.phase === 'queued') return t('messenger.activity.queued', { name });
-    return entry.target.kind === 'whisper'
-      ? t('messenger.activity.whisperWriting', { name, peer: nameOf(entry.target.peerProviderId) })
-      : t('messenger.activity.writing', { name });
+    switch (entry.target.kind) {
+      case 'whisper': return t('messenger.activity.whisperWriting', { name, peer: nameOf(entry.target.peerProviderId) });
+      case 'user_whisper': return t('messenger.activity.userWhisperWriting', { name });
+      case 'turn': return t('messenger.activity.writing', { name });
+    }
   };
   const lines = Object.values(entries).map((entry) => ({ callId: entry.callId, text: textOf(entry) }));
   const active = lines.length > 0;

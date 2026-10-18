@@ -7,8 +7,8 @@
  * drawn wholly in the whisper color with its route.
  */
 
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LogMessageBlock } from '../LogMessageBlock';
 import type { MessageSpeaker } from '../Message';
@@ -81,5 +81,48 @@ describe('LogMessageBlock', () => {
     expect(screen.queryByTestId('message-name')).toBeNull();
     expect(screen.getByTestId('message-whisper-route').textContent).toBe('Sora → Luna');
     expect(screen.getByTestId('message-whisper-kind').textContent).toBe('귓속말');
+  });
+
+  it('writes "나 → Bob · 귓속말 [시각]" for a user whisper and "[답장]" on whispers to the user', () => {
+    const target = { canReplyTo: vi.fn(() => true), reply: vi.fn() };
+    renderRetro(<LogMessageBlock speaker={null} whisperReply={target} messages={[message('u-w', {
+      authorId: 'user', authorKind: 'user', role: 'user', visibility: 'whisper', whisper: {
+        recipientId: 'prov-sora', recipientKind: 'member', senderName: 'user', recipientName: 'Bob',
+        sourceMessageId: 'u-w', replyToMessageId: null, threadSeq: 1,
+      },
+    })]} />);
+    expect(screen.getByTestId('message-block').getAttribute('data-visibility')).toBe('whisper');
+    expect(screen.getByTestId('message-block').className).toContain('text-whisper-fg');
+    expect(screen.queryByTestId('message-name')).toBeNull();
+    expect(screen.getByTestId('message-whisper-route').textContent).toBe('나 → Bob');
+    expect(screen.getByTestId('message-whisper-kind').textContent).toBe('귓속말');
+    expect(screen.getByTestId('message-time').textContent).toBe('[21:12]');
+    expect(screen.queryByTestId('whisper-reply-button')).toBeNull();
+    cleanup();
+
+    renderRetro(<LogMessageBlock speaker={speaker(0)} whisperReply={target} messages={[message('s-r', {
+      visibility: 'whisper', whisper: {
+        recipientId: 'user', recipientKind: 'user', senderName: 'Sora', recipientName: 'user',
+        sourceMessageId: 'u-w', replyToMessageId: 'u-w', threadSeq: 2,
+      },
+    })]} />);
+    expect(screen.getByTestId('message-whisper-route').textContent).toBe('Sora → 나');
+    expect(screen.getByTestId('message-whisper-kind').textContent).toBe('귓속말 답장');
+    const button = screen.getByTestId('whisper-reply-button');
+    expect(button.textContent).toBe('[답장]');
+    expect(button.getAttribute('aria-label')).toBe('Sora에게 귓속말로 답장');
+    fireEvent.click(button);
+    expect(target.reply).toHaveBeenCalledWith('prov-sora');
+  });
+
+  it('shows no "[답장]" when the AI can no longer be answered', () => {
+    renderRetro(<LogMessageBlock speaker={speaker(0)} messages={[message('s-f', {
+      visibility: 'whisper', whisper: {
+        recipientId: 'user', recipientKind: 'user', senderName: 'Sora', recipientName: 'user',
+        sourceMessageId: 'u-1', replyToMessageId: null, threadSeq: 1,
+      },
+    })]} whisperReply={{ canReplyTo: () => false, reply: vi.fn() }} />);
+    expect(screen.getByTestId('message-whisper-kind').textContent).toBe('귓속말');
+    expect(screen.queryByTestId('whisper-reply-button')).toBeNull();
   });
 });

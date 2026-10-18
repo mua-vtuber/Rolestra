@@ -8,7 +8,11 @@
  *
  * The name is in the speaker's seat color; the user is "나" in the brand
  * color. A whisper block is entirely in the whisper color and its name
- * line is the route ("A → B · 귓속말"). No borders, no avatars.
+ * line is the route ("A → B · 귓속말", the user side "나", spec 2026-10-18
+ * user-whispers 10-3); the whisper check comes before the user's name, so the
+ * user's own whisper never reads as a public "나" block. A whisper to the
+ * user ends its name line with `[답장]` while that AI can still be answered.
+ * No borders, no avatars.
  */
 import { clsx } from 'clsx';
 import type { ReactElement } from 'react';
@@ -22,20 +26,25 @@ import type { MessageSpeaker } from './Message';
 import { messageDataAttrs } from './message-attrs';
 import { clockTime } from './time-format';
 import { WhisperLabel } from './WhisperLabel';
+import { WhisperReplyButton, type WhisperReplyTarget } from './WhisperReplyButton';
 
 export interface LogMessageBlockProps {
   /** One speaker's consecutive messages (a whisper block has exactly one). */
   messages: ChannelMessage[];
   speaker: MessageSpeaker | null;
+  /** Where a whisper to the user can be answered; null outside an open room. */
+  whisperReply?: WhisperReplyTarget | null;
 }
 
-export function LogMessageBlock({ messages, speaker }: LogMessageBlockProps): ReactElement | null {
+export function LogMessageBlock({ messages, speaker, whisperReply = null }: LogMessageBlockProps): ReactElement | null {
   const { t, i18n } = useTranslation();
   const { themeKey } = useTheme();
   const head = messages[0];
   if (head === undefined) return null;
   const whisper = head.visibility === 'whisper' ? head.whisper : undefined;
   const user = head.authorKind === 'user';
+  const replyTarget = whisper?.recipientKind === 'user' && whisperReply !== null
+    && whisperReply.canReplyTo(head.authorId) ? whisperReply : null;
 
   return (
     <div data-testid="message-block" data-visibility={whisper ? 'whisper' : 'public'}
@@ -53,6 +62,8 @@ export function LogMessageBlock({ messages, speaker }: LogMessageBlockProps): Re
         <span data-testid="message-time" className={clsx('text-meta', whisper ? 'text-whisper-fg' : 'text-fg-muted')}>
           {t('messenger.log.time', { time: clockTime(head.createdAt, i18n.language) })}
         </span>
+        {whisper && replyTarget ? <WhisperReplyButton providerId={head.authorId} name={whisper.senderName}
+          layout="log" onReply={(providerId) => replyTarget.reply(providerId)} /> : null}
       </div>
       {messages.map((message, index) => (
         <div key={message.id} {...messageDataAttrs(message, themeKey, index > 0)} className="flex gap-2">

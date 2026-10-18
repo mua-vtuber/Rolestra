@@ -281,3 +281,31 @@ describe('SystemMessage — silence notices (W4)', () => {
     expect(screen.getByTestId('system-message').getAttribute('data-tone')).toBe('normal');
   });
 });
+
+describe('SystemMessage — user whisper notices (spec 2026-10-18 10-4)', () => {
+  it.each(['tactical', 'retro'] as const)('renders user_whisper_passed as a quiet line "Bob님이 답하지 않았어요" in %s', (theme) => {
+    void i18next.changeLanguage('ko');
+    const notice = makeSystemMessage({
+      authorId: 'p-bob', authorKind: 'member', content: 'user_whisper_passed',
+      meta: { chatSilence: { code: 'user_whisper_passed', speakerName: 'Bob' } },
+    });
+    renderWithTheme(theme, <SystemMessage message={notice} />);
+    expect(screen.getByTestId('system-message').getAttribute('data-tone')).toBe('quiet');
+    expect(screen.getByTestId('system-message-body').textContent)
+      .toBe(theme === 'retro' ? '* Bob님이 답하지 않았어요' : 'Bob님이 답하지 않았어요');
+    cleanup();
+    void i18next.changeLanguage('en');
+    renderWithTheme(theme, <SystemMessage message={notice} />);
+    expect(screen.getByTestId('system-message-body').textContent).toContain('Bob did not reply');
+    void i18next.changeLanguage('ko');
+  });
+
+  it('renders reply_interrupted as a failure line', () => {
+    void i18next.changeLanguage('ko');
+    renderWithTheme('tactical', <SystemMessage message={makeSystemMessage({
+      authorId: 'p-bob', authorKind: 'member', content: 'reply_interrupted', meta: { chatError: 'reply_interrupted' },
+    })} />);
+    expect(screen.getByTestId('system-message').getAttribute('data-tone')).toBe('normal');
+    expect(screen.getByTestId('system-message-body').textContent).toBe('앱이 다시 시작되어 귓속말 답장이 중단되었습니다.');
+  });
+});

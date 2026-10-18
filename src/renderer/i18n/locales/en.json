@@ -105,6 +105,7 @@
       "queued": "{{name}} is waiting…",
       "roundStateError": "Could not load which conversations are in progress. ({{reason}})",
       "unknownName": "Unknown participant",
+      "userWhisperWriting": "{{name}} → me, whispering…",
       "whisperWriting": "{{name}} → {{peer}} is writing a whisper…",
       "writing": "{{name}} is typing…"
     },
@@ -223,7 +224,8 @@
     "silence": {
       "replyPassed": "{{name}} chose not to reply.",
       "roundAllSilent": "Everyone has gone quiet.",
-      "turnPassed": "{{name}} stayed silent this time."
+      "turnPassed": "{{name}} stayed silent this time.",
+      "userWhisperPassed": "{{name}} did not reply"
     },
     "ssmBox": {
       "description": "Meeting in progress: \"{{topic}}\".",
@@ -364,8 +366,12 @@
       },
       "errorWithDetail": "{{message}} (Cause: {{detail}})",
       "label": "Whisper",
+      "me": "Me",
       "observer": "Visible to you as observer",
       "observerNotice": "You can see public messages and private AI whispers in this room.",
+      "replyButton": "Reply",
+      "replyButtonAria": "Whisper a reply to {{name}}",
+      "replyButtonLog": "[Reply]",
       "routeIdentity": "Sender ID: {{senderId}} → Recipient ID: {{recipientId}}",
       "sendErrors": {
         "failed": "The whisper could not be sent. ({{reason}})",
@@ -375,7 +381,8 @@
         "room_archived": "You cannot whisper in an archived conversation."
       },
       "threadReplyLabel": "Reply {{position}}/{{max}}",
-      "unknownSpeakerName": "AI"
+      "unknownSpeakerName": "AI",
+      "userReplyLabel": "Whisper reply"
     }
   },
   "profile": {

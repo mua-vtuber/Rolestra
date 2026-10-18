@@ -10,8 +10,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Message, type MessageSpeaker } from '../Message';
 import { i18next } from '../../../i18n';
@@ -147,6 +147,88 @@ describe('Message — observer whisper history', () => {
     renderTactical(<Message message={makeMessage()} speaker={makeSpeaker()} groupStart />);
     expect(screen.getByTestId('message').getAttribute('data-visibility')).toBe('public');
     expect(screen.queryByTestId('message-whisper-kind')).toBeNull();
+  });
+});
+
+describe('Message — whispers with the user (spec 2026-10-18 user-whispers 10-2, 10-3)', () => {
+  const userWhisper = makeMessage({
+    id: 'u-w', authorId: 'user', authorKind: 'user', role: 'user', content: '몰래 묻는 말',
+    visibility: 'whisper', whisper: {
+      recipientId: 'b', recipientKind: 'member', senderName: 'user', recipientName: 'Bob',
+      sourceMessageId: 'u-w', replyToMessageId: null, threadSeq: 1,
+    },
+  });
+  const aiReply = makeMessage({
+    id: 'b-r', authorId: 'b', content: '조용히 답할게', visibility: 'whisper', whisper: {
+      recipientId: 'user', recipientKind: 'user', senderName: 'Bob', recipientName: 'user',
+      sourceMessageId: 'u-w', replyToMessageId: 'u-w', threadSeq: 2,
+    },
+  });
+  const aiFirst = makeMessage({
+    id: 'b-f', authorId: 'b', content: '너한테만 말할게', visibility: 'whisper', whisper: {
+      recipientId: 'user', recipientKind: 'user', senderName: 'Bob', recipientName: 'user',
+      sourceMessageId: 'u-1', replyToMessageId: null, threadSeq: 1,
+    },
+  });
+  const replyTarget = (allowed: boolean) => ({ canReplyTo: vi.fn(() => allowed), reply: vi.fn() });
+
+  it('renders a user whisper as a dashed whisper bubble on the right, never the public user bubble', () => {
+    renderTactical(<Message message={userWhisper} speaker={null} groupStart />);
+    const row = screen.getByTestId('message');
+    const bubble = screen.getByTestId('message-whisper-bubble');
+    expect(screen.getByTestId('message-whisper-route').textContent).toBe('나 → Bob');
+    expect(screen.getByTestId('message-whisper-kind').textContent).toBe('귓속말');
+    expect(row.className).toContain('justify-end');
+    expect(bubble.className).toContain('border-dashed');
+    expect(bubble.className).not.toContain('bg-bubble-mine-bg');
+    expect(row.querySelector('.bg-bubble-mine-bg')).toBeNull();
+    expect(screen.queryByTestId('message-avatar-trigger')).toBeNull();
+    expect(screen.queryByTestId('message-avatar-placeholder')).toBeNull();
+    expect(screen.getByTestId('message-whisper-route').getAttribute('title')).not.toContain('user');
+    expect(screen.queryByTestId('whisper-reply-button')).toBeNull();
+  });
+
+  it('labels an AI reply to the user as "Bob → 나 · 귓속말 답장" with no n/4 and a reply button', () => {
+    renderTactical(<Message message={aiReply} speaker={makeSpeaker('Bob')} groupStart
+      whisperReply={replyTarget(true)} />);
+    expect(screen.getByTestId('message-whisper-route').textContent).toBe('Bob → 나');
+    expect(screen.getByTestId('message-whisper-kind').textContent).toBe('귓속말 답장');
+    expect(screen.getByTestId('message-whisper-details').textContent).not.toMatch(/\d\/\d/);
+    expect(screen.getByTestId('message').className).not.toContain('justify-end');
+    expect(screen.getByTestId('message-avatar-trigger')).toBeTruthy();
+    const button = screen.getByTestId('whisper-reply-button');
+    expect(button.textContent).toBe('답장');
+    expect(button.getAttribute('aria-label')).toBe('Bob에게 귓속말로 답장');
+  });
+
+  it('shows a reply button on an AI-to-user first whisper and calls reply with that AI', () => {
+    const target = replyTarget(true);
+    renderTactical(<Message message={aiFirst} speaker={makeSpeaker('Bob')} groupStart whisperReply={target} />);
+    expect(screen.getByTestId('message-whisper-route').textContent).toBe('Bob → 나');
+    expect(screen.getByTestId('message-whisper-kind').textContent).toBe('귓속말');
+    fireEvent.click(screen.getByTestId('whisper-reply-button'));
+    expect(target.canReplyTo).toHaveBeenCalledWith('b');
+    expect(target.reply).toHaveBeenCalledWith('b');
+  });
+
+  it('hides the reply button when the AI left the room or the room is archived', () => {
+    renderTactical(<Message message={aiFirst} speaker={makeSpeaker('Bob')} groupStart whisperReply={replyTarget(false)} />);
+    expect(screen.queryByTestId('whisper-reply-button')).toBeNull();
+    cleanup();
+    renderTactical(<Message message={aiFirst} speaker={makeSpeaker('Bob')} groupStart whisperReply={null} />);
+    expect(screen.queryByTestId('whisper-reply-button')).toBeNull();
+  });
+
+  it('keeps AI-to-AI whispers as before, with "답장 2/4"', () => {
+    renderTactical(<Message message={makeMessage({
+      authorId: 'prov-bob', visibility: 'whisper', whisper: {
+        recipientId: 'prov-alice', recipientKind: 'member', senderName: 'Bob', recipientName: 'Alice',
+        sourceMessageId: 'user-1', replyToMessageId: 'root-1', threadSeq: 2,
+      },
+    })} speaker={makeSpeaker('Bob')} groupStart whisperReply={replyTarget(true)} />);
+    expect(screen.getByTestId('message-whisper-route').textContent).toBe('Bob → Alice');
+    expect(screen.getByTestId('message-whisper-kind').textContent).toBe('답장 2/4');
+    expect(screen.queryByTestId('whisper-reply-button')).toBeNull();
   });
 });
 

@@ -2,7 +2,8 @@
  * Chat notice translation — shared by `SystemMessage` (the messenger thread)
  * and `SearchResultRow` (D4). Observer-only chat notices store codes, not
  * sentences: failure notices (`meta.chatError`, `chat-whisper-output.ts`) and
- * silence notices (`meta.chatSilence`: one AI's silence from `chat-room-turns.ts`,
+ * silence notices (`meta.chatSilence`: one AI's silence from `chat-room-turns.ts`
+ * or its declined reply to a user whisper, spec 2026-10-18 10-4,
  * the all-silent round from `dm-auto-responder.ts`), and the user's pass row
  * (`meta.chatPass`, spec 2026-10-01 F1), plus user-shared vote results.
  * Every surface
@@ -51,6 +52,7 @@ export function chatNoticeText(
     switch (silence.code) {
       case 'turn_passed': return t('messenger.silence.turnPassed', { name: silence.speakerName });
       case 'reply_passed': return t('messenger.silence.replyPassed', { name: silence.speakerName });
+      case 'user_whisper_passed': return t('messenger.silence.userWhisperPassed', { name: silence.speakerName });
       case 'round_all_silent': return t('messenger.silence.roundAllSilent');
     }
   }

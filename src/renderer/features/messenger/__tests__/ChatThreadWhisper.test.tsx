@@ -4,7 +4,9 @@
  * Thread × composer whisper input (spec 2026-10-18 user-whispers 10-1): the
  * candidates the room composer gets follow the active room's real member
  * read — loading after a room switch keeps the room's chip, and a failed
- * read shows its cause instead of an empty list.
+ * read shows its cause instead of an empty list. The message list's "reply"
+ * button (10-2) fills the composer chip and shows only while the AI can still
+ * be answered in this open room.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +17,7 @@ import { useActiveChannelStore } from '../../../stores/active-channel-store';
 import { useWhisperDraftStore } from '../../../stores/whisper-draft-store';
 import type { Channel } from '../../../../shared/channel-types';
 import type { MemberView } from '../../../../shared/member-profile-types';
+import type { Message } from '../../../../shared/message-types';
 import { chatChannelForTest } from '../../../../test-utils/channel-fixture';
 
 const general = chatChannelForTest({
@@ -37,17 +40,21 @@ function member(providerId: string, displayName: string): MemberView {
 
 type MembersAnswer = (channelId: string) => Promise<{ members: MemberView[] }>;
 
-function stubBridge(membersFor: MembersAnswer): ReturnType<typeof vi.fn> {
+function stubBridge(
+  membersFor: MembersAnswer,
+  options: { rooms?: Channel[]; messages?: Message[] } = {},
+): ReturnType<typeof vi.fn> {
   const invoke = vi.fn(async (channel: string, data?: unknown) => {
     switch (channel) {
-      case 'room:list': return { rooms: [{ ...roomA }, { ...roomB }] };
+      case 'room:list': return { rooms: options.rooms ?? [{ ...roomA }, { ...roomB }] };
       case 'channel:get-global-general': return { channel: general };
       case 'channel:list': return { channels: [] };
       case 'channel:list-members': return membersFor((data as { channelId: string }).channelId);
       case 'opinion:listGeneralCards': return { result: { channelId: (data as { channelId: string }).channelId, cards: [] } };
       case 'opinion:getVote': return { result: null };
       case 'channel:mark-read': return { success: true };
-      case 'message:list-by-channel': return { messages: [] };
+      case 'message:list-by-channel': return { messages: (options.messages ?? []).filter(
+        (message) => message.channelId === (data as { channelId: string }).channelId) };
       default: throw new Error(`unexpected IPC: ${channel}`);
     }
   });
@@ -116,5 +123,48 @@ describe('Thread — whisper candidates', () => {
     await waitFor(() => expect(screen.getByTestId('composer-error').textContent)
       .toBe('참가자 목록을 불러오지 못해 귓속말을 보낼 수 없습니다. (members down)'));
     expect(invoke.mock.calls.some((call) => call[0] === 'message:append' || call[0] === 'chat:send-whisper')).toBe(false);
+  });
+});
+
+describe('Thread — whisper reply button (spec 2026-10-18 10-2)', () => {
+  const bobToUser: Message = {
+    id: 'w-1', channelId: roomA.id, meetingId: null, authorId: 'b', authorKind: 'member', role: 'assistant',
+    content: '너한테만 말할게', meta: null, createdAt: 1_700_000_000_000, visibility: 'whisper',
+    whisper: {
+      recipientId: 'user', recipientKind: 'user', senderName: 'Bob', recipientName: 'user',
+      sourceMessageId: 'u-1', replyToMessageId: null, threadSeq: 1,
+    },
+  };
+
+  it('shows a reply button on an AI-to-user first whisper and puts that AI chip in the composer', async () => {
+    stubBridge(async () => ({ members: [member('b', 'Bob')] }), { messages: [bobToUser] });
+    render(<Thread onCreateRoom={vi.fn()} />);
+    const button = await screen.findByTestId('whisper-reply-button');
+    expect(screen.getByTestId('message-whisper-route').textContent).toBe('Bob → 나');
+    fireEvent.change(textarea(), { target: { value: '쓰던 말' } });
+
+    fireEvent.click(button);
+    expect(useWhisperDraftStore.getState().recipientByChannel[roomA.id]).toBe('b');
+    await waitFor(() => expect(screen.getByTestId('composer-whisper-chip').textContent).toContain('Bob'));
+    await waitFor(() => expect(document.activeElement).toBe(textarea()));
+    expect(textarea().value).toBe('쓰던 말');
+  });
+
+  it('hides the reply button when the AI left the room', async () => {
+    stubBridge(async () => ({ members: [member('a', 'Alice')] }), { messages: [bobToUser] });
+    render(<Thread onCreateRoom={vi.fn()} />);
+    await screen.findByTestId('message-whisper-route');
+    await waitFor(() => expect(textarea().disabled).toBe(false));
+    expect(screen.queryByTestId('whisper-reply-button')).toBeNull();
+  });
+
+  it('hides the reply button in an archived room', async () => {
+    stubBridge(async () => ({ members: [member('b', 'Bob')] }), {
+      rooms: [{ ...roomA, readOnly: true, archivedAt: 10 }], messages: [bobToUser],
+    });
+    render(<Thread onCreateRoom={vi.fn()} />);
+    await screen.findByTestId('message-whisper-route');
+    await screen.findByTestId('room-archived-notice');
+    expect(screen.queryByTestId('whisper-reply-button')).toBeNull();
   });
 });

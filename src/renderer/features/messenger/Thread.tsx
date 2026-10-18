@@ -22,6 +22,7 @@ import { useDocumentVisible } from '../../hooks/use-document-visible';
 import { useGlobalChannelLists } from '../../hooks/use-global-channel-lists';
 import { useActiveChannelStore } from '../../stores/active-channel-store';
 import { useChannelSummaryStore } from '../../stores/channel-summary-store';
+import { useWhisperDraftStore } from '../../stores/whisper-draft-store';
 import { useTheme } from '../../theme/use-theme';
 import { conversationLabel } from '../chat-list/chat-list-model';
 import { isActiveConversation } from '../chat-list/landing-conversation';
@@ -34,6 +35,7 @@ import { renderMessageList } from './MessageList';
 import { PassTurnButton } from './PassTurnButton';
 import { RoomHeader } from './RoomHeader';
 import type { WhisperCandidatesState } from './whisper-input';
+import type { WhisperReplyTarget } from './WhisperReplyButton';
 
 export interface ThreadProps {
   /** Opens the delete confirm for a DM or the general channel. */
@@ -106,6 +108,19 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
     return { status: 'loading' };
   }, [roomOpen, membersChannelId, activeChannelId, members, membersError]);
 
+  // The "reply" button (spec 2026-10-18 10-2) shows only in an open room
+  // whose member read for this room has arrived and still lists that AI.
+  const replyTo = useWhisperDraftStore((state) => state.replyTo);
+  const whisperReply = useMemo<WhisperReplyTarget | null>(() => {
+    if (!roomOpen || activeChannelId === null || membersChannelId !== activeChannelId || members === null) return null;
+    const inRoom = new Set(members.map((member) => member.providerId));
+    const channelId = activeChannelId;
+    return {
+      canReplyTo: (providerId) => inRoom.has(providerId),
+      reply: (providerId) => replyTo(channelId, providerId),
+    };
+  }, [roomOpen, activeChannelId, membersChannelId, members, replyTo]);
+
   const newestStoredId = useMemo(() => {
     const stored = (messages ?? []).filter((message) =>
       message.channelId === activeChannelId && !isPendingMessageId(message.id));
@@ -171,7 +186,7 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
       : activeChannel.kind === 'dm' ? members?.[0]?.displayName ?? t('chatList.deletedAi')
         : activeChannel.name;
   const messageRows = renderMessageList((messages ?? []).filter((m) => m.channelId === activeChannel.id),
-    speakers, token.messageLayout, i18n.language);
+    speakers, token.messageLayout, i18n.language, whisperReply);
 
   return (
     <div data-testid="thread" data-empty="false" data-channel-id={activeChannel.id}

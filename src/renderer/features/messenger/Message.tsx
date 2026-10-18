@@ -7,7 +7,10 @@
  *   color) and avatar only on the first message of a run (`groupStart`),
  *   time on the bubble's right.
  * - A whisper: dashed bubble with the whisper colors, a lock and
- *   "A → B · 귓속말" above it; always shows its avatar.
+ *   "A → B · 귓속말" above it. An AI's whisper always shows its avatar; the
+ *   user's own whisper sits on the right without one ("나 → B", spec
+ *   2026-10-18 user-whispers 10-3). A whisper to the user gets a "reply"
+ *   button while that AI can still be answered (10-2).
  * Every color and corner shape comes from the theme tokens.
  */
 import { clsx } from 'clsx';
@@ -24,6 +27,7 @@ import type { Message as ChannelMessage } from '../../../shared/message-types';
 import { messageDataAttrs } from './message-attrs';
 import { clockTime } from './time-format';
 import { WhisperLabel } from './WhisperLabel';
+import { WhisperReplyButton, type WhisperReplyTarget } from './WhisperReplyButton';
 
 /** Who spoke, from the channel's member list (room snapshot names). */
 export interface MessageSpeaker {
@@ -39,6 +43,8 @@ export interface MessageProps {
   speaker: MessageSpeaker | null;
   /** First message of a run by this speaker: shows name and avatar. */
   groupStart: boolean;
+  /** Where a whisper to the user can be answered; null outside an open room. */
+  whisperReply?: WhisperReplyTarget | null;
   className?: string;
 }
 
@@ -66,7 +72,7 @@ function SpeakerAvatar({ speaker, visible }: { speaker: MessageSpeaker | null; v
   );
 }
 
-export function Message({ message, speaker, groupStart, className }: MessageProps): ReactElement {
+export function Message({ message, speaker, groupStart, whisperReply = null, className }: MessageProps): ReactElement {
   const { t, i18n } = useTranslation();
   const { themeKey } = useTheme();
   const attrs = messageDataAttrs(message, themeKey, !groupStart);
@@ -79,33 +85,57 @@ export function Message({ message, speaker, groupStart, className }: MessageProp
     <span data-testid="message-content" className="whitespace-pre-wrap break-words text-body">{message.content}</span>
   );
 
+  // A whisper is decided before the user's public bubble: the user's own
+  // whisper must never look like a public message (spec 2026-10-18 10-3).
+  const whisper = message.visibility === 'whisper' ? message.whisper : undefined;
+  if (whisper) {
+    const mine = message.authorKind === 'user';
+    const label = (
+      <span className="inline-flex items-center gap-1.5 text-meta text-whisper-fg">
+        <LineIcon name="lock" size={12} stroke={2} />
+        <WhisperLabel message={message} whisper={whisper} />
+      </span>
+    );
+    const bubble = (
+      <div data-testid="message-whisper-bubble"
+        className="max-w-md border border-dashed border-whisper-border bg-whisper-bg px-3.5 py-2.5 italic text-fg">
+        {content}
+      </div>
+    );
+    if (mine) {
+      return (
+        <div {...attrs} className={clsx('mt-2 flex items-start justify-end', className)}>
+          <div className="flex min-w-0 flex-col items-end gap-1">
+            {label}
+            <div className="flex items-end gap-2">{time}{bubble}</div>
+          </div>
+        </div>
+      );
+    }
+    const replyTarget = whisper.recipientKind === 'user' && whisperReply !== null
+      && whisperReply.canReplyTo(message.authorId) ? whisperReply : null;
+    return (
+      <div {...attrs} className={clsx('mt-2 flex items-start gap-2.5', className)}>
+        <SpeakerAvatar speaker={speaker} visible />
+        <div className="flex min-w-0 flex-col gap-1">
+          {label}
+          <div className="flex items-end gap-2">
+            {bubble}
+            {time}
+            {replyTarget ? <WhisperReplyButton providerId={message.authorId} name={whisper.senderName}
+              layout="bubbles" onReply={(providerId) => replyTarget.reply(providerId)} /> : null}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (message.authorKind === 'user') {
     return (
       <div {...attrs} className={clsx('mt-2 flex items-end justify-end gap-2', className)}>
         {time}
         <div className="max-w-md border border-bubble-mine-border bg-bubble-mine-bg px-3.5 py-2.5 text-bubble-mine-fg [clip-path:var(--clip-bubble-mine)]">
           {content}
-        </div>
-      </div>
-    );
-  }
-
-  const whisper = message.visibility === 'whisper' ? message.whisper : undefined;
-  if (whisper) {
-    return (
-      <div {...attrs} className={clsx('mt-2 flex items-start gap-2.5', className)}>
-        <SpeakerAvatar speaker={speaker} visible />
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="inline-flex items-center gap-1.5 text-meta text-whisper-fg">
-            <LineIcon name="lock" size={12} stroke={2} />
-            <WhisperLabel message={message} whisper={whisper} />
-          </span>
-          <div className="flex items-end gap-2">
-            <div className="max-w-md border border-dashed border-whisper-border bg-whisper-bg px-3.5 py-2.5 italic text-fg">
-              {content}
-            </div>
-            {time}
-          </div>
         </div>
       </div>
     );
