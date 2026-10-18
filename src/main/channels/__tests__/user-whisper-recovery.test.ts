@@ -93,17 +93,69 @@ describe('user whisper replies across a restart', () => {
     expect(rt.callsFor('x')).toHaveLength(before);
   });
 
-  it('returns the number of notices it stored', () => {
-    const append = vi.fn();
+  it('writes each notice with its interrupted state, leaving a failed one running for the next start', () => {
+    const rt = runtime = createChatRuntime({ api: ['x', 'y'] });
+    const room = rt.createRoom('Room', ['x', 'y']);
+    rt.script('x', hang());
+    rt.script('y', hang());
+    const first = rt.whispers.send({ channelId: room.id, recipientProviderId: 'x', content: 'Q1' });
+    const second = rt.whispers.send({ channelId: room.id, recipientProviderId: 'y', content: 'Q2' });
+    // Test-only trigger: the notice by `y` cannot be written on this start.
+    rt.db.exec(`CREATE TEMP TRIGGER fail_y_notice BEFORE INSERT ON messages
+      WHEN NEW.author_id = 'y' AND NEW.content = 'reply_interrupted'
+      BEGIN SELECT RAISE(ABORT, 'notice write failed'); END`);
+
+    expect(() => rt.restart()).toThrow('notice write failed');
+
+    expect(rt.userReplies.status(first.id)).toBe('interrupted');
+    expect(rt.userReplies.status(second.id)).toBe('running');
+    expect(noticeRows(rt, room.id).map((m) => m.authorId)).toEqual(['x']);
+
+    rt.db.exec('DROP TRIGGER fail_y_notice');
+    rt.restart();
+
+    expect(rt.userReplies.status(second.id)).toBe('interrupted');
+    expect(noticeRows(rt, room.id).map((m) => m.authorId)).toEqual(['x', 'y']);
+    // A third start finds nothing running.
+    rt.restart();
+    expect(noticeRows(rt, room.id).map((m) => m.authorId)).toEqual(['x', 'y']);
+  });
+
+  it('rolls the notice back when its state change fails', () => {
+    const rt = runtime = createChatRuntime({ api: ['x', 'y'] });
+    const room = rt.createRoom('Room', ['x', 'y']);
+    rt.script('x', hang());
+    const whisper = rt.whispers.send({ channelId: room.id, recipientProviderId: 'x', content: 'Q' });
+    rt.db.exec(`CREATE TEMP TRIGGER fail_interrupt BEFORE UPDATE ON chat_user_whisper_replies
+      WHEN NEW.status = 'interrupted' BEGIN SELECT RAISE(ABORT, 'state write failed'); END`);
+
+    expect(() => rt.restart()).toThrow('state write failed');
+
+    expect(rt.userReplies.status(whisper.id)).toBe('running');
+    expect(rt.notices(room.id)).toEqual([]);
+  });
+
+  it('returns the number of notices it stored and interrupts archived-room replies without one', () => {
+    const append = vi.fn((_input: unknown, withinTransaction?: (message: Message) => void): Message => {
+      const stored = { id: 'notice' } as Message;
+      withinTransaction?.(stored);
+      return stored;
+    });
+    const markInterrupted = vi.fn();
     const count = reportInterruptedUserWhisperReplies({
-      replies: { interruptRunningAtStartup: () => [
-        { whisperMessageId: 'w1', channelId: 'room', recipientProviderId: 'x' },
-        { whisperMessageId: 'w2', channelId: 'room', recipientProviderId: null },
-      ] },
+      replies: {
+        listRunningAtStartup: () => [
+          { whisperMessageId: 'w1', channelId: 'room', recipientProviderId: 'x', roomOpen: true },
+          { whisperMessageId: 'w-archived', channelId: 'old', recipientProviderId: 'x', roomOpen: false },
+          { whisperMessageId: 'w2', channelId: 'room', recipientProviderId: null, roomOpen: true },
+        ],
+        markInterrupted,
+      },
       messages: { append },
     });
 
     expect(count).toBe(2);
+    expect(markInterrupted.mock.calls).toEqual([['w1'], ['w-archived'], ['w2']]);
     expect(append.mock.calls.map(([input]) => input)).toEqual([
       { channelId: 'room', meetingId: null, authorId: 'x', authorKind: 'member', role: 'system',
         content: 'reply_interrupted', meta: { chatError: 'reply_interrupted' } },

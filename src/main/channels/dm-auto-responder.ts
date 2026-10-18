@@ -192,10 +192,11 @@ export class DmAutoResponder extends EventEmitter {
   /**
    * Runs the reply call of a stored user whisper (spec 2026-10-18 8-3)
    * outside the round queue: no round signal, no effect on `hasActiveRound`.
-   * Unless the room closed, the reply-call state ends `finished`. This
-   * promise never rejects: an unexpected error stores the room's failure
-   * notice here and still finishes the state, so no failure stays hidden in
-   * a caller that only logs.
+   * Unless the room closed, the reply-call state ends `finished`, always in
+   * the same transaction as the row that ends the call (answer, decline
+   * notice or failure notice). This promise never rejects: an unexpected
+   * error stores the room's failure notice here and still finishes the state,
+   * so no failure stays hidden in a caller that only logs.
    */
   replyToUserWhisper(whisper: ChannelMessage, channel: Channel): Promise<void> {
     const task = this.runUserWhisperReply(whisper, channel);
@@ -226,9 +227,10 @@ export class DmAutoResponder extends EventEmitter {
   private async runUserWhisperReply(whisper: ChannelMessage, channel: Channel): Promise<void> {
     try {
       if (!this.userWhisperTurns) throw new Error('Chat room service unavailable: user whisper replies need rooms');
-      const outcome = await this.userWhisperTurns.reply(channel, whisper);
-      // A closed room's state belongs to the close path: `interrupted`, or left for the next start after shutdown.
-      if (outcome !== 'closed') this.deps.userWhisperReplies.finish(whisper.id);
+      // Every outcome but `closed` already finished the state in its row's own
+      // transaction; a closed room's state belongs to the close path
+      // (`interrupted`, or left for the next start after shutdown).
+      await this.userWhisperTurns.reply(channel, whisper);
     } catch (error) {
       this.settleFailedUserWhisperReply(whisper, channel, error);
     }
@@ -241,14 +243,15 @@ export class DmAutoResponder extends EventEmitter {
         metadata: { channelId: channel.id, messageId: whisper.id,
           error: maskSecrets(cause instanceof Error ? cause.message : String(cause)).slice(0, LOG_ERROR_CAUSE_MAX_CHARS) } });
     };
-    if (this.isChannelClosed(channel.id)) {
-      logFailure('user-whisper-reply-closed', error);
-      return;
-    }
-    // The notice and `finished` land together (F22). When that write fails
-    // the state stays `running`, so the next start still tells the user the
-    // reply was cut off instead of ending it with no trace.
+    // The notice and `finished` land together (F22). When that write (or the
+    // closed-room check before it) fails, the state stays `running`, so the
+    // next start still tells the user the reply was cut off instead of ending
+    // it with no trace.
     try {
+      if (this.isChannelClosed(channel.id)) {
+        logFailure('user-whisper-reply-closed', error);
+        return;
+      }
       this.reportFailure(channel.id, whisper.whisper?.recipientId ?? whisper.authorId, error,
         { group: true, timedOut: false, action: 'turn-start-failed',
           withinTransaction: () => this.deps.userWhisperReplies.finish(whisper.id) });

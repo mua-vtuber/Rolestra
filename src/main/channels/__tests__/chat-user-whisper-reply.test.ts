@@ -252,6 +252,28 @@ describe.each<RuntimeKind>(['api', 'cli'])('user whisper reply state atomicity (
     expect(rt.notices(room.id)).toEqual(['provider_error']);
     expect(rt.userReplies.status(whisper.id)).toBe('finished');
   });
+
+  // M1: nothing finishes the state after the call returns, so each terminal row's own write is the only one.
+  it.each<[string, () => ModelStep]>([
+    ['an answer', () => privateReply('ANSWER')],
+    ['a decline', () => privateReply(null)],
+    ['a failure notice', () => reply('not json')],
+  ])('finishes the state exactly once, inside the transaction of %s', async (_label, step) => {
+    const rt = make(kind, ['x', 'y']);
+    const room = rt.createRoom('Room', ['x', 'y']);
+    rt.script('x', step());
+    const realFinish = rt.userReplies.finish.bind(rt.userReplies);
+    const inTransaction: boolean[] = [];
+    vi.spyOn(rt.userReplies, 'finish').mockImplementation((whisperMessageId) => {
+      inTransaction.push(rt.db.inTransaction);
+      realFinish(whisperMessageId);
+    });
+
+    const whisper = await rt.sendWhisper(room, 'x', 'Q');
+
+    expect(inTransaction).toEqual([true]);
+    expect(rt.userReplies.status(whisper.id)).toBe('finished');
+  });
 });
 
 describe('user whisper reply call (api only)', () => {
@@ -351,5 +373,23 @@ describe('user whisper reply call contract (F4)', () => {
 
     expect(rt.calls).toEqual([]);
     expect(rt.notices(room.id)).toEqual(['provider_error']);
+  });
+
+  it('resolves and leaves the state running when even the closed-room check throws', async () => {
+    const rt = make('api', ['x', 'y']);
+    const room = rt.createRoom('Room', ['x', 'y']);
+    const whisper = rt.messages.appendUserWhisper({ channelId: room.id, recipientId: 'x', recipientName: 'X',
+      content: 'Q' }, (stored) => rt.userReplies.start(stored.id, room.id));
+    const lookup = vi.spyOn(rt.channels, 'get').mockImplementation(() => { throw new Error('channel read failed'); });
+
+    await expect(rt.responder.replyToUserWhisper(whisper, room)).resolves.toBeUndefined();
+
+    expect(rt.calls).toEqual([]);
+    expect(rt.notices(room.id)).toEqual([]);
+    expect(rt.userReplies.status(whisper.id)).toBe('running');
+    // Not hidden: the next start reports the reply as cut off.
+    lookup.mockRestore();
+    rt.restart();
+    expect(rt.notices(room.id)).toEqual(['reply_interrupted']);
   });
 });

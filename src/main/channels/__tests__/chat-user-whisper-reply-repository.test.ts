@@ -62,7 +62,7 @@ describe('ChatUserWhisperReplyRepository (spec 2026-10-18 7-4, 8-6)', () => {
     expect(repo.status('uw-b')).toBe('running');
   });
 
-  it('interrupts every running reply at startup and returns only those of open rooms', () => {
+  it('lists every running reply at startup, oldest first, with whether its room is open', () => {
     userWhisper('uw-open', 'room', 'x');
     userWhisper('uw-archived', 'archived', 'x');
     userWhisper('uw-removed-ai', 'room', 'gone');
@@ -76,15 +76,31 @@ describe('ChatUserWhisperReplyRepository (spec 2026-10-18 7-4, 8-6)', () => {
     // The AI was removed after the whisper was stored; `messages` has no FK to `providers`.
     db.prepare("DELETE FROM providers WHERE id = 'gone'").run();
 
-    expect(repo.interruptRunningAtStartup()).toEqual([
-      { whisperMessageId: 'uw-open', channelId: 'room', recipientProviderId: 'x' },
-      { whisperMessageId: 'uw-removed-ai', channelId: 'room', recipientProviderId: null },
+    expect(repo.listRunningAtStartup()).toEqual([
+      { whisperMessageId: 'uw-open', channelId: 'room', recipientProviderId: 'x', roomOpen: true },
+      { whisperMessageId: 'uw-archived', channelId: 'archived', recipientProviderId: 'x', roomOpen: false },
+      { whisperMessageId: 'uw-removed-ai', channelId: 'room', recipientProviderId: null, roomOpen: true },
     ]);
-    expect(repo.status('uw-open')).toBe('interrupted');
-    expect(repo.status('uw-archived')).toBe('interrupted');
-    expect(repo.status('uw-removed-ai')).toBe('interrupted');
-    expect(repo.status('uw-done')).toBe('finished');
-    expect(repo.interruptRunningAtStartup()).toEqual([]);
+    // Listing changes nothing.
+    expect(repo.status('uw-open')).toBe('running');
+  });
+
+  it('marks one running reply interrupted and refuses a reply that is not running', () => {
+    userWhisper('uw', 'room', 'x');
+    userWhisper('uw-other', 'room', 'x');
+    repo.start('uw', 'room');
+    repo.start('uw-other', 'room');
+
+    repo.markInterrupted('uw');
+
+    expect(repo.status('uw')).toBe('interrupted');
+    expect(repo.status('uw-other')).toBe('running');
+    expect(() => repo.markInterrupted('uw')).toThrow('User whisper reply uw is not running');
+    repo.finish('uw-other');
+    expect(() => repo.markInterrupted('uw-other')).toThrow('is not running');
+    expect(() => repo.markInterrupted('missing')).toThrow('is not running');
+    expect(repo.status('uw-other')).toBe('finished');
+    expect(repo.listRunningAtStartup()).toEqual([]);
   });
 
   it('removes reply state with its room', () => {

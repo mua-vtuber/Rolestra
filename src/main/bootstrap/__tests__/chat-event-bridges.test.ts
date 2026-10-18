@@ -43,7 +43,8 @@ const userMessage = (channelId: string): Message => ({
 
 /** No reply call was running when the app last ended. */
 const noUserWhisperReplies = () => ({
-  interruptRunningAtStartup: vi.fn((): unknown[] => []), finish: vi.fn(), interruptChannel: vi.fn(),
+  listRunningAtStartup: vi.fn((): unknown[] => []), markInterrupted: vi.fn(), finish: vi.fn(),
+  interruptChannel: vi.fn(),
 });
 
 /** Fake services for the global general channel, whose message events reach the listener. */
@@ -95,15 +96,18 @@ describe('active chat event wiring', () => {
 
   it('reports user whisper replies the last run cut off before any message flows', () => {
     const replies = noUserWhisperReplies();
-    replies.interruptRunningAtStartup.mockReturnValueOnce([
-      { whisperMessageId: 'w1', channelId: 'room', recipientProviderId: 'bot' },
+    replies.listRunningAtStartup.mockReturnValueOnce([
+      { whisperMessageId: 'w1', channelId: 'room', recipientProviderId: 'bot', roomOpen: true },
     ]);
-    const append = vi.fn();
+    // The notice's transaction callback is what interrupts the reply.
+    const append = vi.fn((_input: unknown, withinTransaction?: () => void) => withinTransaction?.());
     wireChatMessageFlows(generalServices(new EventEmitter(), append, replies));
 
-    expect(replies.interruptRunningAtStartup).toHaveBeenCalledOnce();
+    expect(replies.listRunningAtStartup).toHaveBeenCalledOnce();
     expect(append).toHaveBeenCalledWith({ channelId: 'room', meetingId: null, authorId: 'bot',
-      authorKind: 'member', role: 'system', content: 'reply_interrupted', meta: { chatError: 'reply_interrupted' } });
+      authorKind: 'member', role: 'system', content: 'reply_interrupted', meta: { chatError: 'reply_interrupted' } },
+    expect.any(Function));
+    expect(replies.markInterrupted).toHaveBeenCalledWith('w1');
   });
 
   it('streams a general reply while ignoring archived project messages', async () => {
