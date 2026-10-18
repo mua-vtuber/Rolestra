@@ -8,6 +8,7 @@ import { indexExists, triggerExists } from './_helpers';
 import {
   AI_REPLY_REJECTION_CASES,
   AI_ROOT_REJECTION_OVERRIDES,
+  AI_THREAD_ORDER_REJECTION_CASES,
   AI_WHISPER_ROW_DEFAULTS,
   type AiWhisperRow,
 } from './ai-whisper-trigger-cases';
@@ -123,13 +124,13 @@ describe('035 whisper threads', () => {
     expect(threadRows(db).map((row) => row.id)).toEqual(['root']);
   });
 
-  it('rejects a skipped position and a duplicate position', () => {
+  it.each(AI_THREAD_ORDER_REJECTION_CASES)('rejects %s', (_label, earlier, bad, error) => {
     const db = openThrough(THIS_MIGRATION);
     whisper(db, 'root', 'alice', 'bob', null, 1);
-    expect(() => whisper(db, 'gap', 'alice', 'bob', 'root', 3)).toThrow(/invalid whisper reply/);
-    whisper(db, 'reply-2', 'bob', 'alice', 'root', 2);
-    expect(() => whisper(db, 'reply-2-again', 'bob', 'alice', 'root', 2)).toThrow(/UNIQUE/);
-    expect(() => whisper(db, 'reply-to-reply', 'alice', 'bob', 'reply-2', 3)).toThrow(/invalid whisper reply/);
+    for (const [id, author, recipient, replyTo, seq] of earlier) whisper(db, id, author, recipient, replyTo, seq);
+    const [id, author, recipient, replyTo, seq] = bad;
+    expect(() => whisper(db, id, author, recipient, replyTo, seq)).toThrow(error);
+    expect(threadRows(db).map((row) => row.id)).toEqual(['root', ...earlier.map(([rowId]) => rowId)]);
   });
 
   it('requires position 1 on a root and no position on a public message', () => {

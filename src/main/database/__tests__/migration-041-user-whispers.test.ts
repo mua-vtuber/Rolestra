@@ -8,6 +8,7 @@ import { indexExists, tableExists, triggerExists } from './_helpers';
 import {
   AI_REPLY_REJECTION_CASES,
   AI_ROOT_REJECTION_OVERRIDES,
+  AI_THREAD_ORDER_REJECTION_CASES,
   AI_WHISPER_ROW_DEFAULTS,
   type AiWhisperRow,
 } from './ai-whisper-trigger-cases';
@@ -179,6 +180,18 @@ describe('041 user whispers', () => {
     expect(row(db, override.id)).toBeUndefined();
   });
 
+  it.each(AI_THREAD_ORDER_REJECTION_CASES)('still rejects an AI reply with %s after 041', (_label, earlier, bad,
+    error) => {
+    const db = openThrough();
+    aiWhisper(db, 'member', { id: 'root' });
+    const reply = ([id, author, recipient, replyTo, seq]: readonly [string, string, string, string, number]): void =>
+      aiWhisper(db, 'member', { id, author, recipient, senderName: author.toUpperCase(),
+        recipientName: recipient.toUpperCase(), replyTo, seq });
+    for (const earlierRow of earlier) reply(earlierRow);
+    expect(() => reply(bad)).toThrow(error);
+    expect(kinds(db).map((item) => item.id)).toEqual(['root', ...earlier.map(([id]) => id)]);
+  });
+
   it('accepts a user whisper whose source is itself, sent to a registered AI in an open room (case B)', () => {
     const db = openThrough();
     userWhisper(db, { id: 'uw1', recipient: 'bob', source: 'uw1' });
@@ -242,6 +255,24 @@ describe('041 user whispers', () => {
     ['an AI reply to a user whisper once the room is archived', (db) => {
       db.prepare("UPDATE chat_rooms SET archived_at = 9 WHERE channel_id = 'room'").run();
       aiReplyToUser(db, { id: 'bad', author: 'bob', replyTo: 'uw1' });
+    }, /invalid user whisper reply/],
+    // An AI registered under the id `user` lines the pair up with an AI -> user root: only the
+    // root's kind columns tell the two apart (case A reply check).
+    ['an AI-to-AI reply whose root is an AI-to-user whisper', (db) => {
+      db.prepare(`INSERT INTO providers (id, display_name, kind, config_json, created_at, updated_at)
+        VALUES ('user', 'user', 'api', '{}', 1, 1)`).run();
+      aiWhisper(db, 'member', { id: 'bad', author: 'user', recipient: 'alice', senderName: 'USER',
+        recipientName: 'ALICE', replyTo: 'c1', seq: 2 });
+    }, /invalid whisper reply/],
+    ['a user whisper whose role is not user', (db) => userWhisper(db, { id: 'bad', recipient: 'bob',
+      role: 'assistant' }), /invalid user whisper/],
+    ['an AI whisper to the user whose role is not assistant', (db) => aiToUser(db, { id: 'bad', author: 'alice',
+      role: 'user' }), /invalid user whisper reply/],
+    ['an AI reply to a user whisper whose role is not assistant', (db) => aiReplyToUser(db, { id: 'bad',
+      author: 'bob', replyTo: 'uw1', role: 'user' }), /invalid user whisper reply/],
+    ['an AI reply to a user whisper of another room', (db) => {
+      userWhisper(db, { id: 'uw-room-2', recipient: 'bob', channel: 'room-2' });
+      aiReplyToUser(db, { id: 'bad', author: 'bob', replyTo: 'uw-room-2' });
     }, /invalid user whisper reply/],
     ['a whisper with no recipient kind', (db) => aiWhisper(db, null, { id: 'bad' }), /invalid whisper/],
     ['a whisper with an unknown recipient kind', (db) => aiWhisper(db, 'system', { id: 'bad' }),

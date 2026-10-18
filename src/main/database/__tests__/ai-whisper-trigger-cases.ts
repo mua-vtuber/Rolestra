@@ -48,6 +48,27 @@ export const AI_REPLY_REJECTION_CASES: ReadonlyArray<
   ['a missing position', 'bob', 'alice', null],
 ];
 
+/** One AI ↔ AI row of the thread under the root `root`: [id, author, recipient, replyTo, seq]. */
+export type AiThreadRow = [id: string, author: string, recipient: string, replyTo: string, seq: number];
+
+/**
+ * Thread-order cases under the root `root` (alice → bob): rows stored first,
+ * then the row the DB must reject, and the error it raises. Covers the
+ * "previous position must exist" check, the (root, position) unique index
+ * and the rule that a reply points at the root, never at another reply.
+ */
+export const AI_THREAD_ORDER_REJECTION_CASES: ReadonlyArray<
+  [label: string, earlier: readonly AiThreadRow[], bad: AiThreadRow, error: RegExp]
+> = [
+  ['a skipped position', [], ['gap', 'alice', 'bob', 'root', 3], /invalid whisper reply/],
+  ['a skipped position after the first reply', [['reply-2', 'bob', 'alice', 'root', 2]],
+    ['gap-4', 'bob', 'alice', 'root', 4], /invalid whisper reply/],
+  ['a duplicate position', [['reply-2', 'bob', 'alice', 'root', 2]],
+    ['reply-2-again', 'bob', 'alice', 'root', 2], /UNIQUE/],
+  ['a reply that points at another reply', [['reply-2', 'bob', 'alice', 'root', 2]],
+    ['reply-to-reply', 'alice', 'bob', 'reply-2', 3], /invalid whisper reply/],
+];
+
 /**
  * Overrides of {@link AI_WHISPER_ROW_DEFAULTS} that each break one 032 check
  * (035 "QA m1a"). `reply-other-source` needs the root `root` to exist.

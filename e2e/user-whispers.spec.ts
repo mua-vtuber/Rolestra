@@ -42,6 +42,10 @@ type AiKey = keyof typeof AI;
 const PLAIN_PUBLIC_REPLY = 'CF4_REPLY_OTHER';
 const TEST_TIMEOUT_MS = 120_000;
 const ROUND_TIMEOUT_MS = 30_000;
+/** How long a request count must stay put before "nothing more was called" counts as observed. */
+const NO_NEW_CALL_WINDOW_MS = 1_500;
+/** Polling step inside that window. */
+const NO_NEW_CALL_POLL_MS = 100;
 
 /** "나" / "Me" in either app language. */
 const ME = '(나|Me)';
@@ -98,6 +102,20 @@ async function waitForPublicAnswers(page: Page, roomId: string, count: number): 
 
 function requestsOf(fake: FakeProvider, model: string): CapturedChatRequest[] {
   return fake.requests.filter((request) => request.model === model);
+}
+
+/**
+ * Asserts the model's request count stays at `count` for a full
+ * NO_NEW_CALL_WINDOW_MS: a late extra call (for example a second round
+ * started after the answers were stored) fails the poll instead of racing it.
+ */
+async function expectRequestCountToStay(fake: FakeProvider, model: string, count: number): Promise<void> {
+  const watchedSince = Date.now();
+  await expect.poll(() => {
+    const seen = requestsOf(fake, model).length;
+    if (seen !== count) return `changed to ${seen}`;
+    return Date.now() - watchedSince >= NO_NEW_CALL_WINDOW_MS ? 'stayed' : 'watching';
+  }, { timeout: NO_NEW_CALL_WINDOW_MS * 4, intervals: [NO_NEW_CALL_POLL_MS] }).toBe('stayed');
 }
 
 function isUserWhisperReplyRequest(request: CapturedChatRequest): boolean {
@@ -263,7 +281,7 @@ test('a whisper during a held round keeps the round order and the pass button st
     // One round only: the whisper neither started nor joined a round.
     expect(stored.filter((message) => message.authorKind === 'user' && message.visibility !== 'whisper')
       .map((message) => message.content)).toEqual(['E2E_HELD_ROUND']);
-    expect(requestsOf(fake, AI.a.model)).toHaveLength(1);
+    await expectRequestCountToStay(fake, AI.a.model, 1);
     const userWhisper = stored.find((message) => message.authorKind === 'user' && message.visibility === 'whisper');
     expect(stored.find((message) => message.authorId === bob.id && message.visibility === 'whisper'))
       .toMatchObject({ content: E2E_USER_WHISPER_TEXT.bReply,
