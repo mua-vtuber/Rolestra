@@ -249,6 +249,15 @@ export type IpcChannelMap = {
     response: { message: Message };
   };
   /**
+   * User whisper (spec 2026-10-18): the user whispers to one AI participant of
+   * an open chat room and that AI's reply call starts. Refusals carry a named
+   * code (`chat-user-whisper-types.ts`).
+   */
+  'chat:send-whisper': {
+    request: { channelId: string; recipientProviderId: string; content: string };
+    response: { message: Message };
+  };
+  /**
    * Channels with a round running or waiting right now (QA M1): the state
    * `stream:chat-round` last reported. A reloaded renderer starts from it.
    */
@@ -369,6 +378,7 @@ export const LIVE_IPC_CHANNELS = [
   "message:list-by-channel",
   "message:search",
   "chat:pass-turn",
+  "chat:send-whisper",
   "chat:list-active-rounds",
   "opinion:postFromGeneral",
   "opinion:listGeneralCards",

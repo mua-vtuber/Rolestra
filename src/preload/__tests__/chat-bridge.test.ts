@@ -65,4 +65,15 @@ describe('preload chat IPC boundary', () => {
     await arena.invoke('chat:pass-turn', { channelId: 'room' });
     expect(bridge.invoke).toHaveBeenLastCalledWith('chat:pass-turn', expect.objectContaining({ data: { channelId: 'room' } }));
   });
+
+  it('allows the send-whisper invoke channel (spec 2026-10-18)', async () => {
+    await import('../index');
+    const arena = bridge.exposed.get('arena') as {
+      invoke: (channel: string, data: unknown) => Promise<unknown>;
+    };
+    const data = { channelId: 'room', recipientProviderId: 'ai-1', content: 'hi' };
+    expect(LIVE_IPC_CHANNELS).toContain('chat:send-whisper');
+    await arena.invoke('chat:send-whisper', data);
+    expect(bridge.invoke).toHaveBeenLastCalledWith('chat:send-whisper', expect.objectContaining({ data }));
+  });
 });

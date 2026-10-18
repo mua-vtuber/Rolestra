@@ -18,7 +18,9 @@ import { registerIpcHandlers, unregisterIpcHandlers } from '../router';
 import { setChatPassServiceAccessor } from '../handlers/chat-pass-handler';
 import { setChatRoundStateAccessor } from '../handlers/chat-round-handler';
 import { setDmChannelServiceAccessor, setGeneralChannelServiceAccessor } from '../handlers/channel-handler';
+import { setUserWhisperServiceAccessor } from '../handlers/chat-user-whisper-handler';
 import { ChatPassService } from '../../channels/chat-pass-service';
+import { UserWhisperService } from '../../channels/user-whisper-service';
 
 const channels = {
   get: (id: string) => ({
@@ -132,6 +134,42 @@ describe('live chat IPC registrations', () => {
     expect(append).toHaveBeenCalledWith(expect.objectContaining({
       channelId: 'general', authorId: 'user', authorKind: 'user', role: 'user', meta: { chatPass: 'user_pass' },
     }));
+  });
+
+  it('routes a whisper to the user whisper service and surfaces its named refusal (spec 2026-10-18)', async () => {
+    const roomLookup = { get: (id: string) => (id === 'room' ? { archivedAt: null } : null) };
+    registerIpcHandlers({
+      get: (id: string) => ({ ...channels.get(id), projectId: null }) as Channel,
+    }, opinions as never, roomLookup as never);
+    const appendUserWhisper = vi.fn(() => ({ id: 'uw' }));
+    const replyToUserWhisper = vi.fn(async () => undefined);
+    setUserWhisperServiceAccessor(() => new UserWhisperService({
+      channels: {
+        get: (id: string) => ({ ...channels.get(id), projectId: null, readOnly: false }) as Channel,
+        isConversationArchiving: () => false,
+      },
+      rooms: {
+        get: (id: string) => (id === 'room' ? { archivedAt: null } : null),
+        listMembers: () => [{ providerId: 'ai-1', displayName: 'Ari' }],
+      } as never,
+      providerLookup: { get: () => ({}) },
+      messages: { appendUserWhisper } as never,
+      replies: { start: vi.fn() } as never,
+      responder: { replyToUserWhisper },
+    }));
+    const whisper = registered.get('chat:send-whisper')!;
+    const data = { channelId: 'room', recipientProviderId: 'ai-1', content: 'psst' };
+    await expect(whisper(null, { meta, data: { ...data, channelId: 'general' } }))
+      .rejects.toThrow('user_whisper_rejected:not_room');
+    await expect(whisper(null, { meta, data: { ...data, channelId: 'work' } }))
+      .rejects.toThrow('Chat channel not found');
+    await expect(whisper(null, { meta, data: {} })).rejects.toThrow();
+    expect(appendUserWhisper).not.toHaveBeenCalled();
+    await expect(whisper(null, { meta, data })).resolves.toEqual({ message: { id: 'uw' } });
+    expect(appendUserWhisper).toHaveBeenCalledWith(
+      { channelId: 'room', recipientId: 'ai-1', recipientName: 'Ari', content: 'psst' },
+      expect.any(Function),
+    );
   });
 
   it('marks only chat channels read and searches every chat conversation (spec 2026-10-01 R4/R2)', async () => {

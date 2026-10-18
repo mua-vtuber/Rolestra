@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { criticalChannelSchemas, v3ChannelSchemas } from '../ipc-schemas';
 import { LIVE_IPC_CHANNELS } from '../ipc-types';
+import { CHAT_USER_MESSAGE_MAX_CHARS } from '../chat-message-limits';
 
 describe('live chat IPC schemas', () => {
+  it('validates chat:send-whisper and refuses blank, oversized or extra fields', () => {
+    const schema = v3ChannelSchemas['chat:send-whisper'];
+    expect(() => schema.parse({ channelId: 'room', recipientProviderId: 'x', content: 'hi' })).not.toThrow();
+    expect(() => schema.parse({ channelId: 'room', recipientProviderId: 'x', content: '   ' })).toThrow();
+    expect(() => schema.parse({
+      channelId: 'room', recipientProviderId: 'x', content: 'a'.repeat(CHAT_USER_MESSAGE_MAX_CHARS + 1),
+    })).toThrow();
+    expect(() => schema.parse({
+      channelId: 'room', recipientProviderId: 'x', content: 'hi', authorId: 'user',
+    })).toThrow();
+    expect(() => schema.parse({ channelId: 'room', content: 'hi' })).toThrow();
+  });
+
   it('covers exactly the callable preload and Main channels', () => {
     expect(Object.keys(v3ChannelSchemas).sort()).toEqual([...LIVE_IPC_CHANNELS].sort());
     expect(Object.keys(criticalChannelSchemas).sort()).toEqual([

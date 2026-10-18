@@ -254,6 +254,11 @@ export const v3ChannelSchemas = {
     { message: 'Choose one message cursor' }),
   'message:search': messageSearchSchema,
   'chat:pass-turn': z.object({ channelId: z.string().min(1).max(128) }),
+  'chat:send-whisper': z.strictObject({
+    channelId: z.string().min(1).max(128),
+    recipientProviderId: z.string().min(1).max(128),
+    content: z.string().max(CHAT_USER_MESSAGE_MAX_CHARS).refine((value) => value.trim().length > 0),
+  }),
   'chat:list-active-rounds': z.undefined(),
   'opinion:postFromGeneral': opinionPostFromGeneralSchema,
   'opinion:listGeneralCards': opinionListGeneralCardsSchema,

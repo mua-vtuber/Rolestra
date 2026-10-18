@@ -14,7 +14,10 @@ import {
 import { setMessageServiceAccessor } from '../ipc/handlers/message-handler';
 import { setChatPassServiceAccessor } from '../ipc/handlers/chat-pass-handler';
 import { setChatRoundStateAccessor } from '../ipc/handlers/chat-round-handler';
+import { setUserWhisperServiceAccessor } from '../ipc/handlers/chat-user-whisper-handler';
 import { ChatPassService } from '../channels/chat-pass-service';
+import { UserWhisperService } from '../channels/user-whisper-service';
+import { providerRegistry } from '../providers/registry';
 import type { DmAutoResponder } from '../channels/dm-auto-responder';
 import { setChatRoomServiceAccessor } from '../ipc/handlers/room-handler';
 import { setNotificationServiceAccessor } from '../ipc/handlers/notification-handler';
@@ -28,8 +31,13 @@ export function wireChatAccessors(
   services: ChatServices,
   logger: ReturnType<typeof createLogger>,
   streamBridge: StreamBridge,
-  responder: Pick<DmAutoResponder, 'hasActiveRound' | 'activeRoundChannelIds'>,
+  responder: Pick<DmAutoResponder, 'hasActiveRound' | 'activeRoundChannelIds' | 'replyToUserWhisper'>,
 ): void {
+  const userWhisperService = new UserWhisperService({
+    channels: services.channelService, rooms: services.chatRoomService,
+    providerLookup: providerRegistry, messages: services.messageService,
+    replies: services.chatUserWhisperReplyRepository, responder,
+  });
   const chatPassService = new ChatPassService({
     channels: services.channelService, rooms: services.chatRoomService,
     messages: services.messageService, rounds: responder,
@@ -43,6 +51,7 @@ export function wireChatAccessors(
   setChannelMemberServiceAccessor(() => services.memberProfileService);
   setMessageServiceAccessor(() => services.messageService);
   setChatPassServiceAccessor(() => chatPassService);
+  setUserWhisperServiceAccessor(() => userWhisperService);
   setChatRoundStateAccessor(() => responder);
   setChatRoomServiceAccessor(() => services.chatRoomService);
   setOpinionServiceAccessor(() => services.opinionService);

@@ -36,6 +36,7 @@ import {
   handleMessageAppend, handleMessageListByChannel, handleMessageSearch,
 } from './handlers/message-handler';
 import { handleChatPassTurn } from './handlers/chat-pass-handler';
+import { handleChatSendWhisper } from './handlers/chat-user-whisper-handler';
 import { handleChatListActiveRounds } from './handlers/chat-round-handler';
 import {
   handleOpinionPostFromGeneral, handleOpinionListGeneralCards,
@@ -224,6 +225,10 @@ export function registerIpcHandlers(
   handle('chat:pass-turn', (data) => {
     requireChatChannel(channels, data.channelId, rooms);
     return handleChatPassTurn(data);
+  });
+  handle('chat:send-whisper', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleChatSendWhisper(data);
   });
   handle('chat:list-active-rounds', () => handleChatListActiveRounds());
 
