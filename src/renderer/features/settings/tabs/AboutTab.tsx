@@ -1,29 +1,34 @@
 /**
- * AboutTab — application metadata (name, platform, version).
+ * AboutTab — application metadata (name, platform, version) and credits
+ * (director, makers, license with a "view license" window).
  *
- * Reads platform + version from the preload bridge (`window.arena`) so
- * the renderer never imports `electron` directly. It has no "AI 추가"
- * button: adding an AI lives only in the AI tab (2026-10-01 user decision).
+ * Name and version come from the shared constants main also reports
+ * (`app:get-info`); the platform comes from the preload bridge
+ * (`window.arena.platform`) so the renderer never imports `electron`
+ * directly. A missing bridge is an error, not an "unknown" placeholder.
+ * It has no "AI 추가" button: adding an AI lives only in the AI tab
+ * (2026-10-01 user decision).
  */
-import type { ReactElement } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-const APP_NAME = 'Rolestra';
+import { Button } from '../../../components/primitives/button';
+import { APP_NAME, APP_VERSION } from '../../../../shared/constants';
+import { ABOUT_DIRECTOR, ABOUT_LICENSE_NAME, ABOUT_MAKERS } from './about-credits';
+import { LicenseDialog } from './LicenseDialog';
 
-interface ArenaPlatform {
-  readonly platform: string;
-  readonly version?: string;
-}
-
-function getArenaPlatform(): ArenaPlatform | null {
-  if (typeof window === 'undefined') return null;
-  const arena = (window as unknown as { arena?: ArenaPlatform }).arena;
-  return arena ?? null;
+function arenaPlatform(): string {
+  const arena = (window as unknown as { arena?: { platform?: unknown } }).arena;
+  if (typeof arena?.platform !== 'string') {
+    throw new Error('AboutTab: window.arena.platform is not available from the preload bridge');
+  }
+  return arena.platform;
 }
 
 export function AboutTab(): ReactElement {
   const { t } = useTranslation();
-  const arena = getArenaPlatform();
+  const platform = arenaPlatform();
+  const [licenseOpen, setLicenseOpen] = useState(false);
 
   return (
     <section
@@ -43,16 +48,37 @@ export function AboutTab(): ReactElement {
         <Row label={t('settings.about.appName')}>{APP_NAME}</Row>
         <Row label={t('settings.about.platform')}>
           <span data-testid="settings-about-platform" className="font-mono">
-            {arena?.platform ?? 'unknown'}
+            {platform}
           </span>
         </Row>
         <Row label={t('settings.about.version')}>
           <span data-testid="settings-about-version" className="font-mono">
-            {arena?.version ?? 'dev'}
+            {APP_VERSION}
+          </span>
+        </Row>
+        <Row label={t('settings.about.director')}>
+          <span data-testid="settings-about-director">{ABOUT_DIRECTOR}</span>
+        </Row>
+        <Row label={t('settings.about.makers')}>
+          <span data-testid="settings-about-makers">{ABOUT_MAKERS.join(', ')}</span>
+        </Row>
+        <Row label={t('settings.about.license')}>
+          <span className="flex items-center gap-2">
+            <span data-testid="settings-about-license">{ABOUT_LICENSE_NAME}</span>
+            <Button
+              type="button"
+              tone="ghost"
+              size="sm"
+              data-testid="settings-about-license-view"
+              onClick={() => setLicenseOpen(true)}
+            >
+              {t('settings.about.viewLicense')}
+            </Button>
           </span>
         </Row>
       </dl>
 
+      <LicenseDialog open={licenseOpen} onOpenChange={setLicenseOpen} />
     </section>
   );
 }
@@ -62,7 +88,7 @@ function Row({
   children,
 }: {
   label: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }): ReactElement {
   return (
     <div className="grid grid-cols-[120px_1fr] gap-2 items-start py-1 border-b border-border-soft">

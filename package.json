@@ -3,7 +3,7 @@
   "version": "0.1.3",
   "description": "Multi AI conversation and consensus platform",
   "author": "Rolestra contributors",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "main": "./out/main/index.js",
   "scripts": {
     "rebuild:node": "npm rebuild better-sqlite3",

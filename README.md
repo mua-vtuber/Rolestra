@@ -158,7 +158,7 @@ Build artifacts are written to `dist/electron/`. macOS packaging is currently co
 
 ### License
 
-The `license` field in `package.json` is currently set to `UNLICENSED`. No separate `LICENSE` file is included.
+Rolestra is released under the [MIT License](LICENSE).
 
 ---
 
@@ -320,4 +320,4 @@ tools/         정적 검사, 테마 생성, 개발 실행 도구
 
 ### 라이선스
 
-현재 `package.json`의 라이선스 값은 `UNLICENSED`이며, 별도의 `LICENSE` 파일은 포함되어 있지 않습니다.
+Rolestra 는 [MIT 라이선스](LICENSE)로 배포됩니다.

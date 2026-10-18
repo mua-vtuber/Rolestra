@@ -575,10 +575,16 @@
   "settings": {
     "about": {
       "appName": "App name",
-      "description": "Version and platform information.",
+      "description": "Version, platform, credits and license.",
+      "director": "Director",
+      "license": "License",
+      "licenseClose": "Close",
+      "licenseDialogTitle": "{{name}} License",
+      "makers": "Made with",
       "platform": "Platform",
       "title": "About",
-      "version": "Version"
+      "version": "Version",
+      "viewLicense": "View license"
     },
     "ai": {
       "apiService": {
