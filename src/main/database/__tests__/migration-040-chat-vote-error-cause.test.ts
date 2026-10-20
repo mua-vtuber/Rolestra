@@ -24,7 +24,7 @@ describe('040 chat vote error cause', () => {
       (vote_id, provider_id, display_name, persona, sort_order, status, error)
       VALUES ('vote', 'p1', 'P1', '', 0, 'failed', 'provider_error')`).run();
 
-    runMigrations(db, migrations);
+    runMigrations(db, migrations.filter((item) => item.id <= MIGRATION_ID));
 
     const columns = (db.prepare('PRAGMA table_info(chat_vote_participants)').all() as Array<{ name: string }>)
       .map((column) => column.name);

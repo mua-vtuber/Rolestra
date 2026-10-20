@@ -148,7 +148,7 @@ describe('v3 migration 018-channels-role-purpose-handoff — schema contract', (
         .run('g3', 'p3', '일반', 'system_general', 3000);
 
       // 018 적용
-      runMigrations(partialDb, migrations);
+      runMigrations(partialDb, migrations.filter((item) => item.id <= '018-channels-role-purpose-handoff'));
 
       const rows = partialDb
         .prepare(`SELECT id, project_id FROM channels WHERE kind = 'system_general' ORDER BY id`)

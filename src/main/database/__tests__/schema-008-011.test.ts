@@ -156,6 +156,7 @@ describe('v3 migrations 008-011 — schema contract', () => {
         '039-install-markers',
         '040-chat-vote-error-cause',
         '041-user-whispers',
+        '042-default-room-and-invites',
       ]);
     });
   });
@@ -522,9 +523,10 @@ describe('v3 migrations 008-011 — schema contract', () => {
       // storing chat CLIs by command name added 038-cli-command-name;
       // the install marker table added 039-install-markers; vote failure
       // causes added 040-chat-vote-error-cause; user whispers added
-      // 041-user-whispers.
+      // 041-user-whispers; the default room and invites added
+      // 042-default-room-and-invites.
       // The test stays at "no-op on re-run" — only the absolute count changes.
-      expect(before.c).toBe(41);
+      expect(before.c).toBe(42);
 
       // A second pass must not throw (would throw on duplicate CREATE TABLE
       // because v3 migrations omit IF NOT EXISTS, so this proves the migrator
@@ -534,7 +536,7 @@ describe('v3 migrations 008-011 — schema contract', () => {
       const after = db
         .prepare('SELECT COUNT(*) AS c FROM migrations')
         .get() as { c: number };
-      expect(after.c).toBe(41);
+      expect(after.c).toBe(42);
     });
   });
 });

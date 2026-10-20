@@ -19,6 +19,8 @@ function open(): Database.Database {
 
 const migration036 = migrations.find((item) => item.id === '036-channel-read-state');
 const BEFORE_036 = migrations.filter((item) => item.id < '036-channel-read-state');
+/** The chain before 042, which deletes the general channel these backfill cases seed. */
+const BEFORE_042 = migrations.filter((item) => item.id < '042-default-room-and-invites');
 
 /** A database as it stood before 036: the chain up to 035 only. */
 function openBefore036(): Database.Database {
@@ -114,7 +116,7 @@ describe('036 backfill — history stored before unread tracking counts as read'
   it('marks every channel with messages read up to its newest message, so nothing is unread', () => {
     const db = openBefore036();
     seedExistingChats(db);
-    runMigrations(db, migrations);
+    runMigrations(db, BEFORE_042);
     expect(markers(db)).toEqual({ 'dm-busy': maxRowid(db, 'dm-busy'), general: maxRowid(db, 'general') });
     expect(unreadByChannel(db)).toEqual({ general: 0, 'dm-busy': 0, 'dm-empty': 0 });
   });
@@ -122,7 +124,7 @@ describe('036 backfill — history stored before unread tracking counts as read'
   it('gives a channel without messages no marker; its first AI message counts as unread', () => {
     const db = openBefore036();
     seedExistingChats(db);
-    runMigrations(db, migrations);
+    runMigrations(db, BEFORE_042);
     expect(markers(db)['dm-empty']).toBeUndefined();
     message(db, 'e1', 'dm-empty', 'ai');
     expect(unreadByChannel(db)['dm-empty']).toBe(1);
@@ -131,7 +133,7 @@ describe('036 backfill — history stored before unread tracking counts as read'
   it('counts an AI message added after 036 as one unread', () => {
     const db = openBefore036();
     seedExistingChats(db);
-    runMigrations(db, migrations);
+    runMigrations(db, BEFORE_042);
     message(db, 'g4', 'general', 'ai');
     message(db, 'g5', 'general', 'user');
     expect(unreadByChannel(db)).toEqual({ general: 1, 'dm-busy': 0, 'dm-empty': 0 });
@@ -140,7 +142,7 @@ describe('036 backfill — history stored before unread tracking counts as read'
   it('never moves a marker when the SQL runs again', () => {
     const db = openBefore036();
     seedExistingChats(db);
-    runMigrations(db, migrations);
+    runMigrations(db, BEFORE_042);
     message(db, 'g4', 'general', 'ai');
     new ChannelSummaryRepository(db).markRead('general', 'g4');
     const before = markers(db);
@@ -156,7 +158,7 @@ describe('036 backfill — history stored before unread tracking counts as read'
     db.pragma('foreign_keys = OFF');
     message(db, 'orphan', 'deleted-channel', 'ai');
     db.pragma('foreign_keys = ON');
-    expect(() => runMigrations(db, migrations)).not.toThrow();
+    expect(() => runMigrations(db, BEFORE_042)).not.toThrow();
     expect(markers(db)['deleted-channel']).toBeUndefined();
     expect(Object.keys(markers(db)).sort()).toEqual(['dm-busy', 'general']);
   });

@@ -13,7 +13,7 @@ function upgrade(seed: (db: Database.Database) => void): Database.Database {
   opened.push(db);
   runMigrations(db, migrations.filter((item) => item.id < MIGRATION_ID));
   seed(db);
-  runMigrations(db, migrations);
+  runMigrations(db, migrations.filter((item) => item.id <= MIGRATION_ID));
   return db;
 }
 
