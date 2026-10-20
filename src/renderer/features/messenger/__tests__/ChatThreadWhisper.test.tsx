@@ -20,13 +20,10 @@ import type { MemberView } from '../../../../shared/member-profile-types';
 import type { Message } from '../../../../shared/message-types';
 import { chatChannelForTest } from '../../../../test-utils/channel-fixture';
 
-const general = chatChannelForTest({
-  id: 'general-1', projectId: null, name: 'General',
-  kind: 'system_general', readOnly: false, createdAt: 1,
+const roomA: Channel = chatChannelForTest({
+  id: 'room-a', projectId: null, name: 'Room A', kind: 'user', readOnly: false, createdAt: 1,
+  isChatRoom: true, role: null, archivedAt: null,
 });
-const roomA: Channel = {
-  ...general, id: 'room-a', name: 'Room A', kind: 'user', isChatRoom: true, role: null, archivedAt: null,
-};
 const roomB: Channel = { ...roomA, id: 'room-b', name: 'Room B' };
 
 function member(providerId: string, displayName: string): MemberView {
@@ -47,7 +44,7 @@ function stubBridge(
   const invoke = vi.fn(async (channel: string, data?: unknown) => {
     switch (channel) {
       case 'room:list': return { rooms: options.rooms ?? [{ ...roomA }, { ...roomB }] };
-      case 'channel:get-global-general': return { channel: general };
+      case 'channel:get-global-general': throw new Error('retired channel');
       case 'channel:list': return { channels: [] };
       case 'channel:list-members': return membersFor((data as { channelId: string }).channelId);
       case 'opinion:listGeneralCards': return { result: { channelId: (data as { channelId: string }).channelId, cards: [] } };

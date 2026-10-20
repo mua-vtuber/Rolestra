@@ -18,13 +18,10 @@ import { chatChannelForTest } from '../../../../test-utils/channel-fixture';
 import type { Message as ChannelMessage } from '../../../../shared/message-types';
 import type { MemberView } from '../../../../shared/member-profile-types';
 
-const general = chatChannelForTest({
-  id: 'general-1', projectId: null, name: 'General',
-  kind: 'system_general', readOnly: false, createdAt: 1,
+const room: Channel = chatChannelForTest({
+  id: 'room-1', projectId: null, name: 'Room', kind: 'user', readOnly: false, createdAt: 1,
+  isChatRoom: true, role: null, archivedAt: null,
 });
-const room: Channel = {
-  ...general, id: 'room-1', name: 'Room', kind: 'user', isChatRoom: true, role: null, archivedAt: null,
-};
 const member = (providerId: string, displayName: string): MemberView => ({
   providerId, displayName, characterSheet: '', avatarKind: 'default', avatarData: null,
   statusOverride: null, updatedAt: 1, workStatus: 'online',
@@ -39,8 +36,8 @@ function stubBridge(options: {
   const listeners = new Map<string, Set<StreamListener>>();
   const invoke = vi.fn(async (channel: string, data?: unknown) => {
     switch (channel) {
-      case 'room:list': return { rooms: options.rooms ?? [] };
-      case 'channel:get-global-general': return { channel: general };
+      case 'room:list': return { rooms: options.rooms ?? [room] };
+      case 'channel:get-global-general': throw new Error('retired channel');
       case 'channel:list-members': return { members: MEMBERS };
       case 'opinion:listGeneralCards': return { result: { channelId: (data as { channelId: string }).channelId, cards: [] } };
       case 'message:list-by-channel': return { messages: options.history ?? [] };
@@ -85,16 +82,11 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('pass button (F1)', () => {
-  it('sits next to the input in the general channel and rooms only', async () => {
+  it('sits next to the input in a room', async () => {
     stubBridge({ rooms: [room] });
-    open(general);
-    const view = render(<Thread onCreateRoom={vi.fn()} />);
-    expect((await screen.findByTestId('chat-pass-turn')).textContent).toBe('넘기기');
-    view.unmount();
-
     open(room);
     render(<Thread onCreateRoom={vi.fn()} />);
-    await screen.findByTestId('chat-pass-turn');
+    expect((await screen.findByTestId('chat-pass-turn')).textContent).toBe('넘기기');
   });
 
   it('reads [넘기기] next to the log prompt in the log layout (R3-7)', async () => {
@@ -167,9 +159,9 @@ describe('pass button (F1)', () => {
 
   it('explains a refusal for a channel without participants (QA m5)', async () => {
     stubBridge({ pass: async () => {
-      throw new Error("Error invoking remote method 'chat:pass-turn': Error: [INTERNAL_ERROR] chat_pass_rejected:no_participants (channel general-1)");
+      throw new Error("Error invoking remote method 'chat:pass-turn': Error: [INTERNAL_ERROR] chat_pass_rejected:no_participants (channel room-1)");
     } });
-    open(general);
+    open(room);
     render(<Thread onCreateRoom={vi.fn()} />);
     fireEvent.click(await screen.findByTestId('chat-pass-turn'));
     expect((await screen.findByTestId('chat-pass-turn-error')).textContent)
@@ -182,7 +174,7 @@ describe('pass button (F1)', () => {
     render(<Thread onCreateRoom={vi.fn()} />);
     const button = await screen.findByTestId('chat-pass-turn') as HTMLButtonElement;
     expect(button.disabled).toBe(false);
-    act(() => useChatActivityStore.getState().apply({ channelId: general.id, providerId: 'ai-a', callId: 'call-ai-a', phase: 'writing', kind: 'turn' }));
+    act(() => useChatActivityStore.getState().apply({ channelId: 'other-room', providerId: 'ai-a', callId: 'call-ai-a', phase: 'writing', kind: 'turn' }));
     expect(button.disabled).toBe(false);
     act(() => useChatActivityStore.getState().apply({ channelId: room.id, providerId: 'ai-b', callId: 'call-ai-b', phase: 'queued', kind: 'turn' }));
     expect(button.disabled).toBe(true);
@@ -192,10 +184,10 @@ describe('pass button (F1)', () => {
 });
 
 describe('writing indicator (F5)', () => {
-  it('shows under the message list with participant names in rooms and general', async () => {
+  it('shows under the message list with participant names in rooms', async () => {
     stubBridge({ rooms: [room] });
     open(room);
-    const view = render(<Thread onCreateRoom={vi.fn()} />);
+    render(<Thread onCreateRoom={vi.fn()} />);
     await screen.findByTestId('chat-activity-indicator');
     await waitFor(() => expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(room.id));
     await screen.findByTestId('chat-pass-turn');
@@ -204,13 +196,6 @@ describe('writing indicator (F5)', () => {
     }));
     await waitFor(() => expect(screen.getByTestId('chat-activity-indicator').textContent)
       .toBe('Bob → Alice 귓속말 입력 중…'));
-    view.unmount();
-
-    open(general);
-    render(<Thread onCreateRoom={vi.fn()} />);
-    await screen.findByTestId('chat-activity-indicator');
-    act(() => useChatActivityStore.getState().apply({ channelId: general.id, providerId: 'ai-a', callId: 'call-ai-a', phase: 'writing', kind: 'turn' }));
-    await waitFor(() => expect(screen.getByTestId('chat-activity-indicator').textContent).toBe('Alice 입력 중…'));
   });
 });
 

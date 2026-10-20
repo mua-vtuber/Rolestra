@@ -34,7 +34,8 @@ const room = chatChannelForTest({
   isChatRoom: true, archivedAt: null,
 });
 const dm = chatChannelForTest({ id: 'dm-1', projectId: null, name: 'dm:ai-luna', kind: 'dm', readOnly: false, createdAt: 1 });
-const general = chatChannelForTest({
+/** A leftover pre-042 row: it must get no group header and no menu action. */
+const retiredGeneral = chatChannelForTest({
   id: 'general-1', projectId: null, name: 'general', kind: 'system_general', readOnly: false, createdAt: 1,
 });
 
@@ -98,11 +99,10 @@ describe('RoomHeader', () => {
     expect(screen.queryByTestId('thread-whisper-observer-notice')).toBeNull();
   });
 
-  it('opens the delete confirm for the general channel and for a DM through onDeleteChannel', () => {
-    const { onDeleteChannel } = renderHeader('tactical', general, '일반 채널', MEMBERS);
-    fireEvent.click(screen.getByTestId('room-menu-open'));
-    fireEvent.click(screen.getByTestId('chat-delete-general'));
-    expect(onDeleteChannel).toHaveBeenCalledWith('general-1');
+  it('opens the delete confirm for a DM through onDeleteChannel and offers nothing for a leftover general row', () => {
+    renderHeader('tactical', retiredGeneral, '일반 채널', MEMBERS);
+    expect(screen.queryByTestId('room-menu-open')).toBeNull();
+    expect(screen.queryByTestId('chat-delete-general')).toBeNull();
     cleanup();
 
     const dmView = renderHeader('tactical', dm, '루나', [MEMBERS[0] as MemberView]);
@@ -112,20 +112,19 @@ describe('RoomHeader', () => {
   });
 
   it('toggles the room-info drawer and opens the in-room search', () => {
-    const { onToggleDrawer } = renderHeader('tactical', general, '일반 채널', MEMBERS);
+    const { onToggleDrawer } = renderHeader('tactical', room, '새벽 감성 토크', MEMBERS);
     fireEvent.click(screen.getByTestId('room-info-toggle'));
     expect(onToggleDrawer).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId('room-search-open'));
     const dialog = screen.getByTestId('message-search-dialog');
     expect(dialog.getAttribute('data-scope')).toBe('channel');
-    expect(screen.getByTestId('message-search-channel-label').textContent).toContain('일반 채널');
+    expect(screen.getByTestId('message-search-channel-label').textContent).toContain('새벽 감성 토크');
   });
 });
 
 describe('roomMenuItems', () => {
   const all = {
     onPostOpinion: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
-    onDeleteGeneral: vi.fn(),
   };
   const ids = (channel: Channel) => roomMenuItems(t, channel, all).map((item) => item.testId);
 
@@ -134,11 +133,8 @@ describe('roomMenuItems', () => {
     expect(ids({ ...room, readOnly: true, archivedAt: 5 })).toEqual(['room-delete-open']);
   });
 
-  it('offers 의견 게시 and its deletion in general, and only DM deletion in a DM', () => {
-    expect(ids(general)).toEqual(['chat-post-opinion', 'chat-delete-general']);
-    expect(roomMenuItems(t, general, all).at(-1)).toMatchObject({
-      label: t('messenger.channelHeader.deleteGeneral'), danger: true,
-    });
+  it('offers nothing for a leftover general row, and only DM deletion in a DM', () => {
+    expect(ids(retiredGeneral)).toEqual([]);
     expect(ids(dm)).toEqual(['chat-delete-dm']);
   });
 

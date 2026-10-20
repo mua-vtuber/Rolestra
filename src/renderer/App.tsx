@@ -41,7 +41,7 @@ export function App() {
   const channelIdByProject = useActiveChannelStore((state) => state.channelIdByProject);
   const selectedScope = useActiveChannelStore((state) => state.selectedScope);
   const setGlobalChannelId = useActiveChannelStore((state) => state.setGlobalChannelId);
-  const { authoritative, generalChannel } = useGlobalChannelLists();
+  const { authoritative } = useGlobalChannelLists();
   const { members } = useMembers();
   // Writing indicator state for every channel (spec 2026-10-01 F5).
   useChatActivityStream();
@@ -60,7 +60,7 @@ export function App() {
   }, [globalChannelId, selectedScope, setGlobalChannelId]);
 
   // Open a conversation only when nothing valid is selected: a restored
-  // legacy selection, then general, then the most recent active room; none
+  // legacy selection, then the most recent active room; none
   // left shows "대화방이 없어요" (spec 2026-10-08 F1). A selected archived
   // room is in `authoritative`, so it stays selected.
   useEffect(() => {
@@ -68,11 +68,11 @@ export function App() {
     if (selected !== null && (authoritative === null ||
       authoritative.some((channel) => channel.id === selected))) return;
     const decision = landingConversation({
-      channels: authoritative, general: generalChannel, summaries, legacyChannelId,
+      channels: authoritative, summaries, legacyChannelId,
     });
     if (decision.kind === 'open') setGlobalChannelId(decision.channelId);
     else if (decision.kind === 'none' && selected !== null) setGlobalChannelId(null);
-  }, [generalChannel, authoritative, summaries, legacyChannelId, setGlobalChannelId]);
+  }, [authoritative, summaries, legacyChannelId, setGlobalChannelId]);
 
   useEffect(() => {
     const arena = (window as unknown as { arena?: unknown }).arena;

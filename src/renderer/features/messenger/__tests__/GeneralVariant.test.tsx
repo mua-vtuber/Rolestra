@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * GeneralVariant — 일반 채널 SsmBox final 본체 (R12-C2 T21).
+ * GeneralVariant — 대화방 SsmBox final 본체 (R12-C2 T21).
  *
  * 검증 surface:
  *   - cards 0 건 → empty 텍스트 노출
@@ -80,8 +80,9 @@ function makeChannel(): Channel {
   return chatChannelForTest({
     id: 'c-x',
     projectId: null,
-    name: 'General',
-    kind: 'system_general',
+    name: 'Room',
+    kind: 'user',
+    isChatRoom: true,
     readOnly: false,
     createdAt: 1_700_000_000_000,
   });

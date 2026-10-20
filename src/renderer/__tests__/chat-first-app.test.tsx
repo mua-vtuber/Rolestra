@@ -11,9 +11,9 @@ import type { Channel } from '../../shared/channel-types';
 import { chatChannelForTest } from '../../test-utils/channel-fixture';
 import type { ChannelSummary } from '../../shared/channel-summary-types';
 
-const general = chatChannelForTest({
-  id: 'general-1', projectId: null, name: 'general',
-  kind: 'system_general', readOnly: false, createdAt: 1,
+const defaultRoom = chatChannelForTest({
+  id: 'room-default', projectId: null, name: 'Default room',
+  kind: 'user', isChatRoom: true, archivedAt: null, readOnly: false, createdAt: 1,
 });
 const dm = chatChannelForTest({
   id: 'dm-1', projectId: null, name: 'dm:ai-1',
@@ -28,23 +28,22 @@ function summary(channel: Channel, kind: ChannelSummary['kind'], participants: C
 }
 
 const SUMMARIES: ChannelSummary[] = [
-  summary(general, 'general', []),
+  summary(defaultRoom, 'room', []),
   summary(dm, 'dm', [{ providerId: 'ai-1', displayName: 'AI One' }]),
 ];
 
 function stubBridge(options: {
   dms?: Channel[] | Promise<Channel[]>;
   rooms?: Channel[] | Promise<Channel[]>;
-  general?: Channel | null;
   summaries?: ChannelSummary[];
 } = {}) {
   const invoke = vi.fn(async (channel: string, data?: unknown) => {
     switch (channel) {
-      case 'room:list': return { rooms: await (options.rooms ?? []) };
+      case 'room:list': return { rooms: await (options.rooms ?? [defaultRoom]) };
       case 'onboarding:get-state':
         return { state: { completed: false, currentStep: 1, selections: {}, updatedAt: 1 } };
       case 'config:take-startup-diagnostics': return { settingsCorruption: null };
-      case 'channel:get-global-general': return { channel: options.general === undefined ? general : options.general };
+      case 'channel:get-global-general': throw new Error('retired channel');
       case 'channel:list':
         return { channels: (data as { projectId: string | null }).projectId === null
           ? await (options.dms ?? [dm]) : [] };
@@ -84,7 +83,7 @@ describe('chat-first shell', () => {
   it('keeps an archived room selection while its list is loading and renders it read-only', async () => {
     let finishRooms: (rooms: Channel[]) => void = () => {};
     const pendingRooms = new Promise<Channel[]>((resolve) => { finishRooms = resolve; });
-    const archived = { ...general, id: 'archived-room', kind: 'user' as const, name: 'Old story',
+    const archived = { ...defaultRoom, id: 'archived-room', kind: 'user' as const, name: 'Old story',
       isChatRoom: true, archivedAt: 123, readOnly: true };
     stubBridge({ rooms: pendingRooms });
     useActiveChannelStore.setState({ globalChannelId: archived.id, selectedScope: 'global' });
@@ -96,14 +95,14 @@ describe('chat-first shell', () => {
     expect(screen.getByTestId('composer-textarea').hasAttribute('disabled')).toBe(true);
     expect(useActiveChannelStore.getState().globalChannelId).toBe(archived.id);
   });
-  it('opens the most recent active room when the general channel was deleted (spec 2026-10-08 F1)', async () => {
+  it('opens the most recent active room when nothing valid is selected (spec 2026-10-08 F1)', async () => {
     const room = (id: string, createdAt: number): Channel => ({
-      ...general, id, kind: 'user', name: id, isChatRoom: true, archivedAt: null, createdAt,
+      ...defaultRoom, id, kind: 'user', name: id, isChatRoom: true, archivedAt: null, createdAt,
     });
     const older = room('room-older', 10);
     const newer = room('room-newer', 5);
     stubBridge({
-      general: null, rooms: [older, newer],
+      rooms: [older, newer],
       summaries: [{ ...summary(older, 'room', []), lastActivityAt: 100 },
         { ...summary(newer, 'room', []), lastActivityAt: 200 }],
     });
@@ -115,19 +114,19 @@ describe('chat-first shell', () => {
   });
 
   it('selects nothing and offers a new room when no conversation is left', async () => {
-    stubBridge({ general: null, rooms: [], summaries: [] });
+    stubBridge({ rooms: [], summaries: [] });
     useActiveChannelStore.setState({ globalChannelId: 'deleted-general', selectedScope: 'global' });
     render(<App />);
     expect(await screen.findByTestId('thread-no-conversations')).toBeTruthy();
     expect(useActiveChannelStore.getState().globalChannelId).toBeNull();
   });
 
-  it('opens general with no projects and no forced work onboarding', async () => {
+  it('opens the default room with no projects and no forced work onboarding', async () => {
     expect(DEFAULT_APP_VIEW).toBe('messenger');
     const invoke = stubBridge();
     render(<App />);
     await waitFor(() => {
-      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(general.id);
+      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(defaultRoom.id);
     });
     expect(screen.getByTestId('composer')).toBeTruthy();
     expect(screen.queryByTestId('onboarding-page')).toBeNull();
@@ -137,14 +136,14 @@ describe('chat-first shell', () => {
       /^(project|queue|meeting|approval|execution|handoff):/.test(channel))).toEqual([]);
   });
 
-  it('replaces a saved legacy DM with general without displaying a DM entry', async () => {
+  it('replaces a saved legacy DM with the latest room without displaying a DM entry', async () => {
     stubBridge();
     useActiveChannelStore.setState({ globalChannelId: dm.id, selectedScope: 'global' });
     render(<App />);
     await waitFor(() => {
-      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(general.id);
+      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(defaultRoom.id);
     });
-    expect(useActiveChannelStore.getState().globalChannelId).toBe(general.id);
+    expect(useActiveChannelStore.getState().globalChannelId).toBe(defaultRoom.id);
     expect(document.querySelector('[data-testid="chat-list-row"][data-kind="dm"]')).toBeNull();
   });
 
@@ -153,8 +152,8 @@ describe('chat-first shell', () => {
     useActiveChannelStore.setState({ globalChannelId: 'missing-dm', selectedScope: 'global' });
     render(<App />);
     await waitFor(() => {
-      expect(useActiveChannelStore.getState().globalChannelId).toBe(general.id);
-      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(general.id);
+      expect(useActiveChannelStore.getState().globalChannelId).toBe(defaultRoom.id);
+      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(defaultRoom.id);
     });
   });
 
@@ -163,7 +162,7 @@ describe('chat-first shell', () => {
     useActiveChannelStore.setState({ globalChannelId: dm.id, selectedScope: 'project' });
     render(<App />);
     await waitFor(() => expect(useActiveChannelStore.getState().selectedScope).toBe('global'));
-    await waitFor(() => expect(useActiveChannelStore.getState().globalChannelId).toBe(general.id));
+    await waitFor(() => expect(useActiveChannelStore.getState().globalChannelId).toBe(defaultRoom.id));
   });
 
   it('does not restore a legacy DM saved in the old project slot', async () => {
@@ -178,11 +177,11 @@ describe('chat-first shell', () => {
     });
     render(<App />);
     await waitFor(() => {
-      expect(document.querySelector('[data-testid="chat-list-row"][data-kind="general"]')).not.toBeNull();
+      expect(document.querySelector('[data-testid="chat-list-row"][data-kind="room"]')).not.toBeNull();
     });
     await waitFor(() => {
-      expect(useActiveChannelStore.getState().globalChannelId).toBe(general.id);
-      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(general.id);
+      expect(useActiveChannelStore.getState().globalChannelId).toBe(defaultRoom.id);
+      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(defaultRoom.id);
     });
   });
 

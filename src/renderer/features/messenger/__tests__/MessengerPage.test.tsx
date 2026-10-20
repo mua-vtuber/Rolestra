@@ -60,14 +60,13 @@ function resetStore(): void {
 }
 
 function stubEmptyChannelBridge(
-  general: Channel | null | Promise<Channel | null> = null,
   rooms: Channel[] | Promise<Channel[]> = [],
 ) {
   const invoke = vi.fn(async (channel: string, data?: unknown) => {
     switch (channel) {
       case 'room:list': return { rooms: await rooms };
       case 'channel:get-global-general':
-        return { channel: await general };
+        throw new Error('retired channel');
       case 'channel:list-members':
         return { members: [] };
       case 'member:list':
@@ -96,10 +95,6 @@ function renderPage() {
   return render(<MessengerPage onSearchMessages={vi.fn()} />);
 }
 
-async function openDrawer(): Promise<void> {
-  fireEvent.click(await screen.findByTestId('room-info-toggle'));
-}
-
 beforeEach(() => {
   vi.unstubAllGlobals();
   resetStore();
@@ -114,18 +109,19 @@ afterEach(() => {
 });
 
 describe('MessengerPage — empty / active rendering (R5-Task3)', () => {
-  it('renders selected global general with no active project', async () => {
-    const general = chatChannelForTest({
-      id: 'c-general',
+  it('renders a selected room with no active project', async () => {
+    const room = chatChannelForTest({
+      id: 'c-room',
       projectId: null,
-      name: 'general',
-      kind: 'system_general',
+      name: 'Campfire',
+      kind: 'user',
+      isChatRoom: true,
       readOnly: false,
       createdAt: 1_700_000_000_000,
     });
-    const invoke = stubEmptyChannelBridge(general);
+    const invoke = stubEmptyChannelBridge([room]);
     useActiveChannelStore.setState({
-      globalChannelId: general.id,
+      globalChannelId: room.id,
       selectedScope: 'global',
     });
     renderPage();
@@ -135,7 +131,7 @@ describe('MessengerPage — empty / active rendering (R5-Task3)', () => {
     expect(screen.getByTestId('messenger-thread')).toBeTruthy();
     expect(screen.getByTestId('chat-list')).toBeTruthy();
     await waitFor(() => {
-      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(general.id);
+      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(room.id);
     });
     expect(screen.queryByTestId('messenger-member-panel')).toBeNull();
     fireEvent.change(screen.getByTestId('composer-textarea'), {
@@ -144,62 +140,17 @@ describe('MessengerPage — empty / active rendering (R5-Task3)', () => {
     fireEvent.keyDown(screen.getByTestId('composer-textarea'), { key: 'Enter' });
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith('message:append', {
-        channelId: general.id,
+        channelId: room.id,
         content: 'Hello',
       });
     });
+    expect(invoke).not.toHaveBeenCalledWith('channel:get-global-general', expect.anything());
   });
 
-  it('keeps known general usable while room listing is pending and after it fails', async () => {
-    const general = chatChannelForTest({
-      id: 'c-general', projectId: null, name: 'general',
-      kind: 'system_general', readOnly: false, createdAt: 1_700_000_000_000,
-    });
-    let rejectRooms: (reason: Error) => void = () => {};
-    const rooms = new Promise<Channel[]>((_resolve, reject) => { rejectRooms = reject; });
-    stubEmptyChannelBridge(general, rooms);
-    useActiveChannelStore.setState({ globalChannelId: general.id, selectedScope: 'global' });
-    renderPage();
-
-    await waitFor(() => {
-      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(general.id);
-    });
-    await openDrawer();
-    await waitFor(() => {
-      expect(screen.getByTestId('member-panel').getAttribute('data-channel-id')).toBe(general.id);
-    });
-    await act(async () => { rejectRooms(new Error('room list unavailable')); });
-    expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(general.id);
-    expect(useActiveChannelStore.getState().globalChannelId).toBe(general.id);
-  });
-
-  it('keeps a known room usable while general metadata is pending and after it fails', async () => {
-    const room = chatChannelForTest({
-      id: 'c-room', projectId: null, name: 'Campfire',
-      kind: 'user', isChatRoom: true, readOnly: false, createdAt: 1_700_000_000_000,
-    });
-    let rejectGeneral: (reason: Error) => void = () => {};
-    const general = new Promise<Channel | null>((_resolve, reject) => { rejectGeneral = reject; });
-    stubEmptyChannelBridge(general, [room]);
-    useActiveChannelStore.setState({ globalChannelId: room.id, selectedScope: 'global' });
-    renderPage();
-
-    await waitFor(() => {
-      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(room.id);
-    });
-    await openDrawer();
-    await waitFor(() => {
-      expect(screen.getByTestId('member-panel').getAttribute('data-channel-id')).toBe(room.id);
-    });
-    await act(async () => { rejectGeneral(new Error('general unavailable')); });
-    expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(room.id);
-    expect(useActiveChannelStore.getState().globalChannelId).toBe(room.id);
-  });
-
-  it('defers clearing an unknown global ID until both lists have loaded', async () => {
+  it('defers clearing an unknown global ID until the room list has loaded', async () => {
     let resolveRooms: (channels: Channel[]) => void = () => {};
     const rooms = new Promise<Channel[]>((resolve) => { resolveRooms = resolve; });
-    stubEmptyChannelBridge(null, rooms);
+    stubEmptyChannelBridge(rooms);
     useActiveChannelStore.setState({ globalChannelId: 'c-deleted', selectedScope: 'global' });
     renderPage();
 
@@ -227,12 +178,12 @@ describe('MessengerPage — empty / active rendering (R5-Task3)', () => {
     expect(screen.queryByTestId('channel-rail')).toBeNull();
   });
 
-  it('offers to create a room when no general channel and no active room exist (spec 2026-10-08 F1)', async () => {
+  it('offers to create a room when no active room exists (spec 2026-10-08 F1)', async () => {
     const archived = chatChannelForTest({
       id: 'c-archived', projectId: null, name: 'Old', kind: 'user', isChatRoom: true,
       readOnly: true, archivedAt: 5, createdAt: 1,
     });
-    stubEmptyChannelBridge(null, [archived]);
+    stubEmptyChannelBridge([archived]);
     renderPage();
 
     const empty = await screen.findByTestId('thread-no-conversations');
@@ -246,7 +197,7 @@ describe('MessengerPage — empty / active rendering (R5-Task3)', () => {
 
   it('shows a failed list read with a retry instead of "select a channel" (spec 2026-10-08 F1, QA)', async () => {
     let failRooms = true;
-    const invoke = stubEmptyChannelBridge(null, []);
+    const invoke = stubEmptyChannelBridge([]);
     const base = invoke.getMockImplementation()!;
     invoke.mockImplementation(async (channel: string, data?: unknown) => {
       if (channel === 'room:list' && failRooms) throw new Error('room list exploded');
@@ -271,7 +222,7 @@ describe('MessengerPage — empty / active rendering (R5-Task3)', () => {
       id: 'c-room', projectId: null, name: 'Campfire', kind: 'user', isChatRoom: true,
       readOnly: false, archivedAt: null, createdAt: 1,
     });
-    const invoke = stubEmptyChannelBridge(null, [room]);
+    const invoke = stubEmptyChannelBridge([room]);
     renderPage();
 
     await waitFor(() => expect(invoke.mock.calls.map((call) => call[0])).toContain('room:list'));
@@ -285,7 +236,7 @@ describe('MessengerPage — empty / active rendering (R5-Task3)', () => {
       id: 'c-room', projectId: null, name: 'Campfire',
       kind: 'user', isChatRoom: true, readOnly: false, createdAt: 1_700_000_000_000,
     });
-    stubEmptyChannelBridge(null, [room]);
+    stubEmptyChannelBridge([room]);
     const summary: ChannelSummary = {
       channelId: room.id, kind: 'room', name: room.name, archivedAt: null,
       participants: [{ providerId: 'ai-1', displayName: 'Luna' }],

@@ -12,26 +12,22 @@ import type { Channel } from '../../../../shared/channel-types';
 import { chatChannelForTest } from '../../../../test-utils/channel-fixture';
 import type { Message as ChannelMessage } from '../../../../shared/message-types';
 
-const general = chatChannelForTest({
-  id: 'general-1', projectId: null, name: 'General',
-  kind: 'system_general', readOnly: false, createdAt: 1,
-});
 const dm = chatChannelForTest({
   id: 'dm-1', projectId: null, name: 'dm:ai-1',
   kind: 'dm', readOnly: false, createdAt: 2,
 });
-const room: Channel = {
-  ...general, id: 'room-1', name: 'Room', kind: 'user', isChatRoom: true,
-  role: null, archivedAt: null,
-};
+const room: Channel = chatChannelForTest({
+  id: 'room-1', projectId: null, name: 'Room', kind: 'user', readOnly: false, createdAt: 1,
+  isChatRoom: true, role: null, archivedAt: null,
+});
 
-function stubBridge(rooms: Channel[] = [], history?: ChannelMessage[]) {
+function stubBridge(rooms: Channel[] = [room], history?: ChannelMessage[]) {
   const opinions: unknown[] = [];
   const invoke = vi.fn(async (channel: string, data?: unknown) => {
     switch (channel) {
       // IPC returns a fresh serialized value on every refresh.
       case 'room:list': return { rooms: rooms.map((entry) => ({ ...entry })) };
-      case 'channel:get-global-general': return { channel: general };
+      case 'channel:get-global-general': throw new Error('retired channel');
       case 'channel:list': return { channels: [dm] };
       case 'channel:list-members': return { members: [] };
       case 'opinion:listGeneralCards': return { result: { channelId: (data as { channelId: string }).channelId, cards: [...opinions] } };
@@ -63,7 +59,7 @@ function stubBridge(rooms: Channel[] = [], history?: ChannelMessage[]) {
 
 beforeEach(() => {
   useActiveChannelStore.setState({
-    channelIdByProject: {}, globalChannelId: general.id, selectedScope: 'global',
+    channelIdByProject: {}, globalChannelId: room.id, selectedScope: 'global',
   });
   void i18next.changeLanguage('ko');
 });
@@ -105,7 +101,8 @@ async function clickMenuItem(testId: string): Promise<void> {
 
 describe('chat thread', () => {
   it('opens loaded history at the latest message and resets following when switching rooms', async () => {
-    stubBridge([room]);
+    const otherRoom = { ...room, id: 'room-2', name: 'Other room' };
+    stubBridge([room, otherRoom]);
     stubMessageLayout();
     render(<Thread onCreateRoom={vi.fn()} />);
     await screen.findByText('Hello from history');
@@ -114,8 +111,8 @@ describe('chat thread', () => {
 
     list.scrollTop = 0;
     fireEvent.scroll(list);
-    act(() => useActiveChannelStore.setState({ globalChannelId: room.id }));
-    await waitFor(() => expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(room.id));
+    act(() => useActiveChannelStore.setState({ globalChannelId: otherRoom.id }));
+    await waitFor(() => expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(otherRoom.id));
     await screen.findByText('Hello from history');
     expect(screen.getByTestId('thread-message-list').scrollTop).toBe(300);
   });
@@ -128,7 +125,7 @@ describe('chat thread', () => {
     await screen.findByText('Hello from history');
     const list = screen.getByTestId('thread-message-list');
     const incoming: ChannelMessage = {
-      id: 'ai-1', channelId: general.id, meetingId: null,
+      id: 'ai-1', channelId: room.id, meetingId: null,
       authorId: 'ai', authorKind: 'member', role: 'assistant',
       content: 'First incoming message', meta: null, createdAt: 1_700_000_000_001,
     };
@@ -146,7 +143,7 @@ describe('chat thread', () => {
     expect(list.scrollTop).toBe(1200);
   });
 
-  it('renders general history and composer without work IPC', async () => {
+  it('renders room history and composer without work IPC', async () => {
     const invoke = stubBridge();
     render(<Thread onCreateRoom={vi.fn()} />);
     await waitFor(() => expect(screen.getByText('Hello from history')).toBeTruthy());

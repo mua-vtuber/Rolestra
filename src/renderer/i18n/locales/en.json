@@ -112,7 +112,6 @@
     "channelDelete": {
       "body": "Delete the \"{{name}}\" channel?",
       "bodyDm": "Close the conversation with \"{{name}}\"?",
-      "bodyGeneral": "This deletes the general channel and its whole conversation history. It will not come back. To talk with several AIs again, create a new chat room.",
       "cancel": "Cancel",
       "errors": {
         "generic": "Failed to delete the channel.",
@@ -123,12 +122,10 @@
       "submit": "Delete",
       "submitDm": "Close",
       "title": "Delete channel",
-      "titleDm": "Close conversation",
-      "titleGeneral": "Delete the general channel"
+      "titleDm": "Close conversation"
     },
     "channelHeader": {
       "delete": "Delete",
-      "deleteGeneral": "Delete general channel",
       "postOpinion": "Post opinion"
     },
     "composer": {
@@ -207,7 +204,7 @@
       "cancel": "Cancel",
       "contentLabel": "Body",
       "contentPlaceholder": "Write your opinion freely…",
-      "description": "Registers as an opinion card on a general channel. No meeting, consensus, or hand-off — just a lightweight agree/disagree counter.",
+      "description": "Registers as an opinion card in this chat room. No meeting, consensus, or hand-off — just a lightweight agree/disagree counter.",
       "errors": {
         "contentRequired": "Please enter the body.",
         "contentTooLong": "Body must be no more than {{max}} characters.",

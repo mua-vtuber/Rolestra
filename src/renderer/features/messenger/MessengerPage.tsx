@@ -1,6 +1,6 @@
 /**
  * MessengerPage — the 채팅 view (spec 2026-10-01-messenger-redesign.md R2/R3):
- * the chat list column next to the open conversation. DM and general channel
+ * the chat list column next to the open conversation. DM
  * deletion (from the room's ⋯ menu) confirm here, and the room create dialog
  * lives here so both the chat list's + button and the thread's "대화방이
  * 없어요" button open it (spec 2026-10-08 F1).

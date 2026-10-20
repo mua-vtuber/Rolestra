@@ -38,7 +38,7 @@ import type { WhisperCandidatesState } from './whisper-input';
 import type { WhisperReplyTarget } from './WhisperReplyButton';
 
 export interface ThreadProps {
-  /** Opens the delete confirm for a DM or the general channel. */
+  /** Opens the delete confirm for a DM. */
   onDeleteChannel?: (channelId: string) => void;
   /** Opens the room create dialog (the "대화방이 없어요" button). */
   onCreateRoom: () => void;
@@ -46,7 +46,7 @@ export interface ThreadProps {
 }
 
 function isGroup(channel: Channel): boolean {
-  return channel.kind === 'system_general' || channel.isChatRoom === true;
+  return channel.isChatRoom === true;
 }
 
 export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps): ReactElement {
@@ -152,7 +152,7 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
         </div>
       );
     }
-    // No general channel and no active room (archived rooms still show under
+    // No active room (archived rooms still show under
     // the archive filter): offer to create a room (spec 2026-10-08 F1).
     if (authoritative !== null && !authoritative.some(isActiveConversation)) {
       return (
@@ -182,9 +182,8 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
   }
 
   const title = summary !== null ? conversationLabel(t, summary)
-    : activeChannel.kind === 'system_general' ? t('chatList.generalName')
-      : activeChannel.kind === 'dm' ? members?.[0]?.displayName ?? t('chatList.deletedAi')
-        : activeChannel.name;
+    : activeChannel.kind === 'dm' ? members?.[0]?.displayName ?? t('chatList.deletedAi')
+      : activeChannel.name;
   const messageRows = renderMessageList((messages ?? []).filter((m) => m.channelId === activeChannel.id),
     speakers, token.messageLayout, i18n.language, whisperReply);
 

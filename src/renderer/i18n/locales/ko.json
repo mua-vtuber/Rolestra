@@ -112,7 +112,6 @@
     "channelDelete": {
       "body": "\"{{name}}\" 채널을 삭제하시겠습니까?",
       "bodyDm": "\"{{name}}\" 대화를 닫으시겠습니까?",
-      "bodyGeneral": "일반 채널과 그 대화 기록을 모두 삭제합니다. 삭제한 일반 채널은 다시 생기지 않아요. 여러 AI와 함께 이야기할 곳이 필요하면 새 대화방을 만들어 주세요.",
       "cancel": "취소",
       "errors": {
         "generic": "채널을 삭제하지 못했습니다.",
@@ -123,12 +122,10 @@
       "submit": "삭제",
       "submitDm": "닫기",
       "title": "채널 삭제",
-      "titleDm": "대화 닫기",
-      "titleGeneral": "일반 채널 삭제"
+      "titleDm": "대화 닫기"
     },
     "channelHeader": {
       "delete": "삭제",
-      "deleteGeneral": "일반 채널 삭제",
       "postOpinion": "의견 게시"
     },
     "composer": {
@@ -207,7 +204,7 @@
       "cancel": "취소",
       "contentLabel": "본문",
       "contentPlaceholder": "어떤 의견인지 자유롭게 작성하세요…",
-      "description": "일반 채널의 의견 카드로 등록됩니다. 회의·합의·인계 없이 가벼운 동의/반대 카운터만 모입니다.",
+      "description": "이 대화방의 의견 카드로 등록됩니다. 회의·합의·인계 없이 가벼운 동의/반대 카운터만 모입니다.",
       "errors": {
         "contentRequired": "본문을 입력하세요.",
         "contentTooLong": "본문은 {{max}}자 이하여야 합니다.",

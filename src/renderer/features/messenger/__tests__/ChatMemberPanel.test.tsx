@@ -16,14 +16,11 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('chat member panel', () => {
-  it('shows general opinion voting surface without meeting IPC', async () => {
+  it('shows no opinion surface for a leftover general channel id and uses no meeting IPC', async () => {
     const invoke = vi.fn(async (channel: string) => {
       switch (channel) {
         case 'room:list': return { rooms: [] };
-        case 'channel:get-global-general': return { channel: {
-          id: 'general-1', projectId: null, name: 'General',
-          kind: 'system_general', readOnly: false, createdAt: 1,
-        } };
+        case 'channel:get-global-general': throw new Error('retired channel');
         case 'channel:list': return { channels: [] };
         case 'channel:list-members': return { members: [] };
         case 'opinion:listGeneralCards': return { result: { cards: [] } };
@@ -32,8 +29,11 @@ describe('chat member panel', () => {
     });
     vi.stubGlobal('arena', { platform: 'linux', invoke, onStream: () => () => {} });
     render(<MemberPanel />);
-    await waitFor(() => expect(screen.getByTestId('ssm-box-general-cards')).toBeTruthy());
+    await waitFor(() => expect(invoke.mock.calls.some(([channel]) => channel === 'room:list')).toBe(true));
+    expect(screen.queryByTestId('ssm-box')).toBeNull();
+    expect(screen.queryByTestId('ssm-box-general-cards')).toBeNull();
     expect(screen.queryByTestId('member-panel-consensus')).toBeNull();
+    expect(screen.getByTestId('member-panel').hasAttribute('data-general-channel')).toBe(false);
     expect(invoke.mock.calls.map(([channel]) => channel).filter((channel) => channel.startsWith('meeting:'))).toEqual([]);
   });
 
@@ -45,10 +45,7 @@ describe('chat member panel', () => {
           id: 'room-1', projectId: null, name: 'Room', kind: 'user', role: null,
           isChatRoom: true, archivedAt: null, readOnly: false, createdAt: 1,
         }] };
-        case 'channel:get-global-general': return { channel: {
-          id: 'general-1', projectId: null, name: 'General',
-          kind: 'system_general', readOnly: false, createdAt: 1,
-        } };
+        case 'channel:get-global-general': throw new Error('retired channel');
         case 'channel:list': return { channels: [] };
         case 'channel:list-members': return { members: [] };
         case 'opinion:listGeneralCards': return { result: { cards: [] } };

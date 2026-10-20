@@ -1,10 +1,10 @@
 /**
  * PostOpinionModal — R12-C2 P4 T20.
  *
- * 일반 채널 헤더 우측 [의견 게시] 버튼이 호스트하는 모달. 사용자가 별
+ * 대화방 헤더 ⋯ 메뉴의 [의견 게시] 항목이 호스트하는 모달. 사용자가 별
  * entry 로 *제목 + 본문* 을 입력해 의견 카드를 등록한다. 등록 결과는
  * `kind='user-raised'`, `meetingId=null`, `parentId=null`,
- * `status='pending'` opinion row 로 저장 — 일반 채널 SsmBox GeneralVariant
+ * `status='pending'` opinion row 로 저장 — 대화방 SsmBox GeneralVariant
  * (T18 placeholder, T21 final) 가 카드 list 에 표시.
  *
  * spec docs/specs/2026-05-01-rolestra-channel-roles-design.md

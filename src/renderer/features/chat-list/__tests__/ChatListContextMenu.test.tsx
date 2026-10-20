@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatListColumn } from '../ChatListColumn';
-import { RoomMenu } from '../../messenger/RoomMenu';
+import { RoomMenu, roomMenuItems } from '../../messenger/RoomMenu';
 import { i18next } from '../../../i18n';
 import { useActiveChannelStore } from '../../../stores/active-channel-store';
 import { useChannelSummaryStore } from '../../../stores/channel-summary-store';
@@ -21,13 +21,17 @@ const CHANNELS: Channel[] = [
     isChatRoom: true, readOnly: false, createdAt: 2 }),
   chatChannelForTest({ id: 'room-old', projectId: null, name: 'Archived', kind: 'user',
     isChatRoom: true, readOnly: true, archivedAt: 3, createdAt: 3 }),
-  chatChannelForTest({ id: 'general-1', projectId: null, name: 'general', kind: 'system_general',
-    readOnly: false, createdAt: 5 }),
 ];
+
+/** A leftover pre-042 row: no menu action may be offered for it. */
+const RETIRED_GENERAL = chatChannelForTest({
+  id: 'general-1', projectId: null, name: 'general', kind: 'system_general',
+  readOnly: false, createdAt: 5,
+});
 
 const SUMMARIES: ChannelSummary[] = CHANNELS.map((channel) => ({
   channelId: channel.id, name: channel.name,
-  kind: channel.isChatRoom ? 'room' : channel.kind === 'dm' ? 'dm' : 'general',
+  kind: channel.isChatRoom ? 'room' : 'dm',
   archivedAt: channel.archivedAt ?? null, participants: [], lastMessage: null,
   lastActivityAt: channel.createdAt, unreadCount: 2,
 }));
@@ -83,7 +87,6 @@ describe('ChatListColumn context menu', () => {
   it.each(CHANNELS)('offers the same actions as the header for $id', async (channel) => {
     const header = render(<RoomMenu channel={channel} actions={{
       onPostOpinion: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
-      onDeleteGeneral: vi.fn(),
     }} />);
     fireEvent.click(screen.getByTestId('room-menu-open'));
     const headerLabels = screen.getAllByRole('menuitem').map((item) => item.textContent);
@@ -133,21 +136,12 @@ describe('ChatListColumn context menu', () => {
     expect(useActiveChannelStore.getState().globalChannelId).toBe('room-1');
   });
 
-  it('deletes the general channel after its confirm and clears it when it was open (spec 2026-10-08 F1)', async () => {
-    useActiveChannelStore.getState().setGlobalChannelId('general-1');
-    renderColumn();
-    rightClick('general-1');
-    fireEvent.click(await screen.findByTestId('chat-delete-general'));
-    const dialog = await screen.findByTestId('channel-delete-confirm');
-    expect(dialog.dataset.channelKind).toBe('system_general');
-    expect(screen.getByTestId('channel-delete-confirm-body').textContent)
-      .toContain(i18next.t('messenger.channelDelete.bodyGeneral'));
-    expect(invoke).not.toHaveBeenCalledWith('channel:delete', expect.anything());
-
-    fireEvent.click(screen.getByTestId('channel-delete-submit'));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('channel:delete', { id: 'general-1' }));
-    await waitFor(() => expect(useActiveChannelStore.getState().globalChannelId).toBeNull());
-    await waitFor(() => expect(screen.queryByTestId('channel-delete-confirm')).toBeNull());
+  it('offers no action for a leftover system_general row', () => {
+    const actions = {
+      onPostOpinion: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
+    };
+    expect(roomMenuItems(i18next.t.bind(i18next), RETIRED_GENERAL, actions)).toEqual([]);
+    expect(screen.queryByTestId('chat-delete-general')).toBeNull();
   });
 
   it.each(['tactical', 'retro'] as const)('supports keyboard opening, menu navigation and Escape in %s', async (themeKey) => {
@@ -221,10 +215,9 @@ describe('ChatListColumn context menu', () => {
     renderColumn();
     rightClick('room-2');
     await screen.findByTestId('room-archive-open');
-    rightClick('general-1');
+    rightClick('room-1');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     const opinion = screen.getByTestId('chat-post-opinion');
-    expect(screen.queryByTestId('room-archive-open')).toBeNull();
     expect(document.activeElement).toBe(opinion);
   });
 

@@ -38,7 +38,7 @@ export interface RoomHeaderProps {
   members: MemberView[] | null;
   drawerOpen: boolean;
   onToggleDrawer: () => void;
-  /** Opens the delete confirm for a DM or the general channel. */
+  /** Opens the delete confirm for a DM. */
   onDeleteChannel?: (channelId: string) => void;
   /** Jump to a message found by the in-room search. */
   onNavigate: (channelId: string) => void;
@@ -53,7 +53,7 @@ export function RoomHeader({
   const [roomAction, setRoomAction] = useState<'archive' | 'delete' | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const logLayout = token.messageLayout === 'log';
-  const group = channel.kind === 'system_general' || channel.isChatRoom === true;
+  const group = channel.isChatRoom === true;
   const names = (members ?? []).map((member) => member.displayName).join(', ');
   const subtitle = members === null ? '' : logLayout
     ? t('room.header.participants', { names })
@@ -84,8 +84,6 @@ export function RoomHeader({
             onArchiveRoom: channel.isChatRoom ? () => setRoomAction('archive') : undefined,
             onDeleteRoom: channel.isChatRoom ? () => setRoomAction('delete') : undefined,
             onDeleteDm: channel.kind === 'dm' && onDeleteChannel ? () => onDeleteChannel(channel.id) : undefined,
-            onDeleteGeneral: channel.kind === 'system_general' && onDeleteChannel
-              ? () => onDeleteChannel(channel.id) : undefined,
           }} />
         </div>
         <div data-testid="room-subtitle" className="truncate text-meta text-fg-muted">{subtitle}</div>

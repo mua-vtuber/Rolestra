@@ -22,7 +22,6 @@ export function MemberPanel({ className }: MemberPanelProps): ReactElement {
 
   return (
     <div data-testid="member-panel" data-channel-id={activeChannelId ?? ''}
-      data-general-channel={activeChannel?.kind === 'system_general' ? 'true' : 'false'}
       className={`flex h-full min-h-0 flex-col gap-3 p-3 ${className ?? ''}`}>
       <Card data-testid="member-panel-participants" className="flex flex-col">
         <CardHeader heading={members === null
@@ -52,7 +51,7 @@ export function MemberPanel({ className }: MemberPanelProps): ReactElement {
           )}
         </CardBody>
       </Card>
-      {activeChannel && (activeChannel.kind === 'system_general' || activeChannel.isChatRoom) ? (
+      {activeChannel && activeChannel.isChatRoom ? (
         <GeneralVariant key={activeChannel.id} channelId={activeChannel.id} readOnly={activeChannel.readOnly} />
       ) : null}
     </div>
