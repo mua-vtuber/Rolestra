@@ -18,7 +18,7 @@ interface SqlPolicy { predicate: string; params: string[] }
  *   content: the old responder's `응답 실패: <error>` lines carry provider
  *   error text (command paths, model names), and meeting notices such as
  *   `meeting.turnSkipped|<name>|<reason>` carry old registration names. In
- *   the general channel every AI would read another AI's failure line, which
+ *   a shared conversation every AI would read another AI's failure line, which
  *   tells it what that participant runs on.
  *
  * Model-facing turn hints are never stored; callers add them per call.

@@ -36,6 +36,21 @@
  *    (channel FK CASCADE). `SET NULL` tables (`notification_log`, old
  *    approvals and queue) keep their rows with the channel column cleared.
  *    Every `kind = 'system_general'` row is deleted, project-bound or not.
+ *    Effects that reach records in OTHER channels, through the general
+ *    channel's old meetings (deleted by the channel CASCADE above):
+ *    - `opinion.meeting_id` is `ON DELETE CASCADE` (019): an opinion card in
+ *      another channel that points at one of those meetings is deleted, with
+ *      its votes.
+ *    - `messages.meeting_id` is `ON DELETE SET NULL` (005): a message in
+ *      another channel that points at one of those meetings keeps its row
+ *      with the meeting link cleared. Old approvals and queue rows
+ *      (006/007/015) clear their meeting link the same way.
+ *    - `handoff_dispatch` (022) is deleted when its `to_channel_id` or
+ *      `from_channel_id` is the general channel, or its `from_meeting_id`
+ *      is one of those meetings, even if the other end is another channel;
+ *      other meeting-bound tables from 020/024-026 go with the meeting too.
+ *    These are pre-pivot work-automation records; the user approved removing
+ *    the general channel with everything tied to it (user decision 2).
  * 5. `chat_room_members.joined_after_message_rowid` / `invited_at`: the
  *    invite join boundary (spec 7-3). Both NULL for existing members.
  * 6. Two triggers make the DB reject a row where only one of the two is set,

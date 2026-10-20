@@ -284,7 +284,7 @@ export interface SearchInput {
   /** Restrict search to all channels of a project. Mutually exclusive with `channelId`. */
   projectId?: string;
   /**
-   * Every chat conversation (general, rooms, DMs) and nothing else
+   * Every chat conversation (chat rooms and DMs) and nothing else
    * (spec 2026-10-01 R2-2). Mutually exclusive with the other two scopes.
    */
   chatsOnly?: boolean;
