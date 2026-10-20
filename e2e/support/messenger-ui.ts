@@ -4,6 +4,9 @@
  * the room-info drawer (closed by default).
  */
 import { expect, type Locator, type Page } from '@playwright/test';
+
+import { DEFAULT_ROOM_NAMES } from '../../src/main/channels/default-room-labels';
+import type { ChatRoom } from '../../src/shared/chat-room-types';
 import { invokeInApp } from './isolated-app';
 
 /** A left-rail button by view id: `messenger` or `settings`. */
@@ -15,8 +18,35 @@ export function chatListRow(page: Page, channelId: string): Locator {
   return page.locator(`[data-testid="chat-list-row"][data-channel-id="${channelId}"]`);
 }
 
-export function generalChatRow(page: Page): Locator {
-  return page.locator('[data-testid="chat-list-row"][data-kind="general"]');
+const DEFAULT_ROOM_NAME_SET: ReadonlySet<string> = new Set(Object.values(DEFAULT_ROOM_NAMES));
+
+/**
+ * Waits until the chat view has provisioned the default room (spec
+ * 2026-10-20 4-5) and the thread shows it, then returns it. Call it after
+ * the first chat-view open that follows an AI registration, before the next
+ * step: otherwise a late `created` answer could switch the open thread from
+ * a room the test just made to the default room.
+ */
+export async function expectDefaultRoomOpened(page: Page): Promise<ChatRoom> {
+  let found: ChatRoom | undefined;
+  await expect.poll(async () => {
+    const { rooms } = await invokeInApp(page, 'room:list', undefined);
+    found = rooms.find((room) => DEFAULT_ROOM_NAME_SET.has(room.name));
+    return found !== undefined;
+  }, { message: 'The default room was not created' }).toBe(true);
+  const room = found!;
+  await expect(page.getByTestId('thread')).toHaveAttribute('data-channel-id', room.id);
+  return room;
+}
+
+/**
+ * The rooms other than the default room, for exact room-list assertions in
+ * specs about other rooms. It matches by name only: a room the user named
+ * `일반 대화방` or `General chat` would be dropped too, so a spec must not
+ * create a room under either name.
+ */
+export function withoutDefaultRoom<T extends { name: string }>(rooms: readonly T[]): T[] {
+  return rooms.filter((room) => !DEFAULT_ROOM_NAME_SET.has(room.name));
 }
 
 export function chatListFilter(page: Page, filter: 'all' | 'rooms' | 'archive'): Locator {

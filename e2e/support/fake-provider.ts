@@ -5,14 +5,16 @@
  *
  * The fake reads each request the way a model would — from its messages and
  * the app's turn hint — and answers deterministically by model name:
- * - `e2e-vote-*`: fixed vote ballots.
+ * - `e2e-vote-*`, `e2e-invite-a` (agree) and `e2e-invite-b` (oppose): fixed
+ *   vote ballots.
  * - Private reply hints: `e2e-whisper-b` answers the first reply of a thread;
  *   on a later reply hint ("they answered you", spec 2026-10-01 F2-5)
  *   `e2e-whisper-a` answers once more and every other model answers null, so
  *   an A→B whisper thread is exactly three rows long.
  * - The user-whisper reply hint (spec 2026-10-18 13-2), read before the
- *   private reply hint: `e2e-whisper-b` answers with a fixed text, every
- *   other model (the `e2e-silent-*` ones included) answers `{"reply":null}`.
+ *   private reply hint: `e2e-whisper-b` and `e2e-invite-b` answer with a
+ *   fixed text, every other model (the `e2e-silent-*` ones included) answers
+ *   `{"reply":null}`.
  * - `e2e-silent-*`: stays silent on every room turn (spec 2026-10-01 F3).
  * - A pass-round hint (spec 2026-10-01 F1-4): a public line naming the model.
  * - `e2e-whisper-a` with the root marker: whispers to the configured name,
@@ -125,7 +127,12 @@ const VOTE_REPLIES: Record<string, string> = {
   'e2e-vote-oppose': JSON.stringify({ opinion: 'The cost is too high.', vote: 'oppose' }),
   'e2e-vote-abstain': JSON.stringify({ opinion: 'More evidence is needed.', vote: 'abstain' }),
   'e2e-vote-invalid': 'This is not a vote JSON response.',
+  'e2e-invite-a': JSON.stringify({ opinion: 'The default room agrees.', vote: 'agree' }),
+  'e2e-invite-b': JSON.stringify({ opinion: 'The default room disagrees.', vote: 'oppose' }),
 };
+
+/** Models that answer a user whisper with {@link E2E_USER_WHISPER_TEXT}.bReply. */
+const USER_WHISPER_REPLYING_MODELS: ReadonlySet<string> = new Set(['e2e-whisper-b', 'e2e-invite-b']);
 
 function plainReplyFor(latestUserMessage: string, model: string | undefined): string {
   if (latestUserMessage.includes('CF4_GENERAL_FIRST')) return 'CF4_REPLY_GENERAL_1';
@@ -144,7 +151,8 @@ function decideReply(body: ChatRequest, whisperRecipientName: string | null): st
   if (has(USER_WHISPER_REPLY_MARKER)) {
     // Checked first: the room's output rules (in every group call) also name
     // the "Room turn:" and private reply forms.
-    return JSON.stringify({ reply: body.model === 'e2e-whisper-b' ? E2E_USER_WHISPER_TEXT.bReply : null });
+    const replies = body.model !== undefined && USER_WHISPER_REPLYING_MODELS.has(body.model);
+    return JSON.stringify({ reply: replies ? E2E_USER_WHISPER_TEXT.bReply : null });
   }
   const isPrivateReply = has(PRIVATE_REPLY_MARKER);
   const isGroup = isPrivateReply || has(ROOM_TURN_MARKER);

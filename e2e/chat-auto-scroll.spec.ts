@@ -5,7 +5,7 @@ import { rm } from 'node:fs/promises';
 import { FAKE_OLLAMA_MODEL, startFakeProvider } from './support/fake-provider';
 import { launchIsolatedApp, sendMessage, type IsolatedApp } from './support/isolated-app';
 import { addLocalAi } from './support/local-ai';
-import { chatListRow, createRoom } from './support/messenger-ui';
+import { chatListRow, createRoom, expectDefaultRoomOpened } from './support/messenger-ui';
 
 async function expectAtBottom(list: Locator): Promise<void> {
   await expect.poll(() => list.evaluate((element) =>
@@ -34,6 +34,7 @@ for (const { themeKey, layout } of [
       }, themeKey);
       const provider = await addLocalAi(page, fake, 'Scroll AI', FAKE_OLLAMA_MODEL);
       await page.reload();
+      await expectDefaultRoomOpened(page);
       await expect(page.locator('html')).toHaveAttribute('data-theme', themeKey);
       const roomId = await createRoom(page, `Scroll ${layout}`, [provider.id]);
       const list = page.getByTestId('thread-message-list');

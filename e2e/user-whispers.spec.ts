@@ -28,7 +28,9 @@ import {
 } from './support/fake-provider';
 import { invokeInApp, launchIsolatedApp, sendMessage, type IsolatedApp } from './support/isolated-app';
 import { addLocalAi, type AddedLocalAi } from './support/local-ai';
-import { chatListRow, createRoom, expectWhisperChip, navButton, whisperRows, whisperTo } from './support/messenger-ui';
+import {
+  chatListRow, createRoom, expectDefaultRoomOpened, expectWhisperChip, navButton, whisperRows, whisperTo,
+} from './support/messenger-ui';
 
 const AI = {
   a: { name: 'Ann', model: 'e2e-plain-a' },
@@ -75,6 +77,7 @@ async function withRoom(keys: AiKey[], body: (context: RoomContext) => Promise<v
     const ais: Record<AiKey, AddedLocalAi | undefined> = { a: undefined, b: undefined, s: undefined, w: undefined };
     for (const key of keys) ais[key] = await addLocalAi(page, fake, AI[key].name, AI[key].model);
     await page.reload();
+    await expectDefaultRoomOpened(page);
     const roomId = await createRoom(page, 'User whisper room', keys.map((key) => ais[key]!.id));
     await body({ page, fake, roomId, ais });
   } finally {

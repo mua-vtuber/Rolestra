@@ -14,7 +14,7 @@ import { rm } from 'node:fs/promises';
 import { E2E_BUSY_MODEL, passPublicLine, startFakeProvider, type FakeProvider } from './support/fake-provider';
 import { invokeInApp, launchIsolatedApp, sendMessage, type IsolatedApp } from './support/isolated-app';
 import { addLocalAi } from './support/local-ai';
-import { createRoom } from './support/messenger-ui';
+import { createRoom, expectDefaultRoomOpened } from './support/messenger-ui';
 
 /** Model-facing pass line and stored code, as main defines them (chat-whisper-output.ts, message-types.ts). */
 const PASS_MODEL_LINE = 'The user added nothing and let the conversation continue.';
@@ -37,6 +37,7 @@ test('the pass button starts a round without user text while the writing indicat
       { name: 'Pass Alice', model: 'e2e-pass-a' }, { name: 'Pass Bob', model: 'e2e-pass-b' },
     ]);
     await page.reload();
+    await expectDefaultRoomOpened(page);
     const roomId = await createRoom(page, 'Pass room', [alice!.id, bob!.id]);
     const before = await invokeInApp(page, 'message:list-by-channel', { channelId: roomId });
     expect(before.messages.filter((message) => message.authorKind === 'user')).toEqual([]);
@@ -125,6 +126,7 @@ test('a round in which every AI stays silent ends with one all-silent notice tha
       { name: 'Quiet Alice', model: 'e2e-silent-a' }, { name: 'Quiet Bob', model: 'e2e-silent-b' },
     ]);
     await page.reload();
+    await expectDefaultRoomOpened(page);
     const roomId = await createRoom(page, 'Quiet room', [alice!.id, bob!.id]);
     const allSilentCount = async (): Promise<number> => {
       const { messages } = await invokeInApp(page, 'message:list-by-channel', { channelId: roomId });
@@ -180,6 +182,7 @@ test('a busy service shows its cause in the failure notice while the round goes 
       { name: 'Busy Bee', model: E2E_BUSY_MODEL }, { name: 'Calm Cat', model: 'e2e-calm' },
     ]);
     await page.reload();
+    await expectDefaultRoomOpened(page);
     const roomId = await createRoom(page, 'Busy room', [busy!.id, calm!.id]);
 
     await sendMessage(page, 'E2E_BUSY_ROUND');

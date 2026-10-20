@@ -7,14 +7,15 @@ import { expect, test } from '@playwright/test';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import ko from '../src/renderer/i18n/locales/ko.json';
 import { E2E_WHISPER_TEXT, FAKE_OLLAMA_MODEL, startFakeProvider } from './support/fake-provider';
 import {
   invokeInApp, launchIsolatedApp, restartIsolatedApp, sendMessage, type IsolatedApp, type TestArenaBridge,
 } from './support/isolated-app';
 import { addLocalAi } from './support/local-ai';
 import {
-  chatListFilter, chatListRow, clickRoomMenuItem, createRoom, generalChatRow, navButton,
-  openRoomInfo,
+  chatListFilter, chatListRow, clickRoomMenuItem, createRoom, expectDefaultRoomOpened, navButton,
+  openRoomInfo, withoutDefaultRoom,
 } from './support/messenger-ui';
 
 test('rooms freeze personas and remain readable after archive and restart', async ({}, testInfo) => {
@@ -30,6 +31,7 @@ test('rooms freeze personas and remain readable after archive and restart', asyn
     await invokeInApp(page, 'member:update-profile', { providerId: first.id, patch: { characterSheet: 'SNAPSHOT_CALM' } });
     // Reload so the member list sees both test-only connections.
     await page.reload();
+    await expectDefaultRoomOpened(page);
     await page.getByTestId('room-create-open').click();
     await page.getByTestId('room-create-name').fill('Evening story');
     await page.getByTestId(`room-participant-${first.id}`).check();
@@ -77,7 +79,7 @@ test('rooms freeze personas and remain readable after archive and restart', asyn
     await page.getByTestId('room-action-confirm').click();
     await expect(chatListRow(page, room.id)).toHaveCount(0);
     const remaining = await invokeInApp(page, 'room:list', undefined);
-    expect(remaining.rooms.map((entry) => entry.id)).toEqual([other.id]);
+    expect(withoutDefaultRoom(remaining.rooms).map((entry) => entry.id)).toEqual([other.id]);
   } finally {
     if (isolated) await isolated.app.close().catch(() => {});
     await fake.close();
@@ -95,6 +97,7 @@ test('a background room context menu keeps the active room selected and targets 
     await page.waitForLoadState('domcontentloaded');
     const provider = await addLocalAi(page, fake, 'Context AI', FAKE_OLLAMA_MODEL);
     await page.reload();
+    await expectDefaultRoomOpened(page);
     const activeRoomId = await createRoom(page, 'Keep this room open', [provider.id]);
     await sendMessage(page, 'E2E_CONTEXT_KEEP this conversation intact.');
     await expect(page.getByTestId('thread-message-list').getByText('CF4_REPLY_OTHER', { exact: true }))
@@ -108,7 +111,7 @@ test('a background room context menu keeps the active room selected and targets 
     await page.getByTestId('room-menu-open').click();
     await expect(menu).toBeVisible();
     const headerItems = await menuItems();
-    expect(headerItems.map((item) => item.testId)).toEqual(['chat-post-opinion', 'room-archive-open']);
+    expect(headerItems.map((item) => item.testId)).toEqual(['chat-post-opinion', 'room-invite-open', 'room-archive-open']);
     await page.keyboard.press('Escape');
     await chatListRow(page, activeRoomId).click();
     await chatListRow(page, targetRoomId).click({ button: 'right' });
@@ -168,7 +171,7 @@ test('a background room context menu keeps the active room selected and targets 
     await page.getByTestId('room-action-confirm').click();
     await expect(chatListRow(page, targetRoomId)).toHaveCount(0);
     const afterDelete = await invokeInApp(page, 'room:list', undefined);
-    expect(afterDelete.rooms.map((room) => room.id)).toEqual([activeRoomId]);
+    expect(withoutDefaultRoom(afterDelete.rooms).map((room) => room.id)).toEqual([activeRoomId]);
     await expect(page.getByTestId('thread')).toHaveAttribute('data-channel-id', activeRoomId);
     await expect(page.getByTestId('composer-textarea')).toBeEnabled();
     await expect(page.getByTestId('thread-message-list').getByText('E2E_CONTEXT_KEEP this conversation intact.', { exact: true }))
@@ -195,6 +198,7 @@ test('AI whisper and private reply remain observer-visible without reaching a th
     ].map(({ name, model }) => addLocalAi(page, fake, name, model)));
     fake.setWhisperRecipientName(participants[1]!.displayName);
     await page.reload();
+    await expectDefaultRoomOpened(page);
     await page.getByTestId('room-create-open').click();
     await page.getByTestId('room-create-name').fill('Whisper room');
     for (const participant of participants) {
@@ -330,6 +334,7 @@ test('room opinion voting starts explicitly and retains distinct results after r
     ].map(({ name, model }) => addLocalAi(page, fake, name, model)));
 
     await page.reload();
+    await expectDefaultRoomOpened(page);
     await page.getByTestId('room-create-open').click();
     await page.getByTestId('room-create-name').fill('Vote room');
     for (const participant of participants) {
@@ -498,12 +503,12 @@ test('chat setup, history, search, profile and settings survive a real restart',
     );
     expect(actualUserData).toBe(userData);
 
-    const generalEntry = generalChatRow(window);
-    await expect(generalEntry).toBeVisible({ timeout: 15_000 });
+    // A fresh install has no AI, so no default room: the honest empty screen (spec 2026-10-20 4-5).
+    await expect(window.getByTestId('thread-no-conversations'))
+      .toContainText(ko.messenger.emptyState.noConversationsNoAi, { timeout: 15_000 });
     await expect(window.getByTestId('shell-topbar')).toHaveCount(0);
-    const messenger = window.getByTestId('messenger-page');
-    await expect(messenger).toHaveAttribute('data-empty', 'false');
-    await expect(window.getByTestId('thread')).toHaveAttribute('data-channel-id', /.+/);
+    await expect(window.getByTestId('messenger-page')).toBeVisible();
+    await expect(window.getByTestId('thread')).toHaveAttribute('data-empty', 'true');
     await expect(window.getByTestId('chat-empty-connect')).toBeVisible();
     await expect(window.getByTestId('sidebar-section-projects')).toHaveCount(0);
     await expect(window.getByTestId('onboarding-page')).toHaveCount(0);
@@ -512,14 +517,9 @@ test('chat setup, history, search, profile and settings survive a real restart',
       .toHaveAttribute('data-nav-id', 'settings');
     await expect(window.locator('[data-nav-id="ai-list"]')).toHaveCount(0);
     await expect(window.locator('[data-testid="chat-list-filter"][data-filter="dms"]')).toHaveCount(0);
-    await expect.soft(window.getByTestId('composer-textarea'),
-      'Fresh chat composer must fit fully inside the viewport').toBeInViewport({ ratio: 1 });
     const emptyChatScreenshot = testInfo.outputPath('chat-empty.png');
     await window.screenshot({ path: emptyChatScreenshot, fullPage: true });
-    await testInfo.attach('chat-empty', {
-      path: emptyChatScreenshot,
-      contentType: 'image/png',
-    });
+    await testInfo.attach('chat-empty', { path: emptyChatScreenshot, contentType: 'image/png' });
 
     const unexpectedLive = await window.evaluate(async () => {
       const bridge = (globalThis as typeof globalThis & { arena?: TestArenaBridge }).arena;
@@ -555,6 +555,10 @@ test('chat setup, history, search, profile and settings survive a real restart',
     await expect(window.getByTestId('provider-connect-dialog')).toBeHidden();
     await expect(window.getByTestId('profile-editor-name')).toHaveValue(FAKE_OLLAMA_MODEL);
     await window.getByTestId('profile-editor-name').fill('Chat First AI');
+    // Before the chat view opens: the default room snapshots the persona then.
+    await window.getByTestId('profile-editor-character-sheet').fill(
+      'Role: conversation partner\nPersonality: warm and curious\nExpertise: everyday conversation',
+    );
     await window.getByTestId('profile-editor-save').click();
     await expect(window.getByTestId('profile-editor-dialog')).toBeHidden();
     const { providers: afterLocalAdd } = await invokeInApp(window, 'provider:list', undefined);
@@ -570,19 +574,15 @@ test('chat setup, history, search, profile and settings survive a real restart',
     await expect(localRow.getByTestId('settings-ai-connection'))
       .toHaveText(new RegExp(`^${FAKE_OLLAMA_MODEL} · (로컬|Local) \\(Ollama\\)$`));
 
-    // Back to the chat through the left rail.
+    // Back to the chat through the left rail: the default room opens.
     await navButton(window, 'messenger').click();
-    await expect(window.getByTestId('messenger-page')).toBeVisible();
-
+    const defaultRoom = await expectDefaultRoomOpened(window);
+    await expect.soft(window.getByTestId('composer-textarea'),
+      'Fresh chat composer must fit fully inside the viewport').toBeInViewport({ ratio: 1 });
     await openRoomInfo(window);
     await window.getByTestId('member-row-trigger').first().click();
     await expect(window.getByTestId('profile-popover-start-dm')).toHaveCount(0);
-    await window.getByTestId('profile-popover-edit').click();
-    await window.getByTestId('profile-editor-character-sheet').fill(
-      'Role: conversation partner\nPersonality: warm and curious\nExpertise: everyday conversation',
-    );
-    await window.getByTestId('profile-editor-save').click();
-    await expect(window.getByTestId('profile-editor-dialog')).toBeHidden();
+    await window.keyboard.press('Escape');
 
     await sendMessage(window, 'CF4_GENERAL_FIRST please greet me.');
     await expect(
@@ -680,10 +680,7 @@ test('chat setup, history, search, profile and settings survive a real restart',
       `API dialog needs an opaque surface; computed background was ${dialogBackground.color}`).toBe(true);
     const apiConnectScreenshot = testInfo.outputPath('api-connect-before-secret.png');
     await window.screenshot({ path: apiConnectScreenshot, fullPage: true });
-    await testInfo.attach('api-connect-before-secret', {
-      path: apiConnectScreenshot,
-      contentType: 'image/png',
-    });
+    await testInfo.attach('api-connect-before-secret', { path: apiConnectScreenshot, contentType: 'image/png' });
     await window.getByTestId('provider-connect-secret').fill('dummy-e2e-key-only');
     await window.getByTestId('provider-connect-load-models').click();
     // The fake server's GET /v1/models (startFakeProvider above) answers
@@ -746,17 +743,14 @@ test('chat setup, history, search, profile and settings survive a real restart',
       restartedWindow.getByTestId('thread-message-list').getByText('CF4_REPLY_OTHER'),
     ).toBeVisible();
     await expect(restartedWindow.locator('html')).toHaveAttribute('data-theme', 'retro');
-    await generalChatRow(restartedWindow).click();
+    await chatListRow(restartedWindow, defaultRoom.id).click();
     await expect(
       restartedWindow.getByTestId('thread-message-list').getByText('CF4_REPLY_GENERAL_2'),
     ).toBeVisible();
 
     const screenshot = testInfo.outputPath('chat-first-flow.png');
     await restartedWindow.screenshot({ path: screenshot, fullPage: true });
-    await testInfo.attach('chat-first-flow', {
-      path: screenshot,
-      contentType: 'image/png',
-    });
+    await testInfo.attach('chat-first-flow', { path: screenshot, contentType: 'image/png' });
   } finally {
     if (isolated !== null) {
       try {
