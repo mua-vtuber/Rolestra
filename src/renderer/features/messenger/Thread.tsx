@@ -165,9 +165,9 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
               {t('messenger.emptyState.noConversationsTitle')}
             </h2>
             <p className="text-sm text-fg-muted">
-              {t(defaultRoomStatus === 'no_providers'
-                ? 'messenger.emptyState.noConversationsNoAi'
-                : 'messenger.emptyState.noConversationsBody')}
+              {defaultRoomStatus === 'no_providers'
+                ? t('messenger.emptyState.noConversationsNoAi')
+                : t('messenger.emptyState.noConversationsBody')}
             </p>
             <button type="button" data-testid="thread-create-room" onClick={onCreateRoom}
               className="h-10 bg-brand px-4 text-sm font-semibold text-brand-fg [clip-path:var(--clip-control)]">
