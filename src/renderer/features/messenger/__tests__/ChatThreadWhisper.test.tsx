@@ -87,10 +87,15 @@ describe('Thread — whisper candidates', () => {
     });
     render(<Thread onCreateRoom={vi.fn()} />);
     await waitFor(() => expect(textarea().getAttribute('placeholder')).toBe('메시지 보내기'));
-    await waitFor(() => {
-      fireEvent.change(textarea(), { target: { value: '@Bob ' } });
-      expect(screen.getByTestId('composer-whisper-chip').textContent).toContain('Bob');
-    });
+    // Wait until room A's members are loaded (the '@' list offers Bob) before
+    // typing the full mention once. Repeating the same change inside waitFor
+    // fires onChange only the first time: while members are still loading,
+    // that first change is stored as plain text and later ones are no-ops.
+    fireEvent.change(textarea(), { target: { value: '@B' } });
+    await waitFor(() => expect(document.querySelector(
+      '[data-testid="composer-whisper-option"][data-provider-id="b"]')).not.toBeNull());
+    fireEvent.change(textarea(), { target: { value: '@Bob ' } });
+    expect(screen.getByTestId('composer-whisper-chip').textContent).toContain('Bob');
     fireEvent.change(textarea(), { target: { value: 'secret' } });
 
     await openRoom(roomB.id);
