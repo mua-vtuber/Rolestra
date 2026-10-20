@@ -17,10 +17,17 @@ export type DefaultRoomUiStatus =
 
 export interface DefaultRoomState {
   status: DefaultRoomUiStatus;
-  setStatus: (status: DefaultRoomUiStatus) => void;
+  /** Cause of the `failed` status (set only together with it); null for every other status. */
+  failureMessage: string | null;
+  /** Sets a non-failure status and clears any previous failure cause. */
+  setStatus: (status: Exclude<DefaultRoomUiStatus, 'failed'>) => void;
+  /** Records a failed request together with its cause. */
+  setFailed: (message: string) => void;
 }
 
 export const useDefaultRoomStore = create<DefaultRoomState>()((set) => ({
   status: 'idle',
-  setStatus: (status) => set({ status }),
+  failureMessage: null,
+  setStatus: (status) => set({ status, failureMessage: null }),
+  setFailed: (message) => set({ status: 'failed', failureMessage: message }),
 }));

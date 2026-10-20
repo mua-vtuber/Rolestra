@@ -53,6 +53,7 @@ export function App() {
   // Provision the default chat room each time the chat view opens (spec 2026-10-20 4-5).
   useEnsureDefaultRoom(view === 'messenger');
   const defaultRoomStatus = useDefaultRoomStore((state) => state.status);
+  const defaultRoomFailure = useDefaultRoomStore((state) => state.failureMessage);
   const [search, setSearch] = useState<{ open: boolean; query: string }>({ open: false, query: '' });
   const legacyProjectId = useMemo(() => readLegacyActiveProjectId(), []);
   const legacyChannelId = legacyProjectId === null
@@ -119,10 +120,11 @@ export function App() {
   ], [t]);
   const railActive: AppView = view === 'settings' ? view : 'messenger';
 
+  const selectChannelByUser = useActiveChannelStore((state) => state.selectChannelByUser);
   const openChannel = useCallback((channelId: string): void => {
-    setGlobalChannelId(channelId);
+    selectChannelByUser(channelId);
     setView('messenger');
-  }, [setGlobalChannelId, setView]);
+  }, [selectChannelByUser, setView]);
 
   // AI add lives only in settings → AI (spec 2026-10-01 R5-7); the empty
   // chat guidance links there instead of opening the dialog itself.
@@ -151,7 +153,7 @@ export function App() {
             </div>
           ) : null}
           {defaultRoomStatus === 'restore_incomplete' ? (
-            <div data-testid="default-room-restore-incomplete" className="mx-4 mt-3 flex shrink-0 items-center justify-between gap-3 border border-border-soft px-4 py-3 [background:var(--color-panel-bg)] [clip-path:var(--clip-control)]">
+            <div data-testid="default-room-restore-incomplete" role="alert" className="mx-4 mt-3 flex shrink-0 items-center justify-between gap-3 border border-border-soft px-4 py-3 [background:var(--color-panel-bg)] [clip-path:var(--clip-control)]">
               <span className="text-sm text-fg-muted">{t('rooms.defaultRoomRestoreIncomplete')}</span>
               <button type="button" data-testid="default-room-open-settings" onClick={openAiSettings}
                 className="shrink-0 text-sm font-semibold text-brand-text underline-offset-2 hover:underline">
@@ -159,9 +161,9 @@ export function App() {
               </button>
             </div>
           ) : null}
-          {defaultRoomStatus === 'failed' ? (
+          {defaultRoomFailure !== null ? (
             <div data-testid="default-room-failed" role="alert" className="mx-4 mt-3 flex shrink-0 items-center gap-3 border border-border-soft px-4 py-3 [background:var(--color-panel-bg)] [clip-path:var(--clip-control)]">
-              <span className="text-sm text-danger-text">{t('rooms.defaultRoomFailed')}</span>
+              <span className="text-sm text-danger-text">{t('rooms.defaultRoomFailed', { message: defaultRoomFailure })}</span>
             </div>
           ) : null}
           <MessengerPage className="min-h-0 flex-1"

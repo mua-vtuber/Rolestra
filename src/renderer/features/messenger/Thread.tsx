@@ -56,7 +56,7 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
   const { available, authoritative, loadError } = useGlobalChannelLists();
   const defaultRoomStatus = useDefaultRoomStore((state) => state.status);
   const { activeChannelId } = useActiveChannel(null, authoritative);
-  const setGlobalChannelId = useActiveChannelStore((state) => state.setGlobalChannelId);
+  const selectChannelByUser = useActiveChannelStore((state) => state.selectChannelByUser);
   const activeChannel = available.find((channel) => channel.id === activeChannelId) ?? null;
   const memberChannels = activeChannel === null && authoritative === null ? null : available;
   const { members, error: membersError, membersChannelId } = useChannelMembers(activeChannelId, memberChannels);
@@ -199,7 +199,7 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
         <RoomHeader key={activeChannel.id} channel={activeChannel} title={title} members={members}
           drawerOpen={drawerOpen} onToggleDrawer={() => setDrawerOpen((open) => !open)}
-          onDeleteChannel={onDeleteChannel} onNavigate={(channelId) => setGlobalChannelId(channelId)} />
+          onDeleteChannel={onDeleteChannel} onNavigate={(channelId) => selectChannelByUser(channelId)} />
         {activeChannel.isChatRoom && activeChannel.readOnly ? (
           <p data-testid="room-archived-notice" className="border-b border-border-soft px-5 py-2 text-xs text-fg-muted">
             {t('rooms.readOnly')}

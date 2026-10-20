@@ -36,8 +36,8 @@ const SUMMARIES: ChannelSummary[] = [
 
 function stubBridge(options: {
   dms?: Channel[] | Promise<Channel[]>;
-  rooms?: Channel[] | Promise<Channel[]>;
-  summaries?: ChannelSummary[];
+  rooms?: Channel[] | Promise<Channel[]> | (() => Channel[]);
+  summaries?: ChannelSummary[] | (() => ChannelSummary[]);
   ensureDefault?: unknown;
 } = {}) {
   const invoke = vi.fn(async (channel: string, data?: unknown) => {
@@ -45,7 +45,8 @@ function stubBridge(options: {
       case 'room:ensure-default':
         if (options.ensureDefault instanceof Error) throw options.ensureDefault;
         return options.ensureDefault ?? { status: 'already_provisioned' };
-      case 'room:list': return { rooms: await (options.rooms ?? [defaultRoom]) };
+      case 'room:list': return { rooms: typeof options.rooms === 'function'
+        ? options.rooms() : await (options.rooms ?? [defaultRoom]) };
       case 'onboarding:get-state':
         return { state: { completed: false, currentStep: 1, selections: {}, updatedAt: 1 } };
       case 'config:take-startup-diagnostics': return { settingsCorruption: null };
@@ -61,7 +62,8 @@ function stubBridge(options: {
       case 'provider:list': return { providers: [] };
       case 'provider:list-inactive-cli': return { inactive: [] };
       case 'chat:list-active-rounds': return { channelIds: [] };
-      case 'channel:list-summaries': return { summaries: options.summaries ?? SUMMARIES };
+      case 'channel:list-summaries': return { summaries: typeof options.summaries === 'function'
+        ? options.summaries() : options.summaries ?? SUMMARIES };
       default: throw new Error(`unexpected IPC: ${channel}`);
     }
   });
@@ -74,9 +76,9 @@ beforeEach(() => {
   localStorage.removeItem('rolestra.activeProject.v1');
   useAppViewStore.setState({ view: DEFAULT_APP_VIEW });
   useActiveChannelStore.setState({
-    channelIdByProject: {}, globalChannelId: null, selectedScope: 'project',
+    channelIdByProject: {}, globalChannelId: null, selectedScope: 'project', userSelectionCount: 0,
   });
-  useDefaultRoomStore.setState({ status: 'idle' });
+  useDefaultRoomStore.setState({ status: 'idle', failureMessage: null });
   void i18next.changeLanguage('ko');
 });
 
@@ -94,6 +96,80 @@ describe('chat-first shell', () => {
     stubBridge({ ensureDefault });
     render(<App />);
     expect(await screen.findByTestId(testId)).toBeTruthy();
+  });
+
+  it('shows the failure cause in the failed band', async () => {
+    stubBridge({ ensureDefault: new Error('65 AIs exceed the room limit of 64') });
+    render(<App />);
+    const band = await screen.findByTestId('default-room-failed');
+    expect(band.getAttribute('role')).toBe('alert');
+    expect(band.textContent).toContain('65 AIs exceed the room limit of 64');
+  });
+
+  it('marks the restore_incomplete band as an alert', async () => {
+    stubBridge({ ensureDefault: { status: 'restore_incomplete' } });
+    render(<App />);
+    expect((await screen.findByTestId('default-room-restore-incomplete')).getAttribute('role')).toBe('alert');
+  });
+
+  describe('late created default room (spec 2026-10-20 4-5)', () => {
+    const room = (id: string, createdAt: number): Channel => ({
+      ...defaultRoom, id, kind: 'user', name: id, isChatRoom: true, archivedAt: null, createdAt,
+    });
+    const roomA = room('room-a', 10);
+    const roomB = room('room-b', 20);
+    const created = room('room-created', 30);
+
+    function setupLateCreate() {
+      let rooms: Channel[] = [roomA, roomB];
+      let finish: (value: unknown) => void = () => {};
+      const ensureDefault = new Promise((resolve) => { finish = resolve; });
+      stubBridge({
+        ensureDefault,
+        rooms: () => rooms,
+        summaries: () => rooms.map((item) => ({
+          ...summary(item, 'room', []), lastActivityAt: item.createdAt,
+        })),
+      });
+      const complete = async (): Promise<void> => {
+        rooms = [roomA, roomB, created];
+        await act(async () => { finish({ status: 'created', room: { ...created, isChatRoom: true, archivedAt: null } }); });
+      };
+      return { complete };
+    }
+
+    it('opens the created room even though the landing rule opened another room first', async () => {
+      const { complete } = setupLateCreate();
+      render(<App />);
+      await waitFor(() => expect(useActiveChannelStore.getState().globalChannelId).toBe(roomB.id));
+      await complete();
+      await waitFor(() => {
+        expect(useActiveChannelStore.getState().globalChannelId).toBe(created.id);
+        expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(created.id);
+      });
+    });
+
+    it('keeps the room the user opened while the request was in flight', async () => {
+      const { complete } = setupLateCreate();
+      render(<App />);
+      await waitFor(() => expect(useActiveChannelStore.getState().globalChannelId).toBe(roomB.id));
+      const rowA = await waitFor(() => {
+        const row = document.querySelector<HTMLButtonElement>(
+          `[data-testid="chat-list-row"][data-channel-id="${roomA.id}"]`);
+        expect(row).not.toBeNull();
+        return row!;
+      });
+      act(() => { rowA.click(); });
+      expect(useActiveChannelStore.getState().globalChannelId).toBe(roomA.id);
+      await complete();
+      await waitFor(() => {
+        expect(document.querySelector(
+          `[data-testid="chat-list-row"][data-channel-id="${created.id}"]`)).not.toBeNull();
+      });
+      expect(useDefaultRoomStore.getState().status).toBe('created');
+      expect(useActiveChannelStore.getState().globalChannelId).toBe(roomA.id);
+      expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(roomA.id);
+    });
   });
 
   it('opens the AI settings from the restore_incomplete band', async () => {

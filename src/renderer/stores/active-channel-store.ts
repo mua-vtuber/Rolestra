@@ -24,6 +24,16 @@ export interface ActiveChannelState {
    */
   setActiveChannelId: (projectId: string, channelId: string | null) => void;
   setGlobalChannelId: (channelId: string | null) => void;
+  /**
+   * Counts conversations the user opened explicitly in this session (chat
+   * list click, room create, search hit, header jump). Automatic selection
+   * (landing rule, stale-selection cleanup) never touches it, so a late
+   * default-room result can tell whether the user chose a room meanwhile
+   * (spec 2026-10-20 4-5). Not persisted.
+   */
+  userSelectionCount: number;
+  /** Opens a global conversation because the user asked for it. */
+  selectChannelByUser: (channelId: string) => void;
   selectProjectScope: () => void;
   /** 특정 프로젝트 scope의 기억을 완전히 제거한다(프로젝트 archive 등). */
   clearProject: (projectId: string) => void;
@@ -66,6 +76,13 @@ export const useActiveChannelStore = create<ActiveChannelState>()(
             ...(channelId !== null ? { selectedScope: 'global' as const } : {}),
           };
         }),
+      userSelectionCount: 0,
+      selectChannelByUser: (channelId) =>
+        set((state) => ({
+          globalChannelId: channelId,
+          selectedScope: 'global' as const,
+          userSelectionCount: state.userSelectionCount + 1,
+        })),
       selectProjectScope: () =>
         set((state) =>
           state.selectedScope === 'project' ? state : { selectedScope: 'project' },

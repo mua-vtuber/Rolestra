@@ -27,8 +27,8 @@ beforeEach(async () => {
   invokeMock.mockReset();
   invokeMock.mockResolvedValue({ status: 'already_provisioned' });
   notifyMock.mockClear();
-  useDefaultRoomStore.setState({ status: 'idle' });
-  useActiveChannelStore.setState({ channelIdByProject: {}, globalChannelId: null, selectedScope: 'project' });
+  useDefaultRoomStore.setState({ status: 'idle', failureMessage: null });
+  useActiveChannelStore.setState({ channelIdByProject: {}, globalChannelId: null, selectedScope: 'project', userSelectionCount: 0 });
   await i18next.changeLanguage('ko');
 });
 afterEach(() => { cleanup(); });
@@ -88,9 +88,37 @@ describe('useEnsureDefaultRoom', () => {
     expect(notifyMock).not.toHaveBeenCalled();
   });
 
-  it('records failed when the request is rejected', async () => {
-    invokeMock.mockRejectedValueOnce(new Error('boom'));
+  it('records failed with its cause when the request is rejected', async () => {
+    invokeMock.mockRejectedValueOnce(new Error('too many AIs: 65'));
     renderHook(() => useEnsureDefaultRoom(true));
     await waitFor(() => expect(useDefaultRoomStore.getState().status).toBe('failed'));
+    expect(useDefaultRoomStore.getState().failureMessage).toBe('too many AIs: 65');
+  });
+
+  it('clears a previous failure cause when a later request succeeds', async () => {
+    useDefaultRoomStore.setState({ status: 'failed', failureMessage: 'old cause' });
+    renderHook(() => useEnsureDefaultRoom(true));
+    await waitFor(() => expect(useDefaultRoomStore.getState().status).toBe('already_provisioned'));
+    expect(useDefaultRoomStore.getState().failureMessage).toBeNull();
+  });
+
+  it('does not override a room the user opened while the request was in flight', async () => {
+    let finish: (value: unknown) => void = () => {};
+    invokeMock.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    renderHook(() => useEnsureDefaultRoom(true));
+    act(() => { useActiveChannelStore.getState().selectChannelByUser('user-picked'); });
+    await act(async () => { finish({ status: 'created', room: roomRow('def') }); });
+    expect(useDefaultRoomStore.getState().status).toBe('created');
+    expect(notifyMock).toHaveBeenCalledTimes(1);
+    expect(useActiveChannelStore.getState().globalChannelId).toBe('user-picked');
+  });
+
+  it('still opens the created room over an automatic landing selection', async () => {
+    let finish: (value: unknown) => void = () => {};
+    invokeMock.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    renderHook(() => useEnsureDefaultRoom(true));
+    act(() => { useActiveChannelStore.getState().setGlobalChannelId('landing-room'); });
+    await act(async () => { finish({ status: 'created', room: roomRow('def') }); });
+    expect(useActiveChannelStore.getState().globalChannelId).toBe('def');
   });
 });

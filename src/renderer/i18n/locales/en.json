@@ -556,7 +556,7 @@
     "create": "Create chat room",
     "createFailed": "Could not create the room. Check your input and try again.",
     "createTitle": "New chat room",
-    "defaultRoomFailed": "Could not create the default chat room. Reopen this screen in a moment.",
+    "defaultRoomFailed": "Could not create the default chat room ({{message}}). Reopen this screen in a moment.",
     "defaultRoomOpenSettings": "Open settings",
     "defaultRoomRestoreIncomplete": "Some AIs could not be loaded, so the default chat room was not created. Check the AI list in settings.",
     "delete": "Delete room",

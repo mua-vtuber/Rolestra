@@ -550,7 +550,7 @@
     "create": "채팅방 만들기",
     "createFailed": "채팅방을 만들지 못했습니다. 입력 내용을 확인하고 다시 시도해주세요.",
     "createTitle": "새 채팅방",
-    "defaultRoomFailed": "기본 대화방을 만들지 못했어요. 잠시 뒤 이 화면을 다시 열어 주세요.",
+    "defaultRoomFailed": "기본 대화방을 만들지 못했어요({{message}}). 잠시 뒤 이 화면을 다시 열어 주세요.",
     "defaultRoomOpenSettings": "설정 열기",
     "defaultRoomRestoreIncomplete": "불러오지 못한 AI가 있어서 기본 대화방을 만들지 않았어요. 설정의 AI 목록을 확인해 주세요.",
     "delete": "채팅방 삭제",

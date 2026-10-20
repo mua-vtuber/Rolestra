@@ -36,8 +36,11 @@ export function useEnsureDefaultRoom(active: boolean): void {
   useEffect(() => {
     if (!active || inFlight.current) return;
     inFlight.current = true;
-    const { setStatus } = useDefaultRoomStore.getState();
+    const { setStatus, setFailed } = useDefaultRoomStore.getState();
     setStatus('pending');
+    // A room the user opens while this request is in flight outranks the
+    // late `created` result; automatic landing selection does not.
+    const selectionsAtStart = useActiveChannelStore.getState().userSelectionCount;
     void (async () => {
       try {
         const response = await invoke('room:ensure-default', {
@@ -45,12 +48,15 @@ export function useEnsureDefaultRoom(active: boolean): void {
         });
         if (response.status === 'created') {
           await notifyChannelsChanged();
-          useActiveChannelStore.getState().setGlobalChannelId(response.room.id);
+          const channelStore = useActiveChannelStore.getState();
+          if (channelStore.userSelectionCount === selectionsAtStart) {
+            channelStore.setGlobalChannelId(response.room.id);
+          }
         }
         setStatus(response.status);
-      } catch {
-        // The cause is logged by main; the UI shows the failed band.
-        setStatus('failed');
+      } catch (reason: unknown) {
+        // Main logs the cause too; the failed band shows it to the user.
+        setFailed(reason instanceof Error ? reason.message : String(reason));
       } finally {
         inFlight.current = false;
       }
