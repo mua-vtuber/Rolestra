@@ -7,6 +7,8 @@ import { App } from '../App';
 import { i18next } from '../i18n';
 import { useActiveChannelStore } from '../stores/active-channel-store';
 import { DEFAULT_APP_VIEW, useAppViewStore } from '../stores/app-view-store';
+import { useDefaultRoomStore } from '../stores/default-room-store';
+import ko from '../i18n/locales/ko.json';
 import type { Channel } from '../../shared/channel-types';
 import { chatChannelForTest } from '../../test-utils/channel-fixture';
 import type { ChannelSummary } from '../../shared/channel-summary-types';
@@ -36,9 +38,13 @@ function stubBridge(options: {
   dms?: Channel[] | Promise<Channel[]>;
   rooms?: Channel[] | Promise<Channel[]>;
   summaries?: ChannelSummary[];
+  ensureDefault?: unknown;
 } = {}) {
   const invoke = vi.fn(async (channel: string, data?: unknown) => {
     switch (channel) {
+      case 'room:ensure-default':
+        if (options.ensureDefault instanceof Error) throw options.ensureDefault;
+        return options.ensureDefault ?? { status: 'already_provisioned' };
       case 'room:list': return { rooms: await (options.rooms ?? [defaultRoom]) };
       case 'onboarding:get-state':
         return { state: { completed: false, currentStep: 1, selections: {}, updatedAt: 1 } };
@@ -70,6 +76,7 @@ beforeEach(() => {
   useActiveChannelStore.setState({
     channelIdByProject: {}, globalChannelId: null, selectedScope: 'project',
   });
+  useDefaultRoomStore.setState({ status: 'idle' });
   void i18next.changeLanguage('ko');
 });
 
@@ -80,6 +87,40 @@ afterEach(() => {
 });
 
 describe('chat-first shell', () => {
+  it.each([
+    ['restore_incomplete', 'default-room-restore-incomplete', { status: 'restore_incomplete' }],
+    ['failed', 'default-room-failed', new Error('main failed')],
+  ] as const)('shows the %s band', async (_status, testId, ensureDefault) => {
+    stubBridge({ ensureDefault });
+    render(<App />);
+    expect(await screen.findByTestId(testId)).toBeTruthy();
+  });
+
+  it('opens the AI settings from the restore_incomplete band', async () => {
+    stubBridge({ ensureDefault: { status: 'restore_incomplete' } });
+    render(<App />);
+    const open = await screen.findByTestId('default-room-open-settings');
+    act(() => { open.click(); });
+    expect(await screen.findByTestId('settings-tab-ai')).toBeTruthy();
+    expect(useAppViewStore.getState().view).toBe('settings');
+  });
+
+  it('shows no band when the default room is already provisioned', async () => {
+    const invoke = stubBridge();
+    render(<App />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('room:ensure-default', { language: 'ko' }));
+    await act(async () => {});
+    expect(screen.queryByTestId('default-room-failed')).toBeNull();
+    expect(screen.queryByTestId('default-room-restore-incomplete')).toBeNull();
+  });
+
+  it('explains the missing default room when no AI is connected and no room exists', async () => {
+    stubBridge({ ensureDefault: { status: 'no_providers' }, rooms: [], summaries: [] });
+    render(<App />);
+    expect(await screen.findByText(ko.messenger.emptyState.noConversationsNoAi)).toBeTruthy();
+    expect(screen.getByTestId('chat-empty-provider')).toBeTruthy();
+  });
+
   it('keeps an archived room selection while its list is loading and renders it read-only', async () => {
     let finishRooms: (rooms: Channel[]) => void = () => {};
     const pendingRooms = new Promise<Channel[]>((resolve) => { finishRooms = resolve; });

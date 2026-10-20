@@ -149,6 +149,7 @@
       "loadFailed": "대화 목록을 불러오지 못했습니다. ({{message}})",
       "noActiveChannel": "왼쪽에서 채널을 선택하세요.",
       "noConversationsBody": "새 대화방을 만들어 AI들과 이야기를 시작해 보세요.",
+      "noConversationsNoAi": "연결된 AI가 없어서 기본 대화방을 만들지 않았어요. AI를 연결한 뒤 이 화면으로 돌아오면 만들어져요.",
       "noConversationsTitle": "대화방이 없어요",
       "retry": "다시 불러오기"
     },
@@ -546,6 +547,9 @@
     "create": "채팅방 만들기",
     "createFailed": "채팅방을 만들지 못했습니다. 입력 내용을 확인하고 다시 시도해주세요.",
     "createTitle": "새 채팅방",
+    "defaultRoomFailed": "기본 대화방을 만들지 못했어요. 잠시 뒤 이 화면을 다시 열어 주세요.",
+    "defaultRoomOpenSettings": "설정 열기",
+    "defaultRoomRestoreIncomplete": "불러오지 못한 AI가 있어서 기본 대화방을 만들지 않았어요. 설정의 AI 목록을 확인해 주세요.",
     "delete": "채팅방 삭제",
     "deleteHint": "이 방과 대화 기록을 삭제합니다. 삭제한 기록은 복구할 수 없습니다.",
     "loading": "캐릭터를 불러오는 중입니다.",

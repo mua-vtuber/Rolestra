@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Thread } from '../Thread';
 import { MemberPanel } from '../MemberPanel';
 import { i18next } from '../../../i18n';
+import ko from '../../../i18n/locales/ko.json';
 import { useActiveChannelStore } from '../../../stores/active-channel-store';
 import { notifyChannelsChanged } from '../../../hooks/channel-invalidation-bus';
+import { useDefaultRoomStore } from '../../../stores/default-room-store';
 import type { Channel } from '../../../../shared/channel-types';
 import { chatChannelForTest } from '../../../../test-utils/channel-fixture';
 import type { Message as ChannelMessage } from '../../../../shared/message-types';
@@ -61,6 +63,7 @@ beforeEach(() => {
   useActiveChannelStore.setState({
     channelIdByProject: {}, globalChannelId: room.id, selectedScope: 'global',
   });
+  useDefaultRoomStore.setState({ status: 'idle' });
   void i18next.changeLanguage('ko');
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -352,5 +355,26 @@ describe('chat thread', () => {
     } finally {
       visibility.mockRestore();
     }
+  });
+});
+
+describe('empty chat thread', () => {
+  it('explains the missing default room when no AI is connected and no room exists', async () => {
+    stubBridge([]);
+    useDefaultRoomStore.setState({ status: 'no_providers' });
+    useActiveChannelStore.setState({ globalChannelId: null, selectedScope: 'global' });
+    render(<Thread onCreateRoom={vi.fn()} />);
+    const empty = await screen.findByTestId('thread-no-conversations');
+    expect(empty.textContent).toContain(ko.messenger.emptyState.noConversationsNoAi);
+    expect(empty.textContent).not.toContain(ko.messenger.emptyState.noConversationsBody);
+  });
+
+  it('keeps the plain empty text when rooms are missing for any other status', async () => {
+    stubBridge([]);
+    useDefaultRoomStore.setState({ status: 'already_provisioned' });
+    useActiveChannelStore.setState({ globalChannelId: null, selectedScope: 'global' });
+    render(<Thread onCreateRoom={vi.fn()} />);
+    const empty = await screen.findByTestId('thread-no-conversations');
+    expect(empty.textContent).toContain(ko.messenger.emptyState.noConversationsBody);
   });
 });

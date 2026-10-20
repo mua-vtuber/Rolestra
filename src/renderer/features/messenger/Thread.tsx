@@ -22,6 +22,7 @@ import { useDocumentVisible } from '../../hooks/use-document-visible';
 import { useGlobalChannelLists } from '../../hooks/use-global-channel-lists';
 import { useActiveChannelStore } from '../../stores/active-channel-store';
 import { useChannelSummaryStore } from '../../stores/channel-summary-store';
+import { useDefaultRoomStore } from '../../stores/default-room-store';
 import { useWhisperDraftStore } from '../../stores/whisper-draft-store';
 import { useTheme } from '../../theme/use-theme';
 import { conversationLabel } from '../chat-list/chat-list-model';
@@ -53,6 +54,7 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
   const { t, i18n } = useTranslation();
   const { token } = useTheme();
   const { available, authoritative, loadError } = useGlobalChannelLists();
+  const defaultRoomStatus = useDefaultRoomStore((state) => state.status);
   const { activeChannelId } = useActiveChannel(null, authoritative);
   const setGlobalChannelId = useActiveChannelStore((state) => state.setGlobalChannelId);
   const activeChannel = available.find((channel) => channel.id === activeChannelId) ?? null;
@@ -162,7 +164,11 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
             <h2 className="font-display text-room-title font-bold text-fg">
               {t('messenger.emptyState.noConversationsTitle')}
             </h2>
-            <p className="text-sm text-fg-muted">{t('messenger.emptyState.noConversationsBody')}</p>
+            <p className="text-sm text-fg-muted">
+              {t(defaultRoomStatus === 'no_providers'
+                ? 'messenger.emptyState.noConversationsNoAi'
+                : 'messenger.emptyState.noConversationsBody')}
+            </p>
             <button type="button" data-testid="thread-create-room" onClick={onCreateRoom}
               className="h-10 bg-brand px-4 text-sm font-semibold text-brand-fg [clip-path:var(--clip-control)]">
               {t('messenger.emptyState.createRoom')}

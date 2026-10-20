@@ -149,6 +149,7 @@
       "loadFailed": "Could not load the conversations. ({{message}})",
       "noActiveChannel": "Select a channel on the left.",
       "noConversationsBody": "Create a chat room to start talking with your AIs.",
+      "noConversationsNoAi": "No default chat room was created because no AI is connected. Connect an AI and come back to this screen to have it created.",
       "noConversationsTitle": "No chat rooms yet",
       "retry": "Load again"
     },
@@ -552,6 +553,9 @@
     "create": "Create chat room",
     "createFailed": "Could not create the room. Check your input and try again.",
     "createTitle": "New chat room",
+    "defaultRoomFailed": "Could not create the default chat room. Reopen this screen in a moment.",
+    "defaultRoomOpenSettings": "Open settings",
+    "defaultRoomRestoreIncomplete": "Some AIs could not be loaded, so the default chat room was not created. Check the AI list in settings.",
     "delete": "Delete room",
     "deleteHint": "Delete this room and its conversation history. Deleted history cannot be recovered.",
     "loading": "Loading characters…",

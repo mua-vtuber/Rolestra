@@ -12,12 +12,14 @@ import { SettingsView } from './features/settings/SettingsView';
 import { requestSettingsTab } from './features/settings/settings-tab-route';
 import { useChannelSummariesSync } from './hooks/use-channel-summaries-sync';
 import { useChatActivityStream } from './hooks/use-chat-activity-stream';
+import { useEnsureDefaultRoom } from './hooks/use-ensure-default-room';
 import { useGlobalChannelLists } from './hooks/use-global-channel-lists';
 import { useMembers } from './hooks/use-members';
 import { invoke } from './ipc/invoke';
 import { useActiveChannelStore } from './stores/active-channel-store';
 import { useAppViewStore, type AppView } from './stores/app-view-store';
 import { useChannelSummaryStore } from './stores/channel-summary-store';
+import { useDefaultRoomStore } from './stores/default-room-store';
 import { notifyError } from './components/ErrorBoundary';
 
 function readLegacyActiveProjectId(): string | null {
@@ -48,6 +50,9 @@ export function App() {
   // Chat list rows: one read, then per-message patches (spec 2026-10-01 R4).
   useChannelSummariesSync();
   const summaries = useChannelSummaryStore((state) => state.summaries);
+  // Provision the default chat room each time the chat view opens (spec 2026-10-20 4-5).
+  useEnsureDefaultRoom(view === 'messenger');
+  const defaultRoomStatus = useDefaultRoomStore((state) => state.status);
   const [search, setSearch] = useState<{ open: boolean; query: string }>({ open: false, query: '' });
   const legacyProjectId = useMemo(() => readLegacyActiveProjectId(), []);
   const legacyChannelId = legacyProjectId === null
@@ -143,6 +148,20 @@ export function App() {
                 className="shrink-0 text-sm font-semibold text-brand-text underline-offset-2 hover:underline">
                 {t('chat.openAiSettings')}
               </button>
+            </div>
+          ) : null}
+          {defaultRoomStatus === 'restore_incomplete' ? (
+            <div data-testid="default-room-restore-incomplete" className="mx-4 mt-3 flex shrink-0 items-center justify-between gap-3 border border-border-soft px-4 py-3 [background:var(--color-panel-bg)] [clip-path:var(--clip-control)]">
+              <span className="text-sm text-fg-muted">{t('rooms.defaultRoomRestoreIncomplete')}</span>
+              <button type="button" data-testid="default-room-open-settings" onClick={openAiSettings}
+                className="shrink-0 text-sm font-semibold text-brand-text underline-offset-2 hover:underline">
+                {t('rooms.defaultRoomOpenSettings')}
+              </button>
+            </div>
+          ) : null}
+          {defaultRoomStatus === 'failed' ? (
+            <div data-testid="default-room-failed" role="alert" className="mx-4 mt-3 flex shrink-0 items-center gap-3 border border-border-soft px-4 py-3 [background:var(--color-panel-bg)] [clip-path:var(--clip-control)]">
+              <span className="text-sm text-danger-text">{t('rooms.defaultRoomFailed')}</span>
             </div>
           ) : null}
           <MessengerPage className="min-h-0 flex-1"
