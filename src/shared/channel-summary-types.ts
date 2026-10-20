@@ -44,6 +44,16 @@ export interface ChannelSummaryNoticeMeta {
   chatMemberInvited?: ChatMemberInvitedNotice;
 }
 
+/**
+ * The `MessageMeta` keys a summary keeps as its notice codes. main's summary
+ * query and the renderer's streamed patch (`summary-patch.ts`) both pick
+ * these, so a streamed preview reads the same as a reloaded one.
+ */
+export const CHANNEL_SUMMARY_NOTICE_META_KEYS = [
+  'chatError', 'chatErrorDetail', 'chatErrorCause', 'chatErrorCauseDetail', 'chatErrorSpeakerName',
+  'chatSilence', 'chatPass', 'chatVoteResult', 'chatMemberInvited',
+] as const satisfies ReadonlyArray<keyof ChannelSummaryNoticeMeta>;
+
 export interface ChannelSummaryLastMessage {
   id: string;
   authorId: string;

@@ -4,8 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { useMembers } from '../../hooks/use-members';
 import { notifyChannelsChanged } from '../../hooks/channel-invalidation-bus';
 import { invoke } from '../../ipc/invoke';
+import {
+  ParticipantPicker, isParticipantChoiceValid, participantRequests, type ParticipantDraft,
+} from './ParticipantPicker';
 
-interface ParticipantDraft { personaSource: 'default' | 'custom'; customPersona: string }
 interface Props { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (id: string) => void }
 
 export function CreateRoom({ open, onOpenChange, onCreated }: Props): ReactElement {
@@ -18,9 +20,7 @@ export function CreateRoom({ open, onOpenChange, onCreated }: Props): ReactEleme
   const submitting = useRef(false);
   const created = useRef(false);
   const entries = Object.entries(participants);
-  const valid = name.trim().length > 0 && entries.length > 0 && entries.every(
-    ([, draft]) => draft.personaSource === 'default' || draft.customPersona.trim().length > 0,
-  );
+  const valid = name.trim().length > 0 && isParticipantChoiceValid(entries);
 
   const submit = async (): Promise<void> => {
     if (!valid || submitting.current || created.current) return;
@@ -30,10 +30,7 @@ export function CreateRoom({ open, onOpenChange, onCreated }: Props): ReactEleme
     try {
       const { room } = await invoke('room:create', {
         name: name.trim(),
-        participants: entries.map(([providerId, draft]) => ({
-          providerId, personaSource: draft.personaSource,
-          ...(draft.personaSource === 'custom' ? { customPersona: draft.customPersona.trim() } : {}),
-        })),
+        participants: participantRequests(entries),
       });
       created.current = true;
       await notifyChannelsChanged();
@@ -64,40 +61,10 @@ export function CreateRoom({ open, onOpenChange, onCreated }: Props): ReactEleme
             <legend className="mb-2 text-sm font-semibold">{t('rooms.participants')}</legend>
             {members === null ? <p className="text-xs text-fg-muted">{t('rooms.loading')}</p> : !members.length ? (
               <p className="text-xs text-fg-muted">{t('rooms.noMembers')}</p>
-            ) : members.map((member) => {
-              const draft = participants[member.providerId];
-              return (
-                <div key={member.providerId} className="rounded-panel border border-border p-3">
-                  <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" data-testid={`room-participant-${member.providerId}`} checked={draft !== undefined}
-                      onChange={(e) => setParticipants((current) => {
-                        if (!e.target.checked) return Object.fromEntries(Object.entries(current).filter(([id]) => id !== member.providerId));
-                        const next = { ...current };
-                        next[member.providerId] = { personaSource: 'default',
-                          customPersona: member.characterSheet };
-                        return next;
-                      })} />
-                    {member.displayName}
-                  </label>
-                  {draft ? <div className="mt-2 space-y-2">
-                    <label className="block text-xs text-fg-muted">{t('rooms.personaSource')}
-                      <select data-testid={`room-persona-source-${member.providerId}`} value={draft.personaSource}
-                        className="mt-1 w-full rounded-panel border border-border bg-sunk p-2 text-fg"
-                        onChange={(e) => setParticipants((current) => ({ ...current, [member.providerId]: {
-                          ...draft, personaSource: e.target.value === 'custom' ? 'custom' : 'default',
-                        } }))}>
-                        <option value="default">{t('rooms.personaDefault')}</option>
-                        <option value="custom">{t('rooms.personaCustom')}</option>
-                      </select>
-                    </label>
-                    {draft.personaSource === 'custom' ? <textarea data-testid={`room-persona-text-${member.providerId}`}
-                      aria-label={t('rooms.personaFor', { name: member.displayName })} rows={4} maxLength={10000}
-                      value={draft.customPersona} className="w-full rounded-panel border border-border bg-sunk p-2 text-sm"
-                      onChange={(e) => setParticipants((current) => ({ ...current, [member.providerId]: { ...draft, customPersona: e.target.value } }))} /> : null}
-                  </div> : null}
-                </div>
-              );
-            })}
+            ) : (
+              <ParticipantPicker testIdPrefix="room" disabled={pending} value={participants} onChange={setParticipants}
+                candidates={members.map((member) => ({ member, disabledReason: null }))} />
+            )}
           </fieldset>
           {error ? <p data-testid="room-create-error" role="alert" className="mt-3 text-sm text-danger-text">{t('rooms.createFailed')}</p> : null}
           <div className="mt-4 flex justify-end gap-2">

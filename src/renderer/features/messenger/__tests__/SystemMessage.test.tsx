@@ -274,6 +274,22 @@ describe('SystemMessage — silence notices (W4)', () => {
     void i18next.changeLanguage('ko');
   });
 
+  it('renders an invite notice as the translated sentence', () => {
+    void i18next.changeLanguage('ko');
+    const inviteNotice = (name: string) => makeSystemMessage({
+      content: 'member_invited', meta: { chatMemberInvited: { providerId: 'p9', displayName: name } },
+    });
+    renderWithTheme('tactical', <SystemMessage message={inviteNotice('Nine')} />);
+    expect(screen.getByText('Nine님이 초대되었어요')).toBeTruthy();
+    expect(screen.getByTestId('system-message').getAttribute('data-tone')).toBe('quiet');
+    expect(screen.getByTestId('system-message').textContent).not.toContain('member_invited');
+    cleanup();
+    void i18next.changeLanguage('en');
+    renderWithTheme('retro', <SystemMessage message={inviteNotice('Nine')} />);
+    expect(screen.getByTestId('system-message-body').textContent).toBe('* Nine was invited.');
+    void i18next.changeLanguage('ko');
+  });
+
   it('keeps failure notices at the normal tone', () => {
     renderWithTheme('tactical', <SystemMessage message={makeSystemMessage({
       content: 'timeout', meta: { chatError: 'timeout' },

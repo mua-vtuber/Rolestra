@@ -183,6 +183,9 @@
       "participantsTitleCount_other": "참여자 · {{count}}명",
       "removeMember": "{{name}} 제거"
     },
+    "notice": {
+      "memberInvited": "{{name}}님이 초대되었어요"
+    },
     "pane": {
       "memberPanel": "참여자 및 합의 상태",
       "thread": "메시지 스레드"
@@ -552,6 +555,24 @@
     "defaultRoomRestoreIncomplete": "불러오지 못한 AI가 있어서 기본 대화방을 만들지 않았어요. 설정의 AI 목록을 확인해 주세요.",
     "delete": "채팅방 삭제",
     "deleteHint": "이 방과 대화 기록을 삭제합니다. 삭제한 기록은 복구할 수 없습니다.",
+    "invite": {
+      "failed": "초대하지 못했어요. 다시 시도해 주세요.",
+      "hint": "초대한 AI는 초대한 뒤의 대화부터 봅니다. 그 전 대화와 귓속말은 보지 못해요. 페르소나는 지금 설정으로 저장됩니다.",
+      "loadFailed": "초대할 수 있는 AI 목록을 불러오지 못했어요.",
+      "nameInUse": "이 방에서 이미 쓰는 이름이에요",
+      "noneAvailable": "초대할 수 있는 AI가 없어요. 등록된 AI가 모두 이 방에 있어요.",
+      "open": "AI 초대",
+      "rejected": {
+        "already_member": "이미 이 대화방에 있는 AI예요.",
+        "name_in_use": "이 대화방에서 이미 쓰는 이름이에요. 설정에서 AI 이름을 바꾼 뒤 초대해 주세요.",
+        "provider_unavailable": "지금 등록되어 있지 않은 AI예요. AI 목록을 확인해 주세요.",
+        "room_archived": "보관된 대화방이라 초대할 수 없어요.",
+        "room_not_found": "이 대화방을 찾지 못했어요.",
+        "too_many": "한 대화방에는 AI를 {{max}}명까지 둘 수 있어요."
+      },
+      "submit": "초대",
+      "title": "이 대화방에 AI 초대"
+    },
     "loading": "캐릭터를 불러오는 중입니다.",
     "loadingHistory": "이전 대화를 불러오는 중…",
     "name": "채팅방 이름",

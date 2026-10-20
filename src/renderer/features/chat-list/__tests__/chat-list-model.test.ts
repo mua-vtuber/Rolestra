@@ -115,6 +115,28 @@ describe('chat list labels', () => {
     }) })).toBe('AI 응답 시간이 초과되었습니다.');
   });
 
+  it('previews an invite notice as its translated sentence', () => {
+    const summaryWithNotice = (notice: ChannelSummaryLastMessage['notice']) => summary({
+      channelId: 'r', kind: 'room', lastMessage: last({
+        authorId: 'system', authorKind: 'system', role: 'system', content: 'member_invited', notice,
+      }),
+    });
+    expect(previewText(t, summaryWithNotice({ chatMemberInvited: { providerId: 'p9', displayName: 'Nine' } })))
+      .toBe('Nine님이 초대되었어요');
+  });
+
+  it('previews a streamed invite notice without raising unread counts', () => {
+    const room = summary({ channelId: 'r', kind: 'room', unreadCount: 2 });
+    const updated = patchSummary(room, {
+      id: 'invite', channelId: 'r', meetingId: null, authorId: 'system', authorKind: 'system',
+      role: 'system', content: 'member_invited', createdAt: 2,
+      meta: { chatMemberInvited: { providerId: 'p9', displayName: 'Nine' } },
+    }, false);
+    expect(updated.lastMessage?.notice).toEqual({ chatMemberInvited: { providerId: 'p9', displayName: 'Nine' } });
+    expect(previewText(t, updated)).toBe('Nine님이 초대되었어요');
+    expect(updated.unreadCount).toBe(2);
+  });
+
   it('keeps the exhausted AI name when a streamed notice updates the preview', () => {
     const room = summary({ channelId: 'r', kind: 'room', unreadCount: 2 });
     const updated = patchSummary(room, {

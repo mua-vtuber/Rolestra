@@ -24,6 +24,7 @@ import type Database from 'better-sqlite3';
 
 import {
   CHANNEL_PREVIEW_MAX_CHARS,
+  CHANNEL_SUMMARY_NOTICE_META_KEYS,
   type ChannelSummary,
   type ChannelSummaryKind,
   type ChannelSummaryLastMessage,
@@ -73,10 +74,6 @@ const PARTICIPANTS_SQL = `
     JOIN providers p ON p.id = cm.provider_id
   ORDER BY 1, 4`;
 
-const NOTICE_META_KEYS = [
-  'chatError', 'chatErrorDetail', 'chatErrorCause', 'chatErrorCauseDetail', 'chatErrorSpeakerName',
-  'chatSilence', 'chatPass', 'chatVoteResult', 'chatMemberInvited',
-] as const;
 
 function summaryKind(row: SummaryRow): ChannelSummaryKind {
   if (row.kind === 'dm') return 'dm';
@@ -90,7 +87,7 @@ function noticeMeta(metaJson: string | null): ChannelSummaryNoticeMeta | null {
   // is corrupt data worth surfacing, as in message-repository.ts.
   const meta = JSON.parse(metaJson) as MessageMeta;
   const picked: Record<string, unknown> = {};
-  for (const key of NOTICE_META_KEYS) {
+  for (const key of CHANNEL_SUMMARY_NOTICE_META_KEYS) {
     if (meta[key] !== undefined && meta[key] !== null) picked[key] = meta[key];
   }
   return Object.keys(picked).length > 0 ? (picked as ChannelSummaryNoticeMeta) : null;

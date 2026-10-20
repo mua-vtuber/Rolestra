@@ -86,7 +86,7 @@ afterEach(() => {
 describe('ChatListColumn context menu', () => {
   it.each(CHANNELS)('offers the same actions as the header for $id', async (channel) => {
     const header = render(<RoomMenu channel={channel} actions={{
-      onPostOpinion: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
+      onPostOpinion: vi.fn(), onInvite: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
     }} />);
     fireEvent.click(screen.getByTestId('room-menu-open'));
     const headerLabels = screen.getAllByRole('menuitem').map((item) => item.textContent);
@@ -113,6 +113,33 @@ describe('ChatListColumn context menu', () => {
       channelId: 'room-2', authorProviderId: null, parts: [{ title: null, content: 'An idea' }],
     }));
     expect(onSelectChannel).not.toHaveBeenCalled();
+  });
+
+  it('offers room-invite-open after post-opinion and before archive in an open room only', async () => {
+    renderColumn();
+    rightClick('room-2');
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.dataset.testid))
+      .toEqual(['chat-post-opinion', 'room-invite-open', 'room-archive-open']);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    showArchive();
+    rightClick('room-old');
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.dataset.testid)).not.toContain('room-invite-open');
+  });
+
+  it('opens the invite dialog for the right-clicked room without selecting it', async () => {
+    invoke.mockImplementation(async (channel: string) => {
+      if (channel === 'member:list') return { members: [] };
+      if (channel === 'room:get-members') return { members: [] };
+      return { success: true };
+    });
+    const { onSelectChannel } = renderColumn();
+    rightClick('room-2');
+    fireEvent.click(await screen.findByTestId('room-invite-open'));
+    expect(screen.getByTestId('room-invite-dialog').dataset.channelId).toBe('room-2');
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('room:get-members', { channelId: 'room-2' }));
+    expect(onSelectChannel).not.toHaveBeenCalled();
+    expect(useActiveChannelStore.getState().globalChannelId).toBe('room-1');
   });
 
   it.each([

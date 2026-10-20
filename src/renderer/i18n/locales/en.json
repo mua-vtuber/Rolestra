@@ -183,6 +183,9 @@
       "participantsTitleCount_other": "Participants · {{count}}",
       "removeMember": "Remove {{name}}"
     },
+    "notice": {
+      "memberInvited": "{{name}} was invited."
+    },
     "pane": {
       "memberPanel": "Participants and consensus",
       "thread": "Message thread"
@@ -558,6 +561,24 @@
     "defaultRoomRestoreIncomplete": "Some AIs could not be loaded, so the default chat room was not created. Check the AI list in settings.",
     "delete": "Delete room",
     "deleteHint": "Delete this room and its conversation history. Deleted history cannot be recovered.",
+    "invite": {
+      "failed": "Could not invite. Please try again.",
+      "hint": "Invited AIs see the conversation only from when they join. They cannot see earlier messages or whispers. Their persona is saved with the current settings.",
+      "loadFailed": "Could not load the AIs you can invite.",
+      "nameInUse": "This name is already used in this room",
+      "noneAvailable": "No AI to invite. Every registered AI is already in this room.",
+      "open": "Invite AI",
+      "rejected": {
+        "already_member": "This AI is already in the chat room.",
+        "name_in_use": "This name is already used in this chat room. Rename the AI in settings, then invite it.",
+        "provider_unavailable": "This AI is no longer registered. Check the AI list.",
+        "room_archived": "This chat room is archived, so no one can be invited.",
+        "room_not_found": "Could not find this chat room.",
+        "too_many": "A chat room can hold up to {{max}} AIs."
+      },
+      "submit": "Invite",
+      "title": "Invite AIs to this chat room"
+    },
     "loading": "Loading characters…",
     "loadingHistory": "Loading earlier messages…",
     "name": "Room name",

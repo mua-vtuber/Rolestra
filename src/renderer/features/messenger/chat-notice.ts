@@ -5,7 +5,8 @@
  * silence notices (`meta.chatSilence`: one AI's silence from `chat-room-turns.ts`
  * or its declined reply to a user whisper, spec 2026-10-18 10-4,
  * the all-silent round from `dm-auto-responder.ts`), and the user's pass row
- * (`meta.chatPass`, spec 2026-10-01 F1), plus user-shared vote results.
+ * (`meta.chatPass`, spec 2026-10-01 F1), plus user-shared vote results and
+ * the invite notice (`meta.chatMemberInvited`, spec 2026-10-20 7-9).
  * Every surface
  * that renders such a row must show the same translated text instead of the
  * raw code, so the logic lives in one place.
@@ -15,14 +16,16 @@ import type { TFunction } from 'i18next';
 import { isProviderFailureCause } from '../../../shared/provider-failure-types';
 import { failureCauseText } from './failure-cause-text';
 import {
-  isChatErrorCode, isChatPassMessage, isChatSilenceNotice, isChatVoteResultMessage, type Message as ChannelMessage,
+  isChatErrorCode, isChatMemberInvitedMessage, isChatPassMessage, isChatSilenceNotice, isChatVoteResultMessage,
+  type Message as ChannelMessage,
 } from '../../../shared/message-types';
 
 type NoticeFields = Pick<ChannelMessage, 'authorKind' | 'role' | 'meta'>;
 
-/** Silence and a pass are not errors: callers render them quietly. */
+/** Silence, a pass and an invite are not errors: callers render them quietly. */
 export function isQuietChatNotice(message: NoticeFields): boolean {
-  return isChatSilenceNotice(message.meta?.chatSilence) || isChatPassMessage(message);
+  return isChatSilenceNotice(message.meta?.chatSilence) || isChatPassMessage(message) ||
+    isChatMemberInvitedMessage(message);
 }
 
 /**
@@ -38,6 +41,10 @@ export function chatNoticeText(
   message: NoticeFields,
 ): string | null {
   if (isChatPassMessage(message)) return t('messenger.pass.row');
+  const invited = message.meta?.chatMemberInvited;
+  if (invited && isChatMemberInvitedMessage(message)) {
+    return t('messenger.notice.memberInvited', { name: invited.displayName });
+  }
   if (isChatVoteResultMessage(message)) {
     const { title, counts } = message.meta.chatVoteResult;
     const text = t('messenger.voteResult.row', {

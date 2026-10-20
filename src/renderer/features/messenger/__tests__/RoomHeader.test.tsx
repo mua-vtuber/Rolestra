@@ -77,6 +77,14 @@ describe('RoomHeader', () => {
     expect(screen.queryByTestId('room-action-dialog')).toBeNull();
   });
 
+  it('opens the invite dialog for this room from the menu', async () => {
+    renderHeader('tactical', room, room.name, MEMBERS);
+    expect(screen.queryByTestId('room-invite-dialog')).toBeNull();
+    fireEvent.click(screen.getByTestId('room-menu-open'));
+    fireEvent.click(await screen.findByTestId('room-invite-open'));
+    expect(screen.getByTestId('room-invite-dialog').dataset.channelId).toBe('room-1');
+  });
+
   it('bubbles: stacked avatars, the room name and "이름들 · AI N명"', () => {
     renderHeader('tactical', room, room.name, MEMBERS);
     expect(screen.getByTestId('room-header-avatars').querySelectorAll('[data-testid="avatar"]')).toHaveLength(3);
@@ -136,6 +144,15 @@ describe('roomMenuItems', () => {
   it('offers nothing for a leftover general row, and only DM deletion in a DM', () => {
     expect(ids(retiredGeneral)).toEqual([]);
     expect(ids(dm)).toEqual(['chat-delete-dm']);
+  });
+
+  it('offers room-invite-open after post-opinion and before archive in an open room only', () => {
+    const menuItemIds = (channel: Channel) => roomMenuItems(t, channel, { ...all, onInvite: vi.fn() })
+      .map((item) => item.testId);
+    expect(menuItemIds(room)).toEqual(['chat-post-opinion', 'room-invite-open', 'room-archive-open']);
+    expect(menuItemIds({ ...room, readOnly: true, archivedAt: 5 })).not.toContain('room-invite-open');
+    expect(menuItemIds(dm)).not.toContain('room-invite-open');
+    expect(menuItemIds(retiredGeneral)).toEqual([]);
   });
 
   it('leaves out actions the caller does not provide', () => {

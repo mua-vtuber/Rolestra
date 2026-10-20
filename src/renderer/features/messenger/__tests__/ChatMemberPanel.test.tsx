@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MemberPanel } from '../MemberPanel';
@@ -56,5 +56,41 @@ describe('chat member panel', () => {
     render(<MemberPanel />);
     await screen.findByTestId('ssm-box-general-cards');
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('opinion:listGeneralCards', { channelId: 'room-1' }));
+  });
+  it('shows the invite button in an open chat room only', async () => {
+    const roomRow = (id: string, archivedAt: number | null) => ({
+      id, projectId: null, name: id, kind: 'user', role: null,
+      isChatRoom: true, archivedAt, readOnly: archivedAt !== null, createdAt: 1,
+    });
+    const invoke = vi.fn(async (channel: string) => {
+      switch (channel) {
+        case 'room:list': return { rooms: [roomRow('room-open', null), roomRow('room-old', 5)] };
+        case 'channel:list-members': return { members: [] };
+        case 'opinion:listGeneralCards': return { result: { cards: [] } };
+        case 'member:list': return { members: [] };
+        case 'room:get-members': return { members: [] };
+        default: throw new Error(`unexpected IPC: ${channel}`);
+      }
+    });
+    vi.stubGlobal('arena', { platform: 'linux', invoke, onStream: () => () => {} });
+
+    useActiveChannelStore.setState({ globalChannelId: 'room-open', selectedScope: 'global' });
+    render(<MemberPanel />);
+    fireEvent.click(await screen.findByTestId('member-panel-invite'));
+    expect(screen.getByTestId('room-invite-dialog').dataset.channelId).toBe('room-open');
+    cleanup();
+
+    useActiveChannelStore.setState({ globalChannelId: 'room-old', selectedScope: 'global' });
+    render(<MemberPanel />);
+    await screen.findByTestId('ssm-box-general-cards');
+    expect(screen.queryByTestId('member-panel-invite')).toBeNull();
+    cleanup();
+
+    useActiveChannelStore.setState({ globalChannelId: 'dm-1', selectedScope: 'global' });
+    const roomListCalls = invoke.mock.calls.filter(([channel]) => channel === 'room:list').length;
+    render(<MemberPanel />);
+    await waitFor(() => expect(invoke.mock.calls.filter(([channel]) => channel === 'room:list').length)
+      .toBeGreaterThan(roomListCalls));
+    expect(screen.queryByTestId('member-panel-invite')).toBeNull();
   });
 });

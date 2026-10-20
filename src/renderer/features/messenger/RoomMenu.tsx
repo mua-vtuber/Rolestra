@@ -1,8 +1,8 @@
 /**
  * RoomMenu — the ⋯ menu of the room header (spec
  * 2026-10-01-messenger-redesign.md R3-1). It holds the actions that used to
- * sit in the header row: 의견 게시 (writable rooms), 대화 종료·보관 (an
- * active room), 삭제 (an archived room) and DM 삭제 (spec 2026-10-08 F1 —
+ * sit in the header row: 의견 게시 (writable rooms), AI 초대 (an active room,
+ * spec 2026-10-20 7-6), 대화 종료·보관 (an active room), 삭제 (an archived room) and DM 삭제 (spec 2026-10-08 F1 —
  * one confirm, no archive step).
  * Each item keeps its earlier test id. With no applicable action the menu
  * button is not drawn.
@@ -17,6 +17,7 @@ import type { Channel } from '../../../shared/channel-types';
 
 export interface RoomMenuActions {
   onPostOpinion?: () => void;
+  onInvite?: () => void;
   onArchiveRoom?: () => void;
   onDeleteRoom?: () => void;
   onDeleteDm?: () => void;
@@ -33,6 +34,9 @@ export function roomMenuItems(
   const writable = !channel.readOnly;
   if (channel.isChatRoom && writable && actions.onPostOpinion) {
     items.push({ testId: 'chat-post-opinion', label: t('messenger.channelHeader.postOpinion'), run: actions.onPostOpinion });
+  }
+  if (channel.isChatRoom && writable && actions.onInvite) {
+    items.push({ testId: 'room-invite-open', label: t('rooms.invite.open'), run: actions.onInvite });
   }
   if (channel.isChatRoom && writable && actions.onArchiveRoom) {
     items.push({ testId: 'room-archive-open', label: t('rooms.archive'), run: actions.onArchiveRoom });

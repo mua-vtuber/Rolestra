@@ -11,13 +11,12 @@
  */
 import {
   CHANNEL_PREVIEW_MAX_CHARS,
+  CHANNEL_SUMMARY_NOTICE_META_KEYS,
   type ChannelSummary,
   type ChannelSummaryLastMessage,
   type ChannelSummaryNoticeMeta,
 } from '../../../shared/channel-summary-types';
 import type { Message } from '../../../shared/message-types';
-
-const NOTICE_META_KEYS = ['chatError', 'chatErrorDetail', 'chatErrorSpeakerName', 'chatSilence', 'chatPass', 'chatVoteResult'] as const;
 
 /** An AI message: the only kind the unread count includes. */
 export function countsAsUnread(message: Pick<Message, 'authorKind' | 'role'>): boolean {
@@ -28,7 +27,7 @@ function noticeMeta(message: Message): ChannelSummaryNoticeMeta | null {
   const meta = message.meta;
   if (meta === null) return null;
   const picked: Record<string, unknown> = {};
-  for (const key of NOTICE_META_KEYS) {
+  for (const key of CHANNEL_SUMMARY_NOTICE_META_KEYS) {
     if (meta[key] !== undefined && meta[key] !== null) picked[key] = meta[key];
   }
   return Object.keys(picked).length > 0 ? (picked as ChannelSummaryNoticeMeta) : null;
