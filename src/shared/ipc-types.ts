@@ -7,7 +7,7 @@ import type { SettingsConfig, SettingsCorruptionInfo } from './config-types';
 import type { Channel } from './channel-types';
 import type { ChannelSummary } from './channel-summary-types';
 import type { LocalAiDetection } from './local-ai-types';
-import type { ChatRoom, ChatRoomMember, CreateChatRoomInput } from './chat-room-types';
+import type { ChatRoom, ChatRoomMember, CreateChatRoomInput, CreateChatRoomParticipant } from './chat-room-types';
 import type { Message } from './message-types';
 import type { ChatVote } from './chat-vote-types';
 import type {
@@ -226,6 +226,15 @@ export type IpcChannelMap = {
     request: { channelId: string };
     response: { members: ChatRoomMember[] };
   };
+  /**
+   * Invites registered AIs into an open room (spec 2026-10-20 7-7). Returns
+   * every member after the invite, by sort order. A refusal throws
+   * `room_invite_rejected:<code>` (`chat-room-invite-types.ts`).
+   */
+  'room:invite': {
+    request: { channelId: string; participants: CreateChatRoomParticipant[] };
+    response: { members: ChatRoomMember[] };
+  };
   'message:append': {
     request: MessageAppendInput;
     response: { message: Message };
@@ -372,6 +381,7 @@ export const LIVE_IPC_CHANNELS = [
   "room:archive",
   "room:delete",
   "room:get-members",
+  "room:invite",
   "dm:list",
   "dm:create",
   "message:append",

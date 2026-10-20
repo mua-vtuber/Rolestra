@@ -28,6 +28,7 @@ import type { IpcChannel } from './ipc-types';
 import { dmChannelSchemas } from './ipc/domains/dm-schemas';
 import { PROVIDER_DISPLAY_NAME_MAX_LENGTH } from './provider-types';
 import { MEMBER_CHARACTER_SHEET_MAX_LENGTH } from './member-profile-types';
+import { CHAT_ROOM_MAX_PARTICIPANTS } from './chat-room-types';
 import { CHAT_USER_MESSAGE_MAX_CHARS } from './chat-message-limits';
 
 export {
@@ -103,6 +104,16 @@ export const criticalChannelSchemas = {
 export const channelArchiveConversationSchema = z.object({
   channelId: z.string().min(1).max(128),
 });
+
+/** Participants of `room:create` and `room:invite` (spec 2026-10-20 7-7): 1..cap, unique providers. */
+const chatRoomParticipantsSchema = z.array(z.object({
+  providerId: z.string().min(1).max(128),
+  personaSource: z.enum(['default', 'custom']),
+  customPersona: z.string().trim().min(1).max(10000).optional(),
+})).min(1).max(CHAT_ROOM_MAX_PARTICIPANTS).refine(
+  (items) => new Set(items.map((item) => item.providerId)).size === items.length,
+  { message: 'room participants must be unique' },
+);
 
 export const messageAppendSchema = z.strictObject({
   channelId: z.string().min(1).max(128),
@@ -230,19 +241,16 @@ export const v3ChannelSchemas = {
   }),
   'room:create': z.object({
     name: z.string().trim().min(1).max(200),
-    participants: z.array(z.object({
-      providerId: z.string().min(1).max(128),
-      personaSource: z.enum(['default', 'custom']),
-      customPersona: z.string().trim().min(1).max(10000).optional(),
-    })).min(1).max(64).refine(
-      (items) => new Set(items.map((item) => item.providerId)).size === items.length,
-      { message: 'room participants must be unique' },
-    ),
+    participants: chatRoomParticipantsSchema,
   }),
   'room:list': z.undefined(),
   'room:archive': z.object({ channelId: z.string().min(1).max(128) }),
   'room:delete': z.object({ channelId: z.string().min(1).max(128) }),
   'room:get-members': z.object({ channelId: z.string().min(1).max(128) }),
+  'room:invite': z.object({
+    channelId: z.string().min(1).max(128),
+    participants: chatRoomParticipantsSchema,
+  }),
   ...dmChannelSchemas,
   'message:append': messageAppendSchema,
   'message:list-by-channel': z.object({

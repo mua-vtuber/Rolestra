@@ -26,6 +26,13 @@ export const CHAT_HISTORY_LIMIT = 50;
  */
 export { CHAT_WHISPER_THREAD_MAX_MESSAGES } from '../../shared/chat-thread-limits';
 
+/**
+ * Most participants one chat room may hold, at creation and after invites
+ * (spec 2026-10-20 7-2). Defined once in `src/shared/chat-room-types.ts`
+ * because the IPC schema checks it too.
+ */
+export { CHAT_ROOM_MAX_PARTICIPANTS } from '../../shared/chat-room-types';
+
 /** A DM failure notice may carry at most this many characters of masked cause. */
 export const DM_ERROR_DETAIL_MAX_CHARS = 160;
 

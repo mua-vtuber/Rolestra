@@ -6,6 +6,7 @@ import { ChannelService } from '../channels/channel-service';
 import { ChannelSummaryRepository } from '../channels/channel-summary-repository';
 import { ChatRoomRepository } from '../channels/chat-room-repository';
 import { ChatRoomService } from '../channels/chat-room-service';
+import { ChatRoomInviteService } from '../channels/chat-room-invite-service';
 import { ChatUserWhisperReplyRepository } from '../channels/chat-user-whisper-reply-repository';
 import { DmChannelService } from '../channels/dm-channel-service';
 import { GeneralChannelRepository } from '../channels/general-channel-repository';
@@ -37,6 +38,8 @@ export interface ChatServices {
   /** Chat list rows and read markers (spec 2026-10-01 R4). */
   channelSummaryRepository: ChannelSummaryRepository;
   chatRoomService: ChatRoomService;
+  /** Invites registered AIs into an open room (spec 2026-10-20 7-8). */
+  chatRoomInviteService: ChatRoomInviteService;
   dmChannelService: DmChannelService;
   /** Global general channel: created on first run only, deletable (spec 2026-10-08 F1). */
   generalChannelService: GeneralChannelService;
@@ -91,8 +94,9 @@ export function createChatServices(arenaRoot: ArenaRootService, chatCliInstructi
         providerRegistry.get(providerId)?.toInfo().skill_overrides ?? null,
     },
   );
+  const chatRoomRepository = new ChatRoomRepository(db, channelRepository);
   const chatRoomService = new ChatRoomService(
-    new ChatRoomRepository(db, channelRepository),
+    chatRoomRepository,
     channelRepository,
     providerRegistry,
     memberProfileService,
@@ -103,6 +107,9 @@ export function createChatServices(arenaRoot: ArenaRootService, chatCliInstructi
       chatRoomService.assertAppendAllowed(channelId);
     },
   });
+  const chatRoomInviteService = new ChatRoomInviteService(
+    chatRoomRepository, providerRegistry, memberProfileService, messageService,
+  );
   void new MemberWarmupService(memberProfileService)
     .warmAll(providerRegistry.listAll().map((provider) => provider.id))
     .catch((err: unknown) => {
@@ -175,6 +182,7 @@ export function createChatServices(arenaRoot: ArenaRootService, chatCliInstructi
     channelService,
     channelSummaryRepository: new ChannelSummaryRepository(db),
     chatRoomService,
+    chatRoomInviteService,
     dmChannelService: new DmChannelService(channelService),
     generalChannelService,
     messageService,

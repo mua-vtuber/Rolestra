@@ -5,7 +5,8 @@ import type { ChatRoom, ChatRoomMember, CreateChatRoomInput } from '../../shared
 import type { Channel } from '../../shared/channel-types';
 import type { MemberProfile } from '../../shared/member-profile-types';
 import { catalogDefaultForNullRole } from '../../shared/permission-set-types';
-import { buildChatPersona } from '../members/persona-builder';
+import { CHAT_ROOM_MAX_PARTICIPANTS } from './chat-limits';
+import { buildRoomMemberSnapshot } from './chat-room-member-snapshot';
 import { ChannelRepository } from './channel-repository';
 import { ChatRoomRepository } from './chat-room-repository';
 
@@ -28,49 +29,19 @@ export class ChatRoomService extends EventEmitter {
   create(input: CreateChatRoomInput): ChatRoom {
     const name = input.name.trim();
     if (!name || name.length > 200) throw new Error('Invalid chat room name');
-    if (input.participants.length < 1 || input.participants.length > 64) {
-      throw new Error('Chat room requires 1 to 64 participants');
+    if (input.participants.length < 1 || input.participants.length > CHAT_ROOM_MAX_PARTICIPANTS) {
+      throw new Error(`Chat room requires 1 to ${CHAT_ROOM_MAX_PARTICIPANTS} participants`);
     }
     const ids = input.participants.map((part) => part.providerId);
     if (new Set(ids).size !== ids.length) throw new Error('Duplicate chat room participant');
 
     const id = randomUUID();
     const createdAt = Date.now();
-    const members: Array<Omit<ChatRoomMember, 'invitedAt'>> = input.participants.map((part, sortOrder) => {
-      const provider = this.providers.get(part.providerId);
-      if (!provider) throw new Error(`Chat room provider not found: ${part.providerId}`);
-      const profile = this.profiles.getProfile(part.providerId);
-      if (part.personaSource !== 'default' && part.personaSource !== 'custom') {
-        throw new Error('Invalid chat room persona source');
-      }
-      const custom = part.customPersona?.trim();
-      if (part.personaSource === 'custom' && !custom) {
-        throw new Error('Custom chat room persona is required');
-      }
-      const characterSheet = part.personaSource === 'custom' ? (custom ?? '') : profile.characterSheet;
-      return {
-        channelId: id,
-        providerId: part.providerId,
-        sortOrder,
-        displayName: provider.displayName,
-        personaSource: part.personaSource,
-        // Pre-F3 snapshot columns (migration 030) — kept for the DB row
-        // shape and migration 034's own backfill, but no longer sourced
-        // from the live profile: `characterSheet` is the sole snapshot
-        // application code reads or writes going forward (spec §F3-3).
-        // `legacyPersona` is always '' for a NEW room — QA defect 1
-        // removed provider:add's `persona` input, so there is no live
-        // legacy value left to snapshot; a pre-F3 provider's real legacy
-        // text, if any, already lives in `providers.persona` (kept, never
-        // read by this path) and was merged into `characterSheet` by
-        // migration 034 for any member profile that existed then.
-        role: '', personality: '', expertise: '', legacyPersona: '',
-        characterSheet,
-        effectivePersona: buildChatPersona({
-          displayName: provider.displayName,
-          characterSheet,
-        }),
-      };
+    const members: Array<Omit<ChatRoomMember, 'invitedAt'>> = input.participants.map((participant, sortOrder) => {
+      const provider = this.providers.get(participant.providerId);
+      if (!provider) throw new Error(`Chat room provider not found: ${participant.providerId}`);
+      const profile = this.profiles.getProfile(participant.providerId);
+      return buildRoomMemberSnapshot({ channelId: id, sortOrder, participant, provider, profile });
     });
     const channel: Channel = {
       id, projectId: null, name, kind: 'user', readOnly: false, createdAt,

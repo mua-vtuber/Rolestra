@@ -435,6 +435,63 @@ describe('MessageService', () => {
     });
   });
 
+  // ── appendNotices (spec 2026-10-20 7-8) ────────────────────────────
+
+  describe('appendNotices', () => {
+    const notice = (channelId: string, content: string) => ({
+      channelId, meetingId: null, authorId: 'system', authorKind: 'system' as const,
+      role: 'system' as const, content,
+    });
+
+    it('appendNotices runs beforeInsert first, stores all rows in one transaction and broadcasts after commit', () => {
+      const { channelId } = makeChannel();
+      const order: string[] = [];
+      messageService.on(MESSAGE_EVENT, (m: Message) => {
+        const stored = Boolean(messageRepo.get(m.id, { kind: 'observer' }));
+        order.push(`event:${m.content}:${String(stored)}`);
+      });
+      const saved = messageService.appendNotices([notice(channelId, 'a'), notice(channelId, 'b')], () => {
+        order.push(`before:${String(db.inTransaction)}`);
+      });
+      expect(order).toEqual(['before:true', 'event:a:true', 'event:b:true']);
+      expect(saved.map((m) => messageRepo.get(m.id, { kind: 'observer' })?.content)).toEqual(['a', 'b']);
+    });
+
+    it('appendNotices broadcasts nothing when beforeInsert throws', () => {
+      const { channelId } = makeChannel();
+      const events: unknown[] = [];
+      messageService.on(MESSAGE_EVENT, (m: Message) => events.push(m));
+      expect(() => messageService.appendNotices([notice(channelId, 'a')], () => { throw new Error('boom'); }))
+        .toThrow('boom');
+      expect(events).toEqual([]);
+      expect(messageService.listByChannel(channelId, {}, { kind: 'observer' })).toEqual([]);
+    });
+
+    it('appendNotices rolls back beforeInsert writes and earlier rows when a later row fails', () => {
+      const { channelId } = makeChannel();
+      const events: unknown[] = [];
+      messageService.on(MESSAGE_EVENT, (m: Message) => events.push(m));
+      const bad = { ...notice(channelId, 'b'), authorKind: 'member' as const, authorId: 'no-such-provider' };
+      expect(() => messageService.appendNotices([notice(channelId, 'a'), bad], () => {
+        db.prepare("INSERT INTO providers (id, display_name, kind, config_json, created_at, updated_at) VALUES ('tx', 'tx', 'api', '{}', 1, 1)").run();
+      })).toThrow(AuthorTriggerError);
+      expect(events).toEqual([]);
+      expect(messageService.listByChannel(channelId, {}, { kind: 'observer' })).toEqual([]);
+      expect(db.prepare("SELECT id FROM providers WHERE id = 'tx'").get()).toBeUndefined();
+    });
+
+    it('appendNotices checks the room guard for every input before running anything', () => {
+      const { channelId } = makeChannel();
+      const guarded = new MessageService(messageRepo, {
+        assertAppendAllowed: (id) => { if (id === 'closed') throw new Error(`Chat room archived: ${id}`); },
+      });
+      const before = vi.fn();
+      expect(() => guarded.appendNotices([notice(channelId, 'a'), notice('closed', 'b')], before))
+        .toThrow('Chat room archived: closed');
+      expect(before).not.toHaveBeenCalled();
+    });
+  });
+
   // ── listByChannel ──────────────────────────────────────────────────
 
   describe('listByChannel', () => {

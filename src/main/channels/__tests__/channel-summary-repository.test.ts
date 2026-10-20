@@ -198,6 +198,18 @@ describe('ChannelSummaryRepository — unread count and read marker', () => {
     expect(byId(new ChannelSummaryRepository(db).listSummaries([]), 'room-1').unreadCount).toBe(2);
   });
 
+  it('does not count an invite notice as unread and carries it as a notice (spec 2026-10-20 7-9)', () => {
+    seedRoom();
+    const repo = new ChannelSummaryRepository(db);
+    const unreadBefore = byId(repo.listSummaries(GENERAL_PARTICIPANTS), 'room-1').unreadCount;
+    message('room-1', { id: 'inv', author: 'system', kind: 'system', role: 'system', content: 'member_invited',
+      meta: { chatMemberInvited: { providerId: 'p9', displayName: 'Nine' } } });
+    const summary = byId(repo.listSummaries(GENERAL_PARTICIPANTS), 'room-1');
+    expect(summary.unreadCount).toBe(unreadBefore);
+    expect(summary.lastMessage).toMatchObject({ id: 'inv', content: 'member_invited' });
+    expect(summary.lastMessage?.notice).toEqual({ chatMemberInvited: { providerId: 'p9', displayName: 'Nine' } });
+  });
+
   it('marks read up to a message, and only messages after it count again', () => {
     seedRoom();
     const repo = new ChannelSummaryRepository(db);

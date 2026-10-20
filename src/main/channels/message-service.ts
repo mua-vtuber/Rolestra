@@ -44,9 +44,10 @@
  *   WANT to surface (someone bypassed this service).
  *
  * Transactions:
- *   `append` is a single INSERT — SQLite auto-commits, no explicit
- *   transaction needed. The FTS5 `ai` trigger fires in the same implicit
- *   transaction so the index stays in sync for free.
+ *   `append` and `appendNotices` share one write path (`appendRows`) that
+ *   inserts inside one explicit transaction, together with the caller's
+ *   hook. The FTS5 `ai` trigger fires in the same transaction so the index
+ *   stays in sync for free.
  */
 
 import { EventEmitter } from 'node:events';
@@ -343,16 +344,43 @@ export class MessageService extends EventEmitter {
    * `'message'` event goes out only after the transaction committed.
    */
   append(input: AppendMessageInput, withinTransaction?: (message: Message) => void): Message {
-    this.roomGuard?.assertAppendAllowed(input.channelId);
-    // (1) Literal guard — cheap, runs before we touch SQLite.
-    if (
-      input.authorKind === 'user' &&
-      input.authorId !== USER_AUTHOR_LITERAL
-    ) {
-      throw new UserAuthorMismatchError(input.authorId);
-    }
+    const [message] = this.appendRows([input], {
+      afterInsert: withinTransaction ? (saved) => withinTransaction(saved[0]) : undefined,
+    });
+    return message;
+  }
 
-    const message: Message = {
+  /**
+   * Stores several observer notices together (spec 2026-10-20 7-8: one
+   * invite notice per invited AI). The room guard and the author checks run
+   * for every input first; then, in ONE SQLite transaction, `beforeInsert`
+   * runs and the rows are inserted in order. A throw anywhere rolls back
+   * `beforeInsert`'s writes and every row. A `'message'` event goes out for
+   * each row, in order, only after the transaction committed.
+   *
+   * @throws {UserAuthorMismatchError} / {@link AuthorTriggerError} as `append`.
+   */
+  appendNotices(inputs: AppendMessageInput[], beforeInsert: () => void): Message[] {
+    return this.appendRows(inputs, { beforeInsert });
+  }
+
+  /**
+   * The one write path of `append` and `appendNotices`: validate every input,
+   * insert the rows in one transaction (hooks inside it), translate the author
+   * trigger error, log each row, then broadcast each row after commit.
+   */
+  private appendRows(
+    inputs: AppendMessageInput[],
+    hooks: { beforeInsert?: () => void; afterInsert?: (messages: Message[]) => void },
+  ): Message[] {
+    for (const input of inputs) {
+      this.roomGuard?.assertAppendAllowed(input.channelId);
+      // Literal guard — cheap, runs before we touch SQLite.
+      if (input.authorKind === 'user' && input.authorId !== USER_AUTHOR_LITERAL) {
+        throw new UserAuthorMismatchError(input.authorId);
+      }
+    }
+    const messages: Message[] = inputs.map((input) => ({
       id: randomUUID(),
       channelId: input.channelId,
       meetingId: input.meetingId ?? null,
@@ -363,54 +391,54 @@ export class MessageService extends EventEmitter {
       meta: input.meta ?? null,
       createdAt: Date.now(),
       visibility: 'public',
-    };
+    }));
 
+    // The row being inserted when a trigger fires, for the error translation.
+    const progress: { inserting: Message | null } = { inserting: null };
     try {
-      if (withinTransaction) {
-        this.repo.transaction(() => {
+      this.repo.transaction(() => {
+        hooks.beforeInsert?.();
+        for (const message of messages) {
+          progress.inserting = message;
           this.repo.insert(message);
-          withinTransaction(message);
-        });
-      } else {
-        this.repo.insert(message);
-      }
+        }
+        progress.inserting = null;
+        hooks.afterInsert?.(messages);
+      });
     } catch (err) {
       const phrase = asAuthorTriggerError(err);
-      if (phrase !== null) {
-        throw new AuthorTriggerError(
-          input.authorKind,
-          input.authorId,
-          phrase,
-        );
+      const failed = progress.inserting;
+      if (phrase !== null && failed !== null) {
+        throw new AuthorTriggerError(failed.authorKind, failed.authorId, phrase);
       }
       throw err;
     }
 
-    // Dogfooding visibility (R12): a one-line breadcrumb every time a
-    // message lands. Lets a dev tail `npm run dev` and confirm "the user
-    // typed → IPC fired → row was inserted", separately from the
-    // separate question of "did a meeting actually start". `info` keeps
-    // it out of warn/error visual noise.
-    tryGetLogger()?.info({
-      component: 'message',
-      action: 'append',
-      result: 'success',
-      metadata: {
-        messageId: message.id,
-        channelId: message.channelId,
-        meetingId: message.meetingId,
-        authorKind: message.authorKind,
-        authorId: message.authorId,
-        role: message.role,
-        contentLength:
-          typeof message.content === 'string' ? message.content.length : -1,
-      },
-    });
-
+    for (const message of messages) {
+      // Dogfooding visibility (R12): a one-line breadcrumb every time a
+      // message lands. Lets a dev tail `npm run dev` and confirm "the user
+      // typed → IPC fired → row was inserted", separately from the
+      // separate question of "did a meeting actually start". `info` keeps
+      // it out of warn/error visual noise.
+      tryGetLogger()?.info({
+        component: 'message',
+        action: 'append',
+        result: 'success',
+        metadata: {
+          messageId: message.id,
+          channelId: message.channelId,
+          meetingId: message.meetingId,
+          authorKind: message.authorKind,
+          authorId: message.authorId,
+          role: message.role,
+          contentLength: typeof message.content === 'string' ? message.content.length : -1,
+        },
+      });
+    }
     // Listener failures must not rewrite the contract of `append()`
     // ("row is saved, you get the Message back"); see `broadcast`.
-    this.broadcast(message);
-    return message;
+    for (const message of messages) this.broadcast(message);
+    return messages;
   }
 
   /**

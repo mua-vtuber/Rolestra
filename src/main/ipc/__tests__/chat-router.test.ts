@@ -19,6 +19,8 @@ import { setChatPassServiceAccessor } from '../handlers/chat-pass-handler';
 import { setChatRoundStateAccessor } from '../handlers/chat-round-handler';
 import { setDmChannelServiceAccessor, setGeneralChannelServiceAccessor } from '../handlers/channel-handler';
 import { setUserWhisperServiceAccessor } from '../handlers/chat-user-whisper-handler';
+import { setChatRoomInviteServiceAccessor } from '../handlers/room-handler';
+import { CHAT_ROOM_MAX_PARTICIPANTS } from '../../../shared/chat-room-types';
 import { ChatPassService } from '../../channels/chat-pass-service';
 import { UserWhisperService } from '../../channels/user-whisper-service';
 
@@ -53,7 +55,7 @@ describe('live chat IPC registrations', () => {
     expect([...registered.keys()].sort()).toEqual([...LIVE_IPC_CHANNELS].sort());
     for (const channel of [
       'channel:get-global-general', 'dm:create', 'message:append',
-      'provider:add', 'config:set-secret', 'opinion:toggleLightVote',
+      'provider:add', 'config:set-secret', 'opinion:toggleLightVote', 'room:invite',
     ]) {
       expect(registered.has(channel)).toBe(true);
     }
@@ -170,6 +172,27 @@ describe('live chat IPC registrations', () => {
       { channelId: 'room', recipientId: 'ai-1', recipientName: 'Ari', content: 'psst' },
       expect.any(Function),
     );
+  });
+
+  it('routes room:invite after the chat channel check and validates its payload (spec 2026-10-20 7-7)', async () => {
+    const invite = vi.fn(() => []);
+    setChatRoomInviteServiceAccessor(() => ({ invite }) as never);
+    const roomsWith = (id: string) => ({ get: (channelId: string) => (channelId === id ? { archivedAt: null } : null) });
+    registerIpcHandlers({
+      get: (id: string) => ({ ...channels.get(id), projectId: null }) as Channel,
+    }, opinions as never, roomsWith('room') as never);
+    const call = (data: unknown) => registered.get('room:invite')!(null, { meta, data });
+    const one = [{ providerId: 'p1', personaSource: 'default' }];
+
+    await expect(call({ channelId: 'room', participants: one })).resolves.toEqual({ members: [] });
+    expect(invite).toHaveBeenCalledWith('room', one);
+    await expect(call({ channelId: 'room', participants: [] })).rejects.toThrow();
+    await expect(call({ channelId: 'room', participants: [...one, ...one] })).rejects.toThrow();
+    const tooMany = Array.from({ length: CHAT_ROOM_MAX_PARTICIPANTS + 1 }, (_, n) =>
+      ({ providerId: `p${n}`, personaSource: 'default' }));
+    await expect(call({ channelId: 'room', participants: tooMany })).rejects.toThrow();
+    await expect(call({ channelId: 'work', participants: one })).rejects.toThrow('Chat channel not found');
+    expect(invite).toHaveBeenCalledTimes(1);
   });
 
   it('marks only chat channels read and searches every chat conversation (spec 2026-10-01 R4/R2)', async () => {

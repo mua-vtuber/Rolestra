@@ -19,7 +19,7 @@ import { ChatPassService } from '../channels/chat-pass-service';
 import { UserWhisperService } from '../channels/user-whisper-service';
 import { providerRegistry } from '../providers/registry';
 import type { DmAutoResponder } from '../channels/dm-auto-responder';
-import { setChatRoomServiceAccessor } from '../ipc/handlers/room-handler';
+import { setChatRoomInviteServiceAccessor, setChatRoomServiceAccessor } from '../ipc/handlers/room-handler';
 import { setNotificationServiceAccessor } from '../ipc/handlers/notification-handler';
 import { setOpinionServiceAccessor, setChatVoteServiceAccessor } from '../ipc/handlers/opinion-handler';
 import { setStreamBridgeInstance } from '../streams/stream-bridge-accessor';
@@ -54,6 +54,7 @@ export function wireChatAccessors(
   setUserWhisperServiceAccessor(() => userWhisperService);
   setChatRoundStateAccessor(() => responder);
   setChatRoomServiceAccessor(() => services.chatRoomService);
+  setChatRoomInviteServiceAccessor(() => services.chatRoomInviteService);
   setOpinionServiceAccessor(() => services.opinionService);
   setChatVoteServiceAccessor(() => services.chatVoteService);
   setMemberProfileServiceAccessor(() => services.memberProfileService);

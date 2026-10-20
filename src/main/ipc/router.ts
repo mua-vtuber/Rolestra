@@ -30,7 +30,7 @@ import {
 import { handleChannelListSummaries, handleChannelMarkRead } from './handlers/channel-summary-handler';
 import {
   handleRoomCreate, handleRoomList, handleRoomArchive,
-  handleRoomDelete, handleRoomGetMembers,
+  handleRoomDelete, handleRoomGetMembers, handleRoomInvite,
 } from './handlers/room-handler';
 import {
   handleMessageAppend, handleMessageListByChannel, handleMessageSearch,
@@ -199,6 +199,10 @@ export function registerIpcHandlers(
   handle('room:archive', (data) => handleRoomArchive(data));
   handle('room:delete', (data) => handleRoomDelete(data));
   handle('room:get-members', (data) => handleRoomGetMembers(data));
+  handle('room:invite', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleRoomInvite(data);
+  });
   handle('dm:list', () => handleDmList());
   handle('dm:create', (data) => handleDmCreate(data));
 

@@ -11,6 +11,7 @@
  */
 import type {
   ChatErrorCode,
+  ChatMemberInvitedNotice,
   ChatSilenceNotice,
   MessageAuthorKind,
   MessageRole,
@@ -39,6 +40,8 @@ export interface ChannelSummaryNoticeMeta {
   chatSilence?: ChatSilenceNotice;
   chatPass?: typeof CHAT_PASS_CODE;
   chatVoteResult?: ChatVoteResult;
+  /** Invite notice (spec 2026-10-20 7-9): the invited AI and its snapshot name. */
+  chatMemberInvited?: ChatMemberInvitedNotice;
 }
 
 export interface ChannelSummaryLastMessage {

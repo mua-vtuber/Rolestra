@@ -5,6 +5,13 @@ export interface ChatRoom extends Channel {
   archivedAt: number | null;
 }
 
+/**
+ * Most participants one chat room may hold, at creation and after invites
+ * (spec 2026-10-20 7-2). Shared because the IPC schema and the main services
+ * both check it; `src/main/channels/chat-limits.ts` lists it for main.
+ */
+export const CHAT_ROOM_MAX_PARTICIPANTS = 64;
+
 export type ChatRoomPersonaSource = 'default' | 'custom';
 
 export interface CreateChatRoomParticipant {

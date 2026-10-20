@@ -77,7 +77,7 @@ const PARTICIPANTS_SQL = `
 
 const NOTICE_META_KEYS = [
   'chatError', 'chatErrorDetail', 'chatErrorCause', 'chatErrorCauseDetail', 'chatErrorSpeakerName',
-  'chatSilence', 'chatPass', 'chatVoteResult',
+  'chatSilence', 'chatPass', 'chatVoteResult', 'chatMemberInvited',
 ] as const;
 
 function summaryKind(row: SummaryRow): ChannelSummaryKind {

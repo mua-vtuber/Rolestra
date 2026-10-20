@@ -5,6 +5,7 @@
 import Database from 'better-sqlite3';
 import { vi } from 'vitest';
 import type { Channel } from '../../../shared/channel-types';
+import type { ChatRoomMember } from '../../../shared/chat-room-types';
 import type { Message } from '../../../shared/message-types';
 import type { StreamChatActivityPayload, StreamChatRoundPayload } from '../../../shared/stream-events';
 import type { MemberProfile } from '../../../shared/member-profile-types';
@@ -15,6 +16,7 @@ import { migrations } from '../../database/migrations';
 import { insertProvider } from '../../database/__tests__/_helpers';
 import { ChannelRepository } from '../channel-repository';
 import { ChannelService } from '../channel-service';
+import { ChatRoomInviteService } from '../chat-room-invite-service';
 import { ChatRoomRepository } from '../chat-room-repository';
 import { ChatRoomService } from '../chat-room-service';
 import { ChatSessionCoordinator } from '../chat-session-coordinator';
@@ -130,6 +132,8 @@ export interface ChatRuntime {
   observer(channelId: string): Message[];
   script(providerId: string, ...steps: ModelStep[]): void;
   createRoom(name: string, providerIds: string[]): Channel;
+  /** Invites AIs with their default persona through the real invite service (spec 2026-10-20 7-8). */
+  invite(channel: Channel, providerIds: string[]): ChatRoomMember[];
   /** Appends a real user row, then runs the responder for it. */
   sendUser(channel: Channel, content: string): Promise<void>;
   /**
@@ -225,11 +229,12 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   } as MemberProfile) };
   const channelRepository = new ChannelRepository(db);
   const channels = new ChannelService(channelRepository);
-  const rooms = new ChatRoomService(new ChatRoomRepository(db, channelRepository),
-    channelRepository, providerLookup, profiles);
+  const roomRepository = new ChatRoomRepository(db, channelRepository);
+  const rooms = new ChatRoomService(roomRepository, channelRepository, providerLookup, profiles);
   const messages = new MessageService(new MessageRepository(db), {
     assertAppendAllowed: (channelId) => rooms.assertAppendAllowed(channelId),
   });
+  const invites = new ChatRoomInviteService(roomRepository, providerLookup, profiles, messages);
   const userReplies = new ChatUserWhisperReplyRepository(db);
   const buildResponder = (): { coordinator: ChatSessionCoordinator; responder: DmAutoResponder } => {
     const coordinator = new ChatSessionCoordinator(new ChatSessionRepository(db),
@@ -318,6 +323,10 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
     createRoom(name: string, providerIds: string[]): Channel {
       return rooms.create({ name, participants: providerIds.map((providerId) => ({
         providerId, personaSource: 'default' as const })) });
+    },
+    invite(channel: Channel, providerIds: string[]): ChatRoomMember[] {
+      return invites.invite(channel.id, providerIds.map((providerId) => ({
+        providerId, personaSource: 'default' as const })));
     },
     sendUser(channel: Channel, content: string): Promise<void> {
       const message = messages.append({ channelId: channel.id, meetingId: null,

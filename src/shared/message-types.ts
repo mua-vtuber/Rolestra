@@ -139,11 +139,30 @@ export function isChatPassMessage(message: Pick<Message, 'authorKind' | 'role' |
 }
 
 /**
+ * 초대 알림 코드 (spec 2026-10-20 7-9). 방에 AI 를 초대하면 한 명마다 관전자 전용
+ * system 행 하나를 저장한다. `content` 에는 이 코드만, `meta.chatMemberInvited` 에는
+ * 초대한 AI 의 id 와 초대 순간 스냅샷 이름을 담는다. 문장은 화면이 번역으로 만든다.
+ */
+export const CHAT_MEMBER_INVITED_CODE = 'member_invited' as const;
+
+/** 초대 알림의 meta: 초대한 AI 와 초대 순간 방 스냅샷 이름. */
+export interface ChatMemberInvitedNotice {
+  providerId: string;
+  displayName: string;
+}
+
+export function isChatMemberInvitedMessage(message: Pick<Message, 'authorKind' | 'role' | 'meta'>): boolean {
+  const notice = message.meta?.chatMemberInvited;
+  return message.authorKind === 'system' && message.role === 'system' &&
+    notice != null && typeof notice.providerId === 'string' && typeof notice.displayName === 'string';
+}
+
+/**
  * 관전자 전용 알림을 표시하는 meta 키. 이 키가 있는 system 행은 사람 화면에만
  * 보이고 어떤 모델 입력에도 들어가지 않는다. main 의 SQL 정책
  * (`message-visibility.ts`) 과 renderer 의 알림 표시가 같은 목록을 쓴다.
  */
-export const OBSERVER_NOTICE_META_KEYS = ['chatError', 'chatSilence'] as const;
+export const OBSERVER_NOTICE_META_KEYS = ['chatError', 'chatSilence', 'chatMemberInvited'] as const;
 
 export function isObserverNotice(message: Pick<Message, 'role' | 'meta'>): boolean {
   const meta = message.meta;
@@ -211,6 +230,11 @@ export interface MessageMeta {
   chatPass?: typeof CHAT_PASS_CODE;
   /** A user-shared public tally, rendered as a notice and visible to models. */
   chatVoteResult?: ChatVoteResult;
+  /**
+   * 초대 알림 (role='system', spec 2026-10-20 7-9). 관전자 화면에만 보이고 어떤
+   * 모델 입력에도 들어가지 않는다. {@link CHAT_MEMBER_INVITED_CODE} 를 `content` 로 쓴다.
+   */
+  chatMemberInvited?: ChatMemberInvitedNotice;
   [k: string]: unknown;
 }
 
