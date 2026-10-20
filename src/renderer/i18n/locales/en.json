@@ -590,6 +590,7 @@
     "personaFor": "Room persona for {{name}}",
     "personaSnapshotHint": "Personas are saved when this room is created. Later changes to app defaults will not affect this room.",
     "personaSource": "Persona",
+    "personaTooLong": "A room-only persona can be up to {{max}} characters. It is {{length}} now; please shorten it.",
     "readOnly": "This room is archived. You can read or search its history.",
     "snapshotReadOnly": "These character settings were saved when this room was created."
   },

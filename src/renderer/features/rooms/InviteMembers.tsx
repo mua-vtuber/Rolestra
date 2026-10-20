@@ -10,6 +10,8 @@
  * read of either list is shown as an error with its cause — never as an
  * empty list. A refusal from main (`room_invite_rejected:<code>`) reads as
  * that code's sentence; any other failure keeps the dialog and its choice.
+ * After an `already_member` or `name_in_use` refusal the room's members are
+ * read again, so the candidate list matches the room the refusal saw.
  */
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
@@ -60,31 +62,41 @@ function failureText(t: TFunction, failure: InviteFailure): string {
   }
 }
 
+/** Refusals that mean the room's member list changed since it was read. */
+const STALE_MEMBER_REFUSALS: ReadonlySet<InviteFailure> = new Set(['already_member', 'name_in_use']);
+
 /**
- * Reads the room's member snapshots while the dialog is open. A result is
- * kept with the room it belongs to, so another room reads as loading until
- * its own answer arrives.
+ * Reads the room's member snapshots while the dialog is open, again whenever
+ * `readCount` changes. A result is kept with the room and read it belongs
+ * to, so another room — or a newer read — shows as loading until its own
+ * answer arrives.
  */
-function useRoomMembers(open: boolean, channelId: string): RoomMembersState {
-  const [loaded, setLoaded] = useState<{ channelId: string; state: RoomMembersState } | null>(null);
+function useRoomMembers(open: boolean, channelId: string, readCount: number): RoomMembersState {
+  const [loaded, setLoaded] = useState<
+    { channelId: string; readCount: number; state: RoomMembersState } | null
+  >(null);
   useEffect(() => {
     if (!open) return undefined;
     let cancelled = false;
     invoke('room:get-members', { channelId }).then(
-      ({ members }) => { if (!cancelled) setLoaded({ channelId, state: { status: 'ready', members } }); },
+      ({ members }) => {
+        if (!cancelled) setLoaded({ channelId, readCount, state: { status: 'ready', members } });
+      },
       (reason: unknown) => {
-        if (!cancelled) setLoaded({ channelId, state: { status: 'failed', cause: causeOf(reason) } });
+        if (!cancelled) setLoaded({ channelId, readCount, state: { status: 'failed', cause: causeOf(reason) } });
       },
     );
     return () => { cancelled = true; };
-  }, [open, channelId]);
-  return loaded !== null && loaded.channelId === channelId ? loaded.state : LOADING;
+  }, [open, channelId, readCount]);
+  return loaded !== null && loaded.channelId === channelId && loaded.readCount === readCount
+    ? loaded.state : LOADING;
 }
 
 export function InviteMembers({ open, channelId, onOpenChange }: InviteMembersProps): ReactElement {
   const { t } = useTranslation();
   const { members: registered, error: registeredError } = useMembers();
-  const room = useRoomMembers(open, channelId);
+  const [roomReadCount, setRoomReadCount] = useState(0);
+  const room = useRoomMembers(open, channelId, roomReadCount);
   const [participants, setParticipants] = useState<Record<string, ParticipantDraft>>({});
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<InviteFailure | null>(null);
@@ -120,7 +132,9 @@ export function InviteMembers({ open, channelId, onOpenChange }: InviteMembersPr
       await notifyChannelsChanged();
       onOpenChange(false);
     } catch (reason) {
-      setFailure(roomInviteRejectionOf(reason) ?? 'unknown');
+      const nextFailure = roomInviteRejectionOf(reason) ?? 'unknown';
+      setFailure(nextFailure);
+      if (STALE_MEMBER_REFUSALS.has(nextFailure)) setRoomReadCount((count) => count + 1);
     } finally {
       submitting.current = false;
       setPending(false);

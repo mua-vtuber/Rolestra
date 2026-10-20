@@ -29,7 +29,7 @@ import { dmChannelSchemas } from './ipc/domains/dm-schemas';
 import { PROVIDER_DISPLAY_NAME_MAX_LENGTH } from './provider-types';
 import { MEMBER_CHARACTER_SHEET_MAX_LENGTH } from './member-profile-types';
 import { APP_LOCALES } from './locale-types';
-import { CHAT_ROOM_MAX_PARTICIPANTS } from './chat-room-types';
+import { CHAT_ROOM_MAX_PARTICIPANTS, ROOM_CUSTOM_PERSONA_MAX_CHARS } from './chat-room-types';
 import { CHAT_USER_MESSAGE_MAX_CHARS } from './chat-message-limits';
 
 export {
@@ -106,7 +106,7 @@ export const criticalChannelSchemas = {
 const chatRoomParticipantsSchema = z.array(z.object({
   providerId: z.string().min(1).max(128),
   personaSource: z.enum(['default', 'custom']),
-  customPersona: z.string().trim().min(1).max(10000).optional(),
+  customPersona: z.string().trim().min(1).max(ROOM_CUSTOM_PERSONA_MAX_CHARS).optional(),
 })).min(1).max(CHAT_ROOM_MAX_PARTICIPANTS).refine(
   (items) => new Set(items.map((item) => item.providerId)).size === items.length,
   { message: 'room participants must be unique' },

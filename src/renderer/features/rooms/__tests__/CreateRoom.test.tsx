@@ -3,10 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CreateRoom } from '../CreateRoom';
 import { i18next } from '../../../i18n';
+import { ROOM_CUSTOM_PERSONA_MAX_CHARS } from '../../../../shared/chat-room-types';
 
 vi.mock('../../../hooks/use-members', () => ({ useMembers: () => ({ members: [
   { providerId: 'ai-a', displayName: 'Alice', characterSheet: 'Role: Detective\nPersonality: Calm' },
   { providerId: 'ai-b', displayName: 'Bob', characterSheet: 'Role: Writer\nPersonality: Curious' },
+  // A character sheet may hold up to 20000 chars, twice the room-only limit.
+  { providerId: 'ai-long', displayName: 'Long', characterSheet: 'y'.repeat(20000) },
 ] }) }));
 vi.mock('../../../hooks/channel-invalidation-bus', () => ({ notifyChannelsChanged: vi.fn(async () => {}) }));
 
@@ -33,6 +36,26 @@ describe('CreateRoom', () => {
         { providerId: 'ai-b', personaSource: 'custom', customPersona: 'A cheerful witness' },
       ],
     });
+  });
+
+  it('blocks creation with a visible reason when a prefilled room-only persona is over the limit', async () => {
+    await i18next.changeLanguage('ko');
+    const invoke = vi.fn(async () => ({ room: { id: 'room-1' } }));
+    vi.stubGlobal('arena', { invoke });
+    render(<CreateRoom open onOpenChange={() => {}} onCreated={() => {}} />);
+    fireEvent.change(screen.getByTestId('room-create-name'), { target: { value: 'Long' } });
+    fireEvent.click(screen.getByTestId('room-participant-ai-long'));
+    expect(screen.getByTestId('room-create-submit').hasAttribute('disabled')).toBe(false);
+    fireEvent.change(screen.getByTestId('room-persona-source-ai-long'), { target: { value: 'custom' } });
+    expect(screen.getByTestId('room-persona-too-long-ai-long').textContent)
+      .toBe(i18next.t('rooms.personaTooLong', { max: ROOM_CUSTOM_PERSONA_MAX_CHARS, length: 20000 }));
+    expect(screen.getByTestId('room-persona-text-ai-long').getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByTestId('room-create-submit').hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByTestId('room-create-submit'));
+    expect(invoke).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId('room-persona-text-ai-long'), { target: { value: 'Short persona' } });
+    expect(screen.queryByTestId('room-persona-too-long-ai-long')).toBeNull();
+    expect(screen.getByTestId('room-create-submit').hasAttribute('disabled')).toBe(false);
   });
 
   it('keeps the draft after registration failure and blocks empty custom persona', async () => {

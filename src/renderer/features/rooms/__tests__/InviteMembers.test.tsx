@@ -16,7 +16,9 @@ import type { UseMembersResult } from '../../../hooks/use-members';
 import {
   ROOM_INVITE_REJECTION_CODES, roomInviteRejectedMessage,
 } from '../../../../shared/chat-room-invite-types';
-import { CHAT_ROOM_MAX_PARTICIPANTS, type ChatRoomMember } from '../../../../shared/chat-room-types';
+import {
+  CHAT_ROOM_MAX_PARTICIPANTS, ROOM_CUSTOM_PERSONA_MAX_CHARS, type ChatRoomMember,
+} from '../../../../shared/chat-room-types';
 import type { MemberView, WorkStatus } from '../../../../shared/member-profile-types';
 
 let membersResult: UseMembersResult;
@@ -43,6 +45,7 @@ function mockMembers(list: MemberView[]): void {
 }
 
 let roomMembers: Promise<{ members: ChatRoomMember[] }>;
+let roomMemberReads = 0;
 function mockRoomMembers(list: ChatRoomMember[]): void { roomMembers = Promise.resolve({ members: list }); }
 function mockRoomMembersRejects(): void { roomMembers = Promise.reject(new Error('database locked')); }
 
@@ -51,12 +54,13 @@ const invokeInvite = vi.fn(async (_channel: string, _data: unknown) => ({ member
 beforeEach(async () => {
   await i18next.changeLanguage('ko');
   invokeInvite.mockClear();
+  roomMemberReads = 0;
   vi.mocked(notifyChannelsChanged).mockClear();
   mockMembers([view('p1', 'Ann'), view('p3', 'Cid'), view('p4', ' BOB ')]);
   mockRoomMembers([snap('p1', 'Ann'), snap('gone', 'bob')]);
   vi.stubGlobal('arena', { platform: 'linux', onStream: () => () => {}, invoke: vi.fn(async (channel: string, data: unknown) => {
     switch (channel) {
-      case 'room:get-members': return roomMembers;
+      case 'room:get-members': roomMemberReads += 1; return roomMembers;
       case 'room:invite': return invokeInvite(channel, data);
       default: throw new Error(`unexpected IPC: ${channel}`);
     }
@@ -148,6 +152,46 @@ describe('InviteMembers', () => {
       .toBe(ko.rooms.invite.rejected[code].replace('{{max}}', String(CHAT_ROOM_MAX_PARTICIPANTS)));
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(notifyChannelsChanged).not.toHaveBeenCalled();
+  });
+
+  it.each(['already_member', 'name_in_use'] as const)(
+    'reads the room members again after a %s refusal so the candidates match the room', async (code) => {
+      invokeInvite.mockImplementationOnce(async () => {
+        // The room changed after the dialog read it: Cid joined meanwhile.
+        mockRoomMembers([snap('p1', 'Ann'), snap('gone', 'bob'), snap('p3', 'Cid')]);
+        throw new Error(`Error invoking remote method: ${roomInviteRejectedMessage(code)}`);
+      });
+      await chooseAndSubmit('p3');
+      expect(await screen.findByTestId('room-invite-error')).toBeTruthy();
+      await waitFor(() => expect(roomMemberReads).toBe(2));
+      await waitFor(() => expect(screen.queryByTestId('room-invite-participant-p3')).toBeNull());
+      // Only the name-in-use AI is left, and it cannot be chosen.
+      expect(isDisabled(screen.getByTestId('room-invite-participant-p4'))).toBe(true);
+      expect(isDisabled(screen.getByTestId('room-invite-submit'))).toBe(true);
+    });
+
+  it('does not re-read the room members after an unrelated failure', async () => {
+    invokeInvite.mockRejectedValueOnce(new Error('disk full'));
+    await chooseAndSubmit('p3');
+    expect(await screen.findByTestId('room-invite-error')).toBeTruthy();
+    expect(roomMemberReads).toBe(1);
+  });
+
+  it('blocks submit with a visible reason when the prefilled room-only persona is over the limit', async () => {
+    mockMembers([view('p1', 'Ann'), { ...view('p3', 'Cid'), characterSheet: 'x'.repeat(ROOM_CUSTOM_PERSONA_MAX_CHARS + 5) }]);
+    render(<InviteMembers open channelId="room" onOpenChange={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('room-invite-participant-p3'));
+    expect(isDisabled(screen.getByTestId('room-invite-submit'))).toBe(false);
+    fireEvent.change(screen.getByTestId('room-invite-persona-source-p3'), { target: { value: 'custom' } });
+    expect(screen.getByTestId('room-invite-persona-too-long-p3').textContent).toBe(i18next.t('rooms.personaTooLong', {
+      max: ROOM_CUSTOM_PERSONA_MAX_CHARS, length: ROOM_CUSTOM_PERSONA_MAX_CHARS + 5,
+    }));
+    expect(isDisabled(screen.getByTestId('room-invite-submit'))).toBe(true);
+    fireEvent.change(screen.getByTestId('room-invite-persona-text-p3'), {
+      target: { value: 'x'.repeat(ROOM_CUSTOM_PERSONA_MAX_CHARS) },
+    });
+    expect(screen.queryByTestId('room-invite-persona-too-long-p3')).toBeNull();
+    expect(isDisabled(screen.getByTestId('room-invite-submit'))).toBe(false);
   });
 
   it('shows the general failure for an unknown error and keeps the dialog open with the choice', async () => {

@@ -12,6 +12,13 @@ export interface ChatRoom extends Channel {
  */
 export const CHAT_ROOM_MAX_PARTICIPANTS = 64;
 
+/**
+ * Longest room-only persona text, counted after trimming. The IPC schema of
+ * `room:create` / `room:invite` enforces it and the participant picker
+ * blocks the dialog with a visible reason before sending.
+ */
+export const ROOM_CUSTOM_PERSONA_MAX_CHARS = 10000;
+
 export type ChatRoomPersonaSource = 'default' | 'custom';
 
 /**
