@@ -9,7 +9,7 @@ import type { Channel } from '../../../shared/channel-types';
 import { userWhisperReplyHint } from '../chat-whisper-output';
 import { UserWhisperRejectedError } from '../user-whisper-service';
 import {
-  createChatRuntime, hang, hintOf, privateReply, publicReply, type ChatRuntime, type ModelStep,
+  createChatRuntime, hang, hintOf, insertLegacyGeneralRow, privateReply, publicReply, type ChatRuntime, type ModelStep,
 } from './chat-runtime-harness';
 
 let runtime: ChatRuntime | null = null;
@@ -39,16 +39,11 @@ type Setup = (rt: ChatRuntime) => { channel: Channel; recipient: string };
 
 describe('UserWhisperService.send refusals', () => {
   it.each<[string, Setup, string]>([
-    ['the general channel', (rt) => ({ channel: rt.general.provisionOnFirstRun()!, recipient: 'x' }), 'not_room'],
+    ['a system_general row', (rt) => ({ channel: insertLegacyGeneralRow(rt.db, 'general'), recipient: 'x' }), 'not_room'],
     ['a DM', (rt) => ({ channel: rt.channels.createDm('x'), recipient: 'x' }), 'not_room'],
     ['an archived room', (rt) => {
       const room = rt.createRoom('Room', ['x', 'y']);
       rt.rooms.archive(room.id);
-      return { channel: room, recipient: 'x' };
-    }, 'room_archived'],
-    ['a room whose archive is in progress', (rt) => {
-      const room = rt.createRoom('Room', ['x', 'y']);
-      vi.spyOn(rt.channels, 'isConversationArchiving').mockImplementation((id) => id === room.id);
       return { channel: room, recipient: 'x' };
     }, 'room_archived'],
     ['an AI that is not in the room', (rt) => ({ channel: rt.createRoom('Room', ['x', 'y']), recipient: 'z' }),

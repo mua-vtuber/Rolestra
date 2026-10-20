@@ -50,7 +50,7 @@ export interface SendUserWhisperInput {
 }
 
 export interface UserWhisperServiceDeps {
-  channels: Pick<ChannelService, 'get' | 'isConversationArchiving'>;
+  channels: Pick<ChannelService, 'get'>;
   rooms: Pick<ChatRoomService, 'get' | 'listMembers'>;
   providerLookup: { get(id: string): unknown };
   messages: Pick<MessageService, 'appendUserWhisper'>;
@@ -72,7 +72,7 @@ export class UserWhisperService {
     if (!channel) throw new Error(`Chat channel not found: ${channelId}`);
     const room = channel.kind === 'user' && channel.projectId === null ? this.deps.rooms.get(channelId) : null;
     if (!room) throw new UserWhisperRejectedError('not_room', channelId);
-    if (channel.readOnly || room.archivedAt !== null || this.deps.channels.isConversationArchiving(channelId)) {
+    if (channel.readOnly || room.archivedAt !== null) {
       throw new UserWhisperRejectedError('room_archived', channelId);
     }
     // The user side is never a recipient, even if an AI were registered under its id (F2).

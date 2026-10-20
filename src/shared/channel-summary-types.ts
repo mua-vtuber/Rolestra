@@ -1,6 +1,6 @@
 /**
  * Chat list summaries (spec 2026-10-01-messenger-redesign.md R4): one row
- * per conversation the user sees — the general channel, every chat room
+ * per conversation the user sees — every chat room
  * (archived ones flagged) and every DM — with what the chat list needs to
  * draw it, read in a fixed number of SQL statements.
  *
@@ -21,12 +21,12 @@ import type {
 import type { ChatVoteResult } from './chat-vote-types';
 import type { ProviderFailureCause } from './provider-failure-types';
 
-export type ChannelSummaryKind = 'general' | 'room' | 'dm';
+export type ChannelSummaryKind = 'room' | 'dm';
 
 /** Someone the list can draw an avatar or a name colour for. */
 export interface ChannelSummaryParticipant {
   providerId: string;
-  /** Room snapshot name, the DM AI's current name, or the general member's current name. */
+  /** Room snapshot name, or the DM AI's current name. */
   displayName: string;
 }
 
@@ -71,11 +71,11 @@ export interface ChannelSummaryLastMessage {
 export interface ChannelSummary {
   channelId: string;
   kind: ChannelSummaryKind;
-  /** Stored channel name (room name; the renderer labels general and DMs itself). */
+  /** Stored channel name (room name; the renderer labels DMs itself). */
   name: string;
   /** Rooms only: when the room was archived, else `null`. */
   archivedAt: number | null;
-  /** Room participants in seat order, the DM's AI, or every registered AI for general. */
+  /** Room participants in seat order, or the DM's AI. */
   participants: ChannelSummaryParticipant[];
   lastMessage: ChannelSummaryLastMessage | null;
   /** Newest message time, or the channel's creation time when it has none. */

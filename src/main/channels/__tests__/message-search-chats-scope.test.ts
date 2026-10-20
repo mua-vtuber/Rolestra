@@ -1,7 +1,7 @@
 /**
  * The chat list's search field (spec 2026-10-01-messenger-redesign.md R2-2)
- * searches every conversation the user sees — general, rooms (archived
- * ones too) — but never legacy DMs or archived work-era project channels.
+ * searches every chat room the user sees (archived ones too) — but never
+ * legacy DMs, a legacy system_general row or archived work-era project channels.
  */
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -43,26 +43,26 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe('message search — every chat conversation', () => {
-  it('finds general and room messages, including archived rooms, but excludes legacy DMs and other channels', () => {
+  it('finds room messages, including archived rooms, but excludes system_general, legacy DMs and other channels', () => {
     const hits = new MessageRepository(db).searchWithContext('needle', { chatsOnly: true });
-    expect(hits.map((hit) => hit.channelId).sort()).toEqual(['archived-room', 'general', 'room']);
+    expect(hits.map((hit) => hit.channelId).sort()).toEqual(['archived-room', 'room']);
   });
 
-  it('excludes a more relevant legacy DM before applying the result limit', () => {
+  it('excludes a more relevant legacy DM and system_general row before applying the result limit', () => {
     message('ranked-dm', 'dm', 'limited limited limited limited');
+    message('ranked-general', 'general', 'limited limited limited');
     message('ranked-room', 'room', 'limited in a room');
-    message('ranked-general', 'general', 'limited in general');
     const repo = new MessageRepository(db);
 
     expect(repo.searchWithContext('limited', { limit: 1 })[0]?.channelId).toBe('dm');
-    const hits = repo.searchWithContext('limited', { chatsOnly: true, limit: 2 });
-    expect(hits.map((hit) => hit.channelId).sort()).toEqual(['general', 'room']);
+    const hits = repo.searchWithContext('limited', { chatsOnly: true, limit: 1 });
+    expect(hits.map((hit) => hit.channelId)).toEqual(['room']);
     expect(repo.searchWithContext('limited', { channelId: 'dm' })[0]?.id).toBe('ranked-dm');
   });
 
   it('cannot be combined with a channel or project scope', () => {
     const service = new MessageService(new MessageRepository(db));
-    expect(() => service.searchWithContext('needle', { chatsOnly: true, channelId: 'general' }))
+    expect(() => service.searchWithContext('needle', { chatsOnly: true, channelId: 'room' }))
       .toThrow(SearchScopeError);
   });
 });

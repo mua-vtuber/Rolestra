@@ -45,7 +45,6 @@ export function sortByActivity(list: readonly ChannelSummary[]): ChannelSummary[
 /** The conversation's name as the list and the room header show it. */
 export function conversationLabel(t: TFunction, summary: ChannelSummary): string {
   switch (summary.kind) {
-    case 'general': return t('chatList.generalName');
     case 'dm': return summary.participants[0]?.displayName ?? t('chatList.deletedAi');
     case 'room': return summary.name;
   }

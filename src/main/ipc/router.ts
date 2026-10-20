@@ -3,7 +3,7 @@ import type { ChannelService } from '../channels/channel-service';
 import type { ChatRoomService } from '../channels/chat-room-service';
 import type { OpinionRepository } from '../meetings/opinion-repository';
 import {
-  requireChatChannel, requireChatOpinionChannel, requireDeletableChatChannel, requireGlobalGeneral,
+  requireChatChannel, requireChatOpinionChannel, requireDeletableDm,
 } from './chat-channel-boundary';
 import type { IpcMeta, IpcChannel, IpcChannelMap } from '../../shared/ipc-types';
 import { CURRENT_SCHEMA_VERSION } from '../../shared/ipc-types';
@@ -23,8 +23,7 @@ import {
   handleConfigTakeStartupDiagnostics,
 } from './handlers/config-handler';
 import {
-  handleChannelList, handleChannelGetGlobalGeneral,
-  handleChannelDelete, handleChannelArchiveConversation,
+  handleChannelList, handleChannelDelete,
   handleChannelListMembers, handleDmList, handleDmCreate,
 } from './handlers/channel-handler';
 import { handleChannelListSummaries, handleChannelMarkRead } from './handlers/channel-summary-handler';
@@ -176,14 +175,9 @@ export function registerIpcHandlers(
     if (data.projectId !== null) throw new Error('Project channels are archived');
     return handleChannelList(data);
   });
-  handle('channel:get-global-general', () => handleChannelGetGlobalGeneral());
   handle('channel:delete', (data) => {
-    const target = requireDeletableChatChannel(channels, data.id);
-    return handleChannelDelete(data, target);
-  });
-  handle('channel:archive-conversation', (data) => {
-    requireGlobalGeneral(channels, data.channelId);
-    return handleChannelArchiveConversation(data);
+    requireDeletableDm(channels, data.id);
+    return handleChannelDelete(data);
   });
   handle('channel:list-members', (data) => {
     requireChatChannel(channels, data.channelId, rooms);

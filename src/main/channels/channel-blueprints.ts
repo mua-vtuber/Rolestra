@@ -6,9 +6,9 @@ import type { DepartmentTemplateRole } from '../../shared/department-blueprint-r
 /**
  * Fixed blueprint for the per-project system channels.
  *
- * R12-C 변경: `system_general` 제거 — 일반 채널은 전역 1개로 옮겨졌고
- * `GeneralChannelService.provisionOnFirstRun()` 가 처음 설치 때 한 번 만든다. 마이그레이션
- * 018 이 기존 프로젝트 종속 system_general row 를 정리한다.
+ * R12-C 변경: 프로젝트 종속 일반 채널 제거 — 마이그레이션 018 이 옛 행을
+ * 정리했다. 전역 일반 채널도 2026-10-20 에 사라졌다 (migration 042 가 행을
+ * 지우고, 그 채널을 만들던 코드도 지웠다).
  *
  * Order matters: `listByProject()` relies on the kind ordering but
  * this list also determines create order (affects `created_at`).

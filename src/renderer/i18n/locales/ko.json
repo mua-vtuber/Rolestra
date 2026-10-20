@@ -24,7 +24,6 @@
       "label": "대화 종류",
       "rooms": "채팅방"
     },
-    "generalName": "일반 채널",
     "loadFailed": "대화 목록을 불러오지 못했습니다: {{message}}",
     "loading": "불러오는 중…",
     "markReadFailed": "읽음 표시를 저장하지 못했습니다: {{message}}",

@@ -4,14 +4,12 @@ import type { DmSummary } from '../../../shared/dm-types';
 import type { MemberView } from '../../../shared/member-profile-types';
 import type { ChannelService } from '../../channels/channel-service';
 import type { DmChannelService } from '../../channels/dm-channel-service';
-import type { GeneralChannelService } from '../../channels/general-channel-service';
 import type { MemberProfileService } from '../../members/member-profile-service';
 import { providerRegistry } from '../../providers/registry';
 import { getChatRoomServiceOrNull } from './room-handler';
 
 let channelAccessor: (() => ChannelService) | null = null;
 let dmAccessor: (() => Pick<DmChannelService, 'delete'>) | null = null;
-let generalAccessor: (() => Pick<GeneralChannelService, 'delete'>) | null = null;
 let memberAccessor: (() => MemberProfileService) | null = null;
 
 export function setChannelServiceAccessor(fn: () => ChannelService): void {
@@ -25,15 +23,6 @@ export function setDmChannelServiceAccessor(fn: () => Pick<DmChannelService, 'de
 function getDmChannels(): Pick<DmChannelService, 'delete'> {
   if (!dmAccessor) throw new Error('channel handler: DM service not initialized');
   return dmAccessor();
-}
-
-export function setGeneralChannelServiceAccessor(fn: () => Pick<GeneralChannelService, 'delete'>): void {
-  generalAccessor = fn;
-}
-
-function getGeneralChannels(): Pick<GeneralChannelService, 'delete'> {
-  if (!generalAccessor) throw new Error('channel handler: general channel service not initialized');
-  return generalAccessor();
 }
 
 export function setChannelMemberServiceAccessor(
@@ -58,11 +47,6 @@ export function handleChannelList(
 ): IpcResponse<'channel:list'> {
   if (data.projectId !== null) throw new Error('Project channels are archived');
   return { channels: getChannel().listDms() };
-}
-
-/** `null` means the user deleted the general channel; a DB error reaches the renderer as an error. */
-export function handleChannelGetGlobalGeneral(): IpcResponse<'channel:get-global-general'> {
-  return { channel: getChannel().getGlobalGeneralChannel() };
 }
 
 export function handleChannelListMembers(
@@ -97,23 +81,14 @@ export function handleChannelListMembers(
 }
 
 /**
- * DM / general channel delete also closes the conversation: in-flight reply,
- * late write, CLI clone. `target` comes from `requireDeletableChatChannel`.
+ * DM delete also closes the conversation: in-flight reply, late write, CLI
+ * clone. The router checks the target with `requireDeletableDm` first.
  */
 export function handleChannelDelete(
   data: IpcRequest<'channel:delete'>,
-  target: 'dm' | 'general',
 ): IpcResponse<'channel:delete'> {
-  if (target === 'dm') getDmChannels().delete(data.id);
-  else getGeneralChannels().delete(data.id);
+  getDmChannels().delete(data.id);
   return { success: true };
-}
-
-export async function handleChannelArchiveConversation(
-  data: IpcRequest<'channel:archive-conversation'>,
-): Promise<IpcResponse<'channel:archive-conversation'>> {
-  const result = await getChannel().archiveConversation(data.channelId);
-  return { archivedPath: result.archivedPath, deletedCount: result.deletedCount };
 }
 
 export function handleDmList(): IpcResponse<'dm:list'> {

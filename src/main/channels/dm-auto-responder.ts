@@ -11,7 +11,7 @@
  * {@link MeetingAutoTrigger}. The trigger receives every channel
  * message via `MessageService.on('message')` and forwards DMs here.
  *
- * Rooms and the general channel run one round per user message; each member's
+ * Rooms run one round per user message; each member's
  * turn, its whispers and their threads of private replies live in
  * `chat-room-turns.ts`. A round in which every member stayed silent ends with
  * one observer-only `round_all_silent` notice (spec 2026-10-01 F3). DMs always
@@ -86,7 +86,7 @@ export interface DmAutoResponderDeps {
   providerLookup: { get(id: string): BaseProvider | undefined };
   memberProfileLookup: { getProfile(providerId: string): MemberProfile };
   /**
-   * 초기화가 끝난 합의 폴더 경로. 프로젝트가 없는 DM / 일반 채널의 CLI
+   * 초기화가 끝난 합의 폴더 경로. 프로젝트가 없는 DM / 채팅방의 CLI
    * 직원은 여기서 실행된다. 아직 초기화 전이면 throw 하는 함수를 넘긴다.
    */
   consensusPath: () => string;
@@ -126,7 +126,6 @@ export class DmAutoResponder extends EventEmitter {
   /** User-whisper reply calls still running, per room; never part of the round queue. */
   private readonly pendingRepliesByRoom = new Map<string, Set<Promise<void>>>();
   private readonly closedRooms = new Set<string>();
-  private readonly pausedRooms = new Set<string>();
   private readonly closeTasks = new Set<Promise<void>>();
   /** Every provider call each channel has queued or writing, and their abort controllers. */
   private readonly calls = new ChatCallTracker();
@@ -138,7 +137,7 @@ export class DmAutoResponder extends EventEmitter {
   constructor(private readonly deps: DmAutoResponderDeps) {
     super();
     this.roomTurns = new ChatRoomTurns({
-      channelService: deps.channelService, roomService: deps.roomService,
+      roomService: deps.roomService,
       messageService: deps.messageService, providerLookup: deps.providerLookup,
       callTurn: (turn) => this.callTurn(turn),
       isChannelClosed: (channelId) => this.isChannelClosed(channelId),
@@ -277,15 +276,14 @@ export class DmAutoResponder extends EventEmitter {
       return;
     }
 
-    // 일반 채널 (전역 system_general) 과 채팅방은 사용자 메시지 1건마다 라운드
-    // 1회: 등록 직원이 순서대로 1턴씩 차례를 갖는다. 각 차례는 공개 발언·귓속말
-    // (여러 개)·침묵을 자유롭게 고른다 (chat-room-turns.ts). 저장할 때마다
+    // 채팅방은 사용자 메시지 1건마다 라운드 1회: 등록 직원이 순서대로 1턴씩
+    // 차례를 갖는다. 각 차례는 공개 발언·귓속말 (여러 개)·침묵을 자유롭게 고른다 (chat-room-turns.ts). 저장할 때마다
     // messageService.append → stream:channel-message → renderer 가 1명씩
     // 차례로 표시한다.
     //
     // DM 은 1 턴 응답 (1:1 정체성 — partial unique index
     // `idx_dm_unique_per_provider` 가 channel_members.length === 1 보장).
-    if (channel.kind === 'system_general' || (channel.kind === 'user' && roomMembers !== null)) {
+    if (channel.kind === 'user' && roomMembers !== null) {
       await this.runRound(channel, {
         messageId: source.id, kind: isChatPassMessage(source) ? 'pass' : 'message',
       }, members, roomMembers);
@@ -306,7 +304,7 @@ export class DmAutoResponder extends EventEmitter {
   }
 
   /**
-   * One round of a room or the general channel, bound to the stored row that
+   * One round of a room, bound to the stored row that
    * started it (`source.messageId`, claimed once in `chat_whisper_rounds`): a
    * user message, or the pass row the pass button stored (spec 2026-10-01 F1),
    * whose round asks each member for new content or silence.
@@ -542,7 +540,7 @@ export class DmAutoResponder extends EventEmitter {
   }
 
   /**
-   * General-channel / DM default persona: the member's live character
+   * DM default persona: the member's live character
    * sheet (F3, migration 034) — not a room snapshot. Named "default" (not
    * "legacy") because the F3 rewrite replaced the old role/personality/
    * expertise + `[Legacy Persona]` combination with a single free-text
@@ -565,7 +563,6 @@ export class DmAutoResponder extends EventEmitter {
   private isChannelClosed(channelId: string): boolean {
     if (this.shuttingDown) return true;
     if (this.closedRooms.has(channelId)) return true;
-    if (this.pausedRooms.has(channelId)) return true;
     if (this.deps.channelService.get && !this.deps.channelService.get(channelId)) return true;
     const room = this.deps.roomService?.get(channelId);
     return room !== undefined && room !== null && room.archivedAt !== null;
@@ -605,21 +602,6 @@ export class DmAutoResponder extends EventEmitter {
       this.closeTasks.add(closeTask);
       void closeTask.finally(() => this.closeTasks.delete(closeTask));
     }
-  }
-
-  /** Legacy general export keeps the channel row, but starts a fresh conversation. */
-  async pauseRoom(channelId: string): Promise<void> {
-    this.pausedRooms.add(channelId);
-    this.calls.abortChannel(channelId);
-    this.endChannelActivity(channelId);
-    this.deps.roundRepository?.interruptChannel(channelId);
-    const pending = this.pendingByRoom.get(channelId);
-    await Promise.allSettled([...(pending ? [pending] : []), ...(this.pendingRepliesByRoom.get(channelId) ?? [])]);
-    await this.deps.cliSessionCoordinator?.closeRoom(channelId);
-  }
-
-  resumeRoom(channelId: string): void {
-    this.pausedRooms.delete(channelId);
   }
 
   async shutdown(): Promise<void> {

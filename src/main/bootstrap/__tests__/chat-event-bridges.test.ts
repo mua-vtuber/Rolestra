@@ -34,7 +34,7 @@ vi.mock('../../providers/registry', () => ({
 import { createChatStreamBridge, wireChatMessageFlows } from '../chat-event-bridges';
 import { DmChannelService } from '../../channels/dm-channel-service';
 
-const general = { id: 'general', kind: 'system_general', projectId: null } as Channel;
+const room = { id: 'room', kind: 'user', projectId: null } as Channel;
 const work = { id: 'work', kind: 'user', projectId: 'old-project' } as Channel;
 const userMessage = (channelId: string): Message => ({
   id: 'message-1', channelId, meetingId: null, authorId: 'user',
@@ -47,19 +47,30 @@ const noUserWhisperReplies = () => ({
   interruptChannel: vi.fn(),
 });
 
-/** Fake services for the global general channel, whose message events reach the listener. */
-function generalServices(messages: EventEmitter, append: ReturnType<typeof vi.fn>,
+/** An open chat room 'room' with one AI seat, the bot. */
+function roomServiceFake(): EventEmitter {
+  const seat = { providerId: 'bot', displayName: 'Bot', effectivePersona: 'Bot persona', sortOrder: 0 };
+  return Object.assign(new EventEmitter(), {
+    get: (id: string) => id === 'room' ? { channelId: 'room', archivedAt: null } : null,
+    listMembers: () => [seat],
+    listRoundMembers: () => [seat],
+    getEffectivePersona: () => 'Bot persona',
+    assertActive: () => undefined,
+  });
+}
+
+/** Fake services for an open chat room, whose message events reach the listener. */
+function roomServices(messages: EventEmitter, append: ReturnType<typeof vi.fn>,
   replies = noUserWhisperReplies()): ChatServices {
   return {
     channelService: {
-      get: (id: string) => id === 'general' ? general : work,
+      get: (id: string) => id === 'room' ? room : work,
       listMembers: () => [{ providerId: 'bot' }],
-      setConversationArchiveLifecycle: vi.fn(),
     },
     dmChannelService: new DmChannelService({ get: () => null, delete: vi.fn() }),
-    generalChannelService: new EventEmitter(),
+    chatRoomService: roomServiceFake(),
     messageService: Object.assign(messages, {
-      append, listByChannel: () => [userMessage('general')],
+      append, listByChannel: () => [userMessage('room')],
     }),
     memberProfileService: Object.assign(new EventEmitter(), {
       getProfile: () => ({ characterSheet: 'Role: friend\nPersonality: warm\nExpertise: chat' }),
@@ -77,18 +88,18 @@ describe('active chat event wiring', () => {
     mocks.streamCompletion.mockClear();
     const messages = new EventEmitter();
     const append = vi.fn();
-    const services = generalServices(messages, append);
+    const services = roomServices(messages, append);
     const responder = wireChatMessageFlows(services);
     createChatStreamBridge(services, responder);
 
-    services.messageService.emit('message', { ...userMessage('general'), visibility: 'whisper',
+    services.messageService.emit('message', { ...userMessage('room'), visibility: 'whisper',
       whisper: { recipientId: 'bot', recipientKind: 'member', senderName: 'user', recipientName: 'Bot',
         sourceMessageId: 'message-1', replyToMessageId: null, threadSeq: 1 } } satisfies Message);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(mocks.streamCompletion).not.toHaveBeenCalled();
     expect(append).not.toHaveBeenCalled();
-    expect(responder.hasActiveRound('general')).toBe(false);
+    expect(responder.hasActiveRound('room')).toBe(false);
     expect(mocks.send.mock.calls.filter(([type]) => type === 'stream:chat-round')).toEqual([]);
     // The row itself still reaches the window.
     expect(mocks.send).toHaveBeenCalledWith('stream:channel-message', expect.any(Object));
@@ -101,7 +112,7 @@ describe('active chat event wiring', () => {
     ]);
     // The notice's transaction callback is what interrupts the reply.
     const append = vi.fn((_input: unknown, withinTransaction?: () => void) => withinTransaction?.());
-    wireChatMessageFlows(generalServices(new EventEmitter(), append, replies));
+    wireChatMessageFlows(roomServices(new EventEmitter(), append, replies));
 
     expect(replies.listRunningAtStartup).toHaveBeenCalledOnce();
     expect(append).toHaveBeenCalledWith({ channelId: 'room', meetingId: null, authorId: 'bot',
@@ -110,7 +121,7 @@ describe('active chat event wiring', () => {
     expect(replies.markInterrupted).toHaveBeenCalledWith('w1');
   });
 
-  it('streams a general reply while ignoring archived project messages', async () => {
+  it('streams a chat room reply while ignoring archived project messages', async () => {
     const messages = new EventEmitter();
     const append = vi.fn((input: Omit<Message, 'id' | 'createdAt' | 'meta'>) => {
       const message = { ...input, id: 'reply', createdAt: 2, meta: null } as Message;
@@ -119,14 +130,13 @@ describe('active chat event wiring', () => {
     });
     const services = {
       channelService: {
-        get: (id: string) => id === 'general' ? general : work,
+        get: (id: string) => id === 'room' ? room : work,
         listMembers: () => [{ providerId: 'bot' }],
-        setConversationArchiveLifecycle: vi.fn(),
       },
       dmChannelService: new DmChannelService({ get: () => null, delete: vi.fn() }),
-      generalChannelService: new EventEmitter(),
+      chatRoomService: roomServiceFake(),
       messageService: Object.assign(messages, {
-        append, listByChannel: () => [userMessage('general')],
+        append, listByChannel: () => [userMessage('room')],
       }),
       memberProfileService: Object.assign(new EventEmitter(), {
         getProfile: () => ({ characterSheet: 'Role: friend\nPersonality: warm\nExpertise: chat' }),
@@ -138,28 +148,22 @@ describe('active chat event wiring', () => {
     } as unknown as ChatServices;
     const responder = wireChatMessageFlows(services);
     createChatStreamBridge(services, responder);
-    const archiveLifecycle = vi.mocked(services.channelService.setConversationArchiveLifecycle).mock.calls[0]?.[0];
-    expect(archiveLifecycle).toBeDefined();
-    await archiveLifecycle?.pause('general');
-    expect(services.chatVoteService.interruptChannel).toHaveBeenCalledWith('general');
-    archiveLifecycle?.resume('general');
-
-    services.messageService.emit('message', userMessage('general'));
+    services.messageService.emit('message', userMessage('room'));
     await vi.waitFor(() => expect(append).toHaveBeenCalledOnce());
     expect(append.mock.calls[0]?.[0]).toMatchObject({
-      channelId: 'general', role: 'assistant', content: 'hello back',
+      channelId: 'room', role: 'assistant', content: 'hello back',
     });
     expect(mocks.send).toHaveBeenCalledWith('stream:channel-message', expect.any(Object));
     // The writing indicator reaches the window too (spec 2026-10-01 F5).
     const activity = mocks.send.mock.calls.filter(([type]) => type === 'stream:chat-activity').map(([, payload]) => payload);
     expect(activity).toEqual([
-      { channelId: 'general', providerId: 'bot', callId: expect.any(String), phase: 'writing', kind: 'turn' },
-      { channelId: 'general', providerId: 'bot', callId: expect.any(String), phase: 'idle', kind: 'turn' },
+      { channelId: 'room', providerId: 'bot', callId: expect.any(String), phase: 'writing', kind: 'turn' },
+      { channelId: 'room', providerId: 'bot', callId: expect.any(String), phase: 'idle', kind: 'turn' },
     ]);
     expect(new Set(activity.map((payload) => (payload as { callId: string }).callId)).size).toBe(1);
     // So does the round signal around it (QA M1).
     expect(mocks.send.mock.calls.filter(([type]) => type === 'stream:chat-round').map(([, payload]) => payload))
-      .toEqual([{ channelId: 'general', active: true }, { channelId: 'general', active: false }]);
+      .toEqual([{ channelId: 'room', active: true }, { channelId: 'room', active: false }]);
 
     services.messageService.emit('message', userMessage('work'));
     await Promise.resolve();
@@ -187,12 +191,11 @@ describe('active chat event wiring', () => {
           throw new Error('boom: channel lookup exploded');
         }),
         listMembers: () => [{ providerId: 'bot' }],
-        setConversationArchiveLifecycle: vi.fn(),
       },
       dmChannelService: new DmChannelService({ get: () => null, delete: vi.fn() }),
-      generalChannelService: new EventEmitter(),
+      chatRoomService: roomServiceFake(),
       messageService: Object.assign(messages, {
-        append, listByChannel: () => [userMessage('general')],
+        append, listByChannel: () => [userMessage('room')],
       }),
       memberProfileService: Object.assign(new EventEmitter(), {
         getProfile: () => ({ characterSheet: 'Role: friend\nPersonality: warm\nExpertise: chat' }),
@@ -208,14 +211,14 @@ describe('active chat event wiring', () => {
     // Must not throw out of emit() — the chat-flow listener catches its
     // own failure internally.
     expect(() => {
-      services.messageService.emit('message', userMessage('general'));
+      services.messageService.emit('message', userMessage('room'));
     }).not.toThrow();
 
     // The stream-bridge listener (registered AFTER the chat-flow
     // listener) must still have run and forwarded the message.
     expect(mocks.send).toHaveBeenCalledWith(
       'stream:channel-message',
-      expect.objectContaining({ message: expect.objectContaining({ channelId: 'general' }) }),
+      expect.objectContaining({ message: expect.objectContaining({ channelId: 'room' }) }),
     );
     // The chat-flow listener bailed before calling the auto-responder.
     expect(append).not.toHaveBeenCalled();
@@ -236,13 +239,12 @@ describe('active chat event wiring', () => {
     const channelService = {
       get: (id: string) => id === 'dm' && stored ? dm : null,
       listMembers: () => [{ providerId: 'bot' }],
-      setConversationArchiveLifecycle: vi.fn(),
       delete: vi.fn(() => { stored = false; }),
     };
     const services = {
       channelService,
       dmChannelService: new DmChannelService(channelService as never),
-      generalChannelService: new EventEmitter(),
+      chatRoomService: roomServiceFake(),
       messageService: Object.assign(new EventEmitter(), {
         append, listByChannel: () => [userMessage('dm')],
       }),

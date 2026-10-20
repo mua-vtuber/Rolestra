@@ -42,10 +42,7 @@ function serviceFor(db: Database.Database, append?: MessageService['append']) {
       listMembers: () => [],
     }, messages, { get: () => undefined }, () => { throw new Error('Unexpected provider call'); },
     () => 'C:/test-consensus', asAbsolutePath('C:/test-instructions', 'vote result test'),
-    (channelId) => {
-      const row = db.prepare('SELECT kind FROM channels WHERE id = ?').get(channelId) as { kind: string } | undefined;
-      return row?.kind === 'system_general';
-    }, undefined, undefined, {
+    undefined, {
       append: append ?? messages.append.bind(messages),
       assertWritable: (channelId) => {
         const row = db.prepare('SELECT read_only FROM channels WHERE id = ?').get(channelId) as { read_only: number } | undefined;
@@ -117,12 +114,12 @@ describe('sending a completed chat vote result', () => {
     expect(reopened.messages.listByChannel('room')).toHaveLength(1);
   });
 
-  it('keeps a general-channel result sent after conversation history is cleared', () => {
-    const { db, service, messages } = setup(undefined, 'system_general');
+  it('keeps a room result sent after the room messages are deleted', () => {
+    const { db, service, messages } = setup();
     const emitted: Message[] = [];
     messages.on('message', (message: Message) => emitted.push(message));
     const result = service.sendResult('op');
-    new MessageRepository(db).deleteByChannel('room');
+    db.prepare("DELETE FROM messages WHERE channel_id = 'room'").run();
     expect(messages.listByChannel('room')).toEqual([]);
     expect(service.getVote('op')?.resultMessageId).toBe(result.resultMessageId);
     expect(service.sendResult('op').resultMessageId).toBe(result.resultMessageId);
@@ -131,12 +128,12 @@ describe('sending a completed chat vote result', () => {
   });
 
   it('rejects a duplicate append after history deletion without emitting another message', () => {
-    const { db, service, messages } = setup(undefined, 'system_general');
+    const { db, service, messages } = setup();
     const emitted: Message[] = [];
     messages.on('message', (message: Message) => emitted.push(message));
     service.sendResult('op');
     const original = messages.listByChannel('room')[0]!;
-    new MessageRepository(db).deleteByChannel('room');
+    db.prepare("DELETE FROM messages WHERE channel_id = 'room'").run();
     expect(() => messages.append(original)).toThrow(/UNIQUE/);
     expect(messages.listByChannel('room')).toEqual([]);
     expect(emitted).toHaveLength(1);
@@ -192,9 +189,9 @@ describe('sending a completed chat vote result', () => {
     expect(messages.listByChannel('room')).toEqual([]);
   });
 
-  it('can send a completed vote in the global general channel', () => {
+  it('refuses a completed vote in a system_general row without a message', () => {
     const { service, messages } = setup(undefined, 'system_general');
-    expect(service.sendResult('op').resultMessageId).toEqual(expect.any(String));
-    expect(messages.listByChannel('room')).toHaveLength(1);
+    expect(() => service.sendResult('op')).toThrow('Chat room not found: room');
+    expect(messages.listByChannel('room')).toEqual([]);
   });
 });

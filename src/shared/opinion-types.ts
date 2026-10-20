@@ -2,7 +2,7 @@
  * Opinion 도메인 타입 — migration 019-opinion-tables 컬럼과 1:1 camelCase 매핑.
  *
  * 새 회의 모델 (R12-C2) 의 토대. 모든 풀세트 부서 (planning / design.* /
- * review / audit) 가 공유한다. 일반 채널 [##본문] 카드도 같은 테이블 사용
+ * review / audit) 가 공유한다. 채팅방 [##본문] 카드도 같은 테이블 사용
  * (`kind='self-raised'` / `'user-raised'` + `meetingId` NULL 허용).
  *
  * spec docs/superpowers/specs/2026-05-01-rolestra-channel-roles-design.md
@@ -22,8 +22,8 @@
  * - `revise`      자유 토론 수정안 (parent 있음)
  * - `block`       자유 토론 반대안 (parent 있음)
  * - `addition`    자유 토론 보강안 (parent 있음)
- * - `self-raised` 일반 채널 직원 발화 [##본문] (회의 X)
- * - `user-raised` 일반 채널 사용자 발화 [##본문] 또는 의견 게시 모달
+ * - `self-raised` 채팅방 AI 발화 [##본문] (회의 X)
+ * - `user-raised` 채팅방 사용자 발화 [##본문] 또는 의견 게시 모달
  */
 export type OpinionKind =
   | 'root'
@@ -49,7 +49,7 @@ export type OpinionVoteValue = 'agree' | 'oppose' | 'abstain';
  * 투표 라운드 종류 (`opinion_vote.round_kind` CHECK 제약):
  * - `quick_vote`       step 2.5 일괄 동의 투표 (의견 list 통째 한 번에)
  * - `free_discussion`  step 3 자유 토론 (의견 1 건씩 round-by-round)
- * - `light`            R12-C2 P4 T21 — 일반 채널 가벼운 동의/반대 (회의 X)
+ * - `light`            R12-C2 P4 T21 — 채팅방 가벼운 동의/반대 (회의 X)
  *                      voter_provider_id NULL (사용자 1 인) / round 0 / comment NULL
  */
 export type OpinionRoundKind = 'quick_vote' | 'free_discussion' | 'light';
@@ -60,7 +60,7 @@ export type OpinionRoundKind = 'quick_vote' | 'free_discussion' | 'light';
 export interface Opinion {
   id: string;
   parentId: string | null;
-  /** NULL = 일반 채널 [##] 카드 (회의 없이 등록). */
+  /** NULL = 채팅방 [##] 카드 (회의 없이 등록). */
   meetingId: string | null;
   channelId: string;
   kind: OpinionKind;
@@ -222,12 +222,11 @@ export interface OpinionFreeDiscussionResult {
   votesInserted: number;
 }
 
-// ── 일반 채널 [##본문] 카드 (T20 land — spec §4 일반 부서 새 정의) ─────
+// ── 채팅방 [##본문] 카드 (T20 land — spec §4) ─────────────────────────
 
 /**
- * 일반 채널 (`channel.kind === 'system_general'` 또는
- * `channel.kind === 'user' && channel.role === 'general'`) 안에서 의견
- * 카드 1+ 건을 등록하는 입력. caller (general-channel-opinion-flow 의 [##]
+ * 프로젝트 없는 채팅방 안에서 의견 카드 1+ 건을 등록하는 입력 (전역
+ * 일반 채널은 2026-10-20 에 사라졌다, 이름만 옛 이름 그대로). caller (general-channel-opinion-flow 의 [##]
  * 자동 파싱, PostOpinionModal 의 사용자 입력 모달 두 가지) 가 동일한
  * surface 를 통해 호출.
  *
@@ -328,10 +327,10 @@ export interface IdeaRequestMoreResult {
   userOpinion: Opinion | null;
 }
 
-// ── 일반 채널 가벼운 투표 (T21 land — spec §11.13 general row) ──────────
+// ── 채팅방 가벼운 투표 (T21 land — spec §11.13) ─────────────────────────
 
 /**
- * 일반 채널 SsmBox (GeneralVariant) 의 카드 1 건. T20 에서 영속된
+ * 채팅방 의견 카드 1 건. T20 에서 영속된
  * `kind='self-raised' | 'user-raised'` opinion row 에 light vote 집계
  * (`agreeCount`/`opposeCount`) + 사용자 현재 투표 (`userVote`) 를 덧붙인
  * read-only projection. 회의 X — meetingId NULL row 만 대상.
@@ -354,8 +353,8 @@ export interface GeneralOpinionCard {
 }
 
 /**
- * `opinion:listGeneralCards` IPC 결과 — 일반 채널의 카드 N 건 + 카운터
- * 묶음. SsmBox GeneralVariant 가 한 번 호출 후 토글 시마다 refetch.
+ * `opinion:listGeneralCards` IPC 결과 — 채팅방의 카드 N 건 + 카운터
+ * 묶음. 화면이 한 번 호출 후 토글 시마다 refetch.
  */
 export interface ListGeneralCardsResult {
   channelId: string;
@@ -370,7 +369,7 @@ export interface ListGeneralCardsResult {
  * `vote` semantics:
  *   - `'agree'` / `'oppose'` — 해당 vote 토글 (없으면 INSERT, 있으면 DELETE,
  *     반대 vote 가 있으면 REPLACE)
- *   - `'abstain'` 은 일반 채널 light round 에서 사용 X (UI 미노출).
+ *   - `'abstain'` 은 채팅방 light round 에서 사용 X (UI 미노출).
  *     IPC 측에서 zod 가 `'agree'` / `'oppose'` 만 허용.
  */
 export interface ToggleLightVoteInput {

@@ -34,34 +34,33 @@ const HAERANG = { providerId: 'ai-haerang', displayName: '해랑' };
 beforeEach(async () => { await i18next.changeLanguage('ko'); });
 
 describe('chat list filters and order', () => {
-  const general = summary({ channelId: 'general', kind: 'general', lastActivityAt: 20 });
+  const lobby = summary({ channelId: 'lobby', kind: 'room', name: '로비', lastActivityAt: 20 });
   const room = summary({ channelId: 'room', kind: 'room', name: '새벽 감성 토크', lastActivityAt: 30 });
   const archived = summary({ channelId: 'old', kind: 'room', name: '마피아 연습방', archivedAt: 5, lastActivityAt: 40 });
   const dm = summary({ channelId: 'dm', kind: 'dm', participants: [LUNA], lastActivityAt: 10 });
-  const all = [general, room, archived, dm];
+  const all = [lobby, room, archived, dm];
 
   it('hides legacy DMs from every filter and keeps the archive separate', () => {
-    expect(all.filter((s) => matchesFilter(s, 'all')).map((s) => s.channelId)).toEqual(['general', 'room']);
-    expect(all.filter((s) => matchesFilter(s, 'rooms')).map((s) => s.channelId)).toEqual(['general', 'room']);
+    expect(all.filter((s) => matchesFilter(s, 'all')).map((s) => s.channelId)).toEqual(['lobby', 'room']);
+    expect(all.filter((s) => matchesFilter(s, 'rooms')).map((s) => s.channelId)).toEqual(['lobby', 'room']);
     expect(all.filter((s) => matchesFilter(s, 'archive')).map((s) => s.channelId)).toEqual(['old']);
   });
 
   it('orders by last activity, newest first, with a stable tie-break', () => {
     const tie = summary({ channelId: 'a-tie', kind: 'room', lastActivityAt: 30 });
-    expect(visibleRows(t, [...all, tie], 'all', '').map((s) => s.channelId)).toEqual(['a-tie', 'room', 'general']);
+    expect(visibleRows(t, [...all, tie], 'all', '').map((s) => s.channelId)).toEqual(['a-tie', 'room', 'lobby']);
   });
 
   it('matches the query against the name and the preview', () => {
     const withMessage = { ...room, lastMessage: last({}) };
-    expect(visibleRows(t, [general, withMessage], 'all', '감성').map((s) => s.channelId)).toEqual(['room']);
-    expect(visibleRows(t, [general, withMessage], 'all', '별 보러').map((s) => s.channelId)).toEqual(['room']);
+    expect(visibleRows(t, [lobby, withMessage], 'all', '감성').map((s) => s.channelId)).toEqual(['room']);
+    expect(visibleRows(t, [lobby, withMessage], 'all', '별 보러').map((s) => s.channelId)).toEqual(['room']);
     expect(visibleRows(t, [{ ...dm, lastMessage: last({}) }], 'all', '별 보러')).toEqual([]);
   });
 });
 
 describe('chat list labels', () => {
-  it('names general, a DM by its AI, and a room by its name', () => {
-    expect(conversationLabel(t, summary({ channelId: 'g', kind: 'general' }))).toBe('일반 채널');
+  it('names a DM by its AI and a room by its name', () => {
     expect(conversationLabel(t, summary({ channelId: 'd', kind: 'dm', participants: [LUNA] }))).toBe('루나');
     expect(conversationLabel(t, summary({ channelId: 'd', kind: 'dm' }))).toBe('삭제된 AI');
     expect(conversationLabel(t, summary({ channelId: 'r', kind: 'room', name: '새벽 감성 토크' }))).toBe('새벽 감성 토크');

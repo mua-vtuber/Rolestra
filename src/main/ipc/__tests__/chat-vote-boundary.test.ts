@@ -91,7 +91,7 @@ describe('chat opinion vote IPC boundary', () => {
     expect(registered.has('meeting:resume')).toBe(false);
   });
 
-  it.each(['general', 'room'])('allows %s card writes and vote start/read', async (channelId) => {
+  it.each(['room'])('allows %s card writes and vote start/read', async (channelId) => {
     await expect(call('opinion:postFromGeneral', post(channelId)))
       .resolves.toEqual({ result: { channelId, inserted: [] } });
     await expect(call('opinion:listGeneralCards', { channelId }))
@@ -108,7 +108,7 @@ describe('chat opinion vote IPC boundary', () => {
       .resolves.toMatchObject({ result: { resultMessageId: 'result-1' } });
   });
 
-  it.each(['dm', 'project', 'missing', 'archived'])('rejects %s card and vote mutations', async (channelId) => {
+  it.each(['general', 'dm', 'project', 'missing', 'archived'])('rejects %s card and vote mutations', async (channelId) => {
     await expect(call('opinion:postFromGeneral', post(channelId))).rejects.toThrow();
     await expect(call('opinion:toggleLightVote', { opinionId: `${channelId}-op`, vote: 'agree' })).rejects.toThrow();
     await expect(call('opinion:startVote', { opinionId: `${channelId}-op` })).rejects.toThrow();
@@ -124,7 +124,7 @@ describe('chat opinion vote IPC boundary', () => {
       .resolves.toEqual({ result: { channelId: 'archived', cards: [] } });
     await expect(call('opinion:getVote', { opinionId: 'archived-op' }))
       .resolves.toEqual({ result: { id: 'vote-1', opinionId: 'archived-op' } });
-    for (const channelId of ['dm', 'project', 'missing']) {
+    for (const channelId of ['general', 'dm', 'project', 'missing']) {
       await expect(call('opinion:listGeneralCards', { channelId })).rejects.toThrow();
       await expect(call('opinion:getVote', { opinionId: `${channelId}-op` })).rejects.toThrow();
     }

@@ -4,7 +4,6 @@ import { ChatSessionCoordinator } from '../channels/chat-session-coordinator';
 import { ChatSessionRepository } from '../channels/chat-session-repository';
 import { ChatWhisperRoundRepository } from '../channels/chat-whisper-round-repository';
 import type { DmClosedEvent } from '../channels/dm-channel-service';
-import type { GeneralClosedEvent } from '../channels/general-channel-service';
 import { getDatabase } from '../database/connection';
 import { GeneralChannelOpinionFlow } from '../channels/general-channel-opinion-flow';
 import { reportInterruptedUserWhisperReplies } from '../channels/user-whisper-recovery';
@@ -40,16 +39,6 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
   chatRoomService?.on('closed', ({ channelId }: { channelId: string }) => responder.closeRoom(channelId));
   // A deleted DM takes the same close path as an archived or deleted room.
   services.dmChannelService.on('closed', ({ channelId }: DmClosedEvent) => responder.closeRoom(channelId));
-  // So does the deleted global general channel (spec 2026-10-08 F1).
-  services.generalChannelService.on('closed', ({ channelId }: GeneralClosedEvent) => responder.closeRoom(channelId));
-  services.channelService.setConversationArchiveLifecycle({
-    pause: (channelId) => {
-      // Both guards take effect before archiveConversation's first await.
-      services.chatVoteService.interruptChannel(channelId);
-      return responder.pauseRoom(channelId);
-    },
-    resume: (channelId) => responder.resumeRoom(channelId),
-  });
   const opinionFlow = new GeneralChannelOpinionFlow({
     channelService: services.channelService,
     opinionService: services.opinionService,
@@ -83,8 +72,7 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
         message.visibility === 'public' &&
         message.authorKind === 'user' &&
         message.role === 'user' &&
-        (channel.kind === 'system_general' || channel.kind === 'dm' ||
-          chatRoomService?.get(channel.id)?.archivedAt === null)
+        (channel.kind === 'dm' || chatRoomService?.get(channel.id)?.archivedAt === null)
       ) {
         void responder.handle(message, channel).catch((err: unknown) => {
           tryGetLogger()?.error({
@@ -98,7 +86,7 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
           });
         });
       }
-      if (channel.kind === 'system_general' || chatRoomService?.get(channel.id)?.archivedAt === null) {
+      if (chatRoomService?.get(channel.id)?.archivedAt === null) {
         opinionFlow.onMessage(message);
       }
     } catch (err) {

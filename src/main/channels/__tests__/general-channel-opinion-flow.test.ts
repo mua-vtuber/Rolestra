@@ -2,16 +2,15 @@
  * GeneralChannelOpinionFlow 단위 테스트 — R12-C2 P4 T20.
  *
  * 검증:
- *   - system_general 메시지에 [##] → postFromGeneralChannel 호출 + 'user-raised'
- *   - user kind + role='general' 메시지에 [##] → 'self-raised' (member authorKind)
- *   - 부서 채널 (role='planning') 은 skip
+ *   - 보관 전 채팅방 메시지에 [##] → postFromGeneralChannel 호출 + 'user-raised'
+ *   - 직원 응답 (member authorKind) → 'self-raised'
+ *   - 옛 system_general 행 / 보관된 방 / 프로젝트 채널 은 skip (명세 2026-10-20 6-1)
  *   - DM / system_approval / system_minutes 는 skip
  *   - [##] 0 건 메시지 → service 호출 X
  *   - 'system' authorKind → skip (자동 메시지 차단)
  *   - 채널 lookup 실패 → skip + 로그 (silent fallback X — throw 안 함)
  *   - service throw → listener swallow (메시지 영속 흐름 깨지 X)
  *   - 한 메시지 안 [##] N 건 → 단일 batch (N parts)
- *   - isGeneralChannel helper export — 분기 진리표
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -28,17 +27,14 @@ import type {
   PostFromGeneralChannelResult,
 } from '../../../shared/opinion-types';
 import type { OpinionService } from '../../meetings/opinion-service';
-import {
-  GeneralChannelOpinionFlow,
-  isGeneralChannel,
-} from '../general-channel-opinion-flow';
+import { GeneralChannelOpinionFlow } from '../general-channel-opinion-flow';
 
 function mkChannel(overrides: Partial<Channel> = {}): Channel {
   const base: Channel = {
     id: 'ch-1',
     projectId: null,
-    name: '#일반',
-    kind: 'system_general',
+    name: 'Room',
+    kind: 'user',
     readOnly: false,
     createdAt: 0,
     role: null,
@@ -97,7 +93,10 @@ interface FlowFixture {
   messageAppend: ReturnType<typeof vi.fn>;
 }
 
-function makeFlow(channel: Channel | null): FlowFixture {
+function makeFlow(
+  channel: Channel | null,
+  room: { archivedAt: number | null } | null = { archivedAt: null },
+): FlowFixture {
   const channelGet = vi.fn().mockReturnValue(channel);
   const postFromGeneralChannel = vi
     .fn<
@@ -126,13 +125,24 @@ function makeFlow(channel: Channel | null): FlowFixture {
     opinionService: {
       postFromGeneralChannel,
     } as Pick<OpinionService, 'postFromGeneralChannel'>,
+    roomService: { get: (channelId) => (channelId === channel?.id ? room : null) },
   });
   return { flow, channelGet, postFromGeneralChannel, messageAppend };
 }
 
 describe('GeneralChannelOpinionFlow', () => {
-  describe('일반 채널 매칭 + 호출', () => {
-    it('system_general 메시지 + [##] → service 호출 + authorProviderId=null', () => {
+  describe('채팅방 매칭 + 호출', () => {
+    it('registers [##] cards from an open chat room and ignores a system_general row', () => {
+      const open = makeFlow(mkChannel());
+      open.flow.onMessage(mkMessage({ content: '[##안건]' }));
+      expect(open.postFromGeneralChannel).toHaveBeenCalledTimes(1);
+
+      const legacy = makeFlow(mkChannel({ kind: 'system_general', name: '#일반' }), null);
+      legacy.flow.onMessage(mkMessage({ content: '[##안건]' }));
+      expect(legacy.postFromGeneralChannel).toHaveBeenCalledTimes(0);
+    });
+
+    it('채팅방 메시지 + [##] → service 호출 + authorProviderId=null', () => {
       const { flow, postFromGeneralChannel } = makeFlow(mkChannel());
       flow.onMessage(
         mkMessage({ content: '잡담 [##할 일 제안] 더 잡담' }),
@@ -144,16 +154,17 @@ describe('GeneralChannelOpinionFlow', () => {
       expect(arg.parts).toEqual([{ title: null, content: '할 일 제안' }]);
     });
 
-    it('user kind + role=general 메시지 + [##] → service 호출', () => {
-      const channel = mkChannel({
-        kind: 'user',
-        role: 'general',
-        projectId: 'p-1',
-        name: 'general',
-      });
+    it('보관된 채팅방 → skip', () => {
+      const { flow, postFromGeneralChannel } = makeFlow(mkChannel(), { archivedAt: 5 });
+      flow.onMessage(mkMessage({ content: '[##아이디어]' }));
+      expect(postFromGeneralChannel).not.toHaveBeenCalled();
+    });
+
+    it('프로젝트 user 채널 (role=general, 옛 데이터) → skip', () => {
+      const channel = mkChannel({ role: 'general', projectId: 'p-1', name: 'general' });
       const { flow, postFromGeneralChannel } = makeFlow(channel);
       flow.onMessage(mkMessage({ content: '[##아이디어]' }));
-      expect(postFromGeneralChannel).toHaveBeenCalledTimes(1);
+      expect(postFromGeneralChannel).not.toHaveBeenCalled();
     });
 
     it('직원 응답 (authorKind=member) → authorProviderId=providerId / kind=self-raised 분기', () => {
@@ -328,42 +339,6 @@ describe('GeneralChannelOpinionFlow', () => {
       const { flow, messageAppend } = makeFlow(mkChannel());
       flow.onMessage(mkMessage({ content: '[##body]' }));
       expect(messageAppend).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('isGeneralChannel helper', () => {
-    it('system_general → true', () => {
-      expect(isGeneralChannel(mkChannel())).toBe(true);
-    });
-
-    it("user + role='general' → true", () => {
-      expect(
-        isGeneralChannel(
-          mkChannel({ kind: 'user', role: 'general', projectId: 'p-1' }),
-        ),
-      ).toBe(true);
-    });
-
-    it("user + role='planning' → false", () => {
-      expect(
-        isGeneralChannel(
-          mkChannel({ kind: 'user', role: 'planning', projectId: 'p-1' }),
-        ),
-      ).toBe(false);
-    });
-
-    it('user + role=null → false', () => {
-      expect(
-        isGeneralChannel(
-          mkChannel({ kind: 'user', role: null, projectId: 'p-1' }),
-        ),
-      ).toBe(false);
-    });
-
-    it('dm → false', () => {
-      expect(
-        isGeneralChannel(mkChannel({ kind: 'dm', role: null })),
-      ).toBe(false);
     });
   });
 });

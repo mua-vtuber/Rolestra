@@ -1,5 +1,5 @@
 /**
- * ChannelService — DM channel creation + the global general channel.
+ * ChannelService — DM channel creation + channel reads.
  *
  * D1 (2026-09-28): this service used to also own project-scoped channel
  * CRUD (create/rename/delete/addMember/removeMember/listByProject),
@@ -8,10 +8,9 @@
  * (getPermissions/updatePermissions/the 'permission-changed' event,
  * which existed only for a MeetingSession class that no longer exists
  * in this codebase). None of those methods had an IPC channel wired to
- * them — `channel-handler.ts` only ever calls `listDms`,
- * `getGlobalGeneralChannel`, `listMembers`, `archiveConversation`, and
- * `createDm` on this service (see channel:list/get-global-general/
- * list-members/archive-conversation/dm:create in router.ts). They were
+ * them — `channel-handler.ts` called only the DM, member-list and
+ * (since removed, see below) general-channel methods on this service.
+ * They were
  * removed along with their now-unreferenced imports (channel blueprints,
  * SKILL_CATALOG, MEETING_DEFAULT_MAX_ROUNDS, catalogDefaultFor,
  * ALL_ROLE_IDS-backed role schema).
@@ -26,6 +25,13 @@
  * `(repo, deps?)`; `bootstrap/chat-services.ts` no longer builds a
  * `ProjectRepository` just to satisfy this parameter.
  *
+ * 2026-10-20 (spec 2026-10-20 6-1): the global general channel is gone
+ * (migration 042 deletes its rows), so its lookup, its "새 대화 시작"
+ * export-and-clear (with the in-progress guard, the pause/resume lifecycle
+ * and the message/arena constructor deps it needed) and the member-list
+ * branch that listed every registered AI for that channel were removed.
+ * The constructor is now `(repo)`.
+ *
  * Responsibilities that remain:
  *   - `createDm(providerId)` — create a DM channel (project_id=NULL,
  *     kind='dm') + one `channel_members` row for the provider. The
@@ -33,12 +39,7 @@
  *     "one DM per provider" invariant.
  *   - `listDms()` / `listMembers(channelId)` / `get(id)` — reads used by
  *     the chat handlers and the whisper/opinion flows.
- *   - `getGlobalGeneralChannel()` — the single global #일반 channel
- *     (project_id IS NULL), or `null` once the user deleted it. Creating
- *     it on first run and deleting it belong to `GeneralChannelService`
- *     (spec 2026-10-08 F1).
- *   - `archiveConversation(channelId)` — dumps the global general
- *     channel's messages to disk and clears them ("새 대화 시작").
+ *   - `delete(id)` — the DM delete path's row removal.
  *
  * Naming:
  *   DM channels use `name = `dm:${providerId}`` so the UNIQUE (project_id,
@@ -52,15 +53,10 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { promises as fsPromises } from 'node:fs';
-import path from 'node:path';
 import type { Channel } from '../../shared/channel-types';
-import type { Message } from '../../shared/message-types';
 import { catalogDefaultForNullRole } from '../../shared/permission-set-types';
-import { providerRegistry } from '../providers/registry';
 import { ChannelRepository } from './channel-repository';
 import {
-  ChannelError,
   ChannelNotFoundError,
   DuplicateDmError,
   SystemChannelProtectedError,
@@ -79,62 +75,8 @@ export {
 
 // ── Service ────────────────────────────────────────────────────────────
 
-/**
- * R12-C T9 — archive 의존. archiveConversation 를 사용하려면 messages 를
- * 읽고 지우는 어댑터 + ArenaRoot 경로 helper 가 필요하다. 여기에 직접
- * MessageRepository / ArenaRootService 를 import 하지 않고 좁은 인터페이스
- * 두 개로만 받아서 채널 service 의 의존을 최소화한다 (단위 테스트도 가벼움).
- */
-export interface ArchiveMessageAdapter {
-  /** 채널의 모든 메시지를 oldest-first 로 반환. */
-  listAllByChannel(channelId: string): Message[];
-  /** 채널의 모든 메시지를 삭제. 삭제된 row 수 반환. */
-  deleteByChannel(channelId: string): number;
-}
-
-export interface ArchiveRootProvider {
-  /** ArenaRoot 절대 경로. */
-  getArenaRoot(): string;
-}
-
-export interface ChannelServiceDeps {
-  archiveMessages?: ArchiveMessageAdapter;
-  archiveRoot?: ArchiveRootProvider;
-}
-
-export interface ConversationArchiveLifecycle {
-  /** Mark the room inactive synchronously, then drain its in-flight work. */
-  pause(channelId: string): Promise<void>;
-  resume(channelId: string): void;
-}
-
 export class ChannelService {
-  private readonly archiveMessages: ArchiveMessageAdapter | null;
-  private readonly archiveRoot: ArchiveRootProvider | null;
-  private readonly archivingConversations = new Set<string>();
-  private archiveLifecycle: ConversationArchiveLifecycle | null = null;
-
-  constructor(
-    private readonly repo: ChannelRepository,
-    deps?: ChannelServiceDeps,
-  ) {
-    this.archiveMessages = deps?.archiveMessages ?? null;
-    this.archiveRoot = deps?.archiveRoot ?? null;
-  }
-
-  setConversationArchiveLifecycle(lifecycle: ConversationArchiveLifecycle): void {
-    this.archiveLifecycle = lifecycle;
-  }
-
-  isConversationArchiving(channelId: string): boolean {
-    return this.archivingConversations.has(channelId);
-  }
-
-  assertAppendAllowed(channelId: string): void {
-    if (this.isConversationArchiving(channelId)) {
-      throw new ChannelError(`Conversation archive in progress: ${channelId}`);
-    }
-  }
+  constructor(private readonly repo: ChannelRepository) {}
 
   /**
    * Create a DM channel for the given provider. `project_id` is NULL
@@ -187,22 +129,6 @@ export class ChannelService {
 
   /** Returns channel-members for `channelId` ordered by provider id. */
   listMembers(channelId: string) {
-    // R12-C2 P1.5 follow-up — 일반 채널 (전역 system_general) 은 모든
-    // 등록 직원이 자동 멤버. spec §11.3 + 메모리 r12-meeting-system
-    // -redesign §3 결정: "general 능력 모든 직원 자동 부여 / 모든 직원이
-    // 일반 능력 자동 부여". channel_members 테이블 sync (boot reconcile +
-    // 직원 등록/삭제 hook) 대신 ProviderRegistry 동적 합성 — DB write 0
-    // + 직원 등록 시점에 hook 불필요 + 직원 삭제 시 cleanup 불필요. 일반
-    // 채널의 *프로젝트 외부 전역 1개* 정체성과 일치.
-    const channel = this.repo.get(channelId);
-    if (channel?.kind === 'system_general') {
-      return providerRegistry.listAll().map((p, idx) => ({
-        channelId,
-        projectId: null,
-        providerId: p.id,
-        dragOrder: idx,
-      }));
-    }
     return this.repo.listMembers(channelId);
   }
 
@@ -221,8 +147,7 @@ export class ChannelService {
    * {@link DmChannelService.delete}, which already asserts
    * `channel.kind === 'dm'` before calling here, so the system-channel
    * guard below is defence-in-depth rather than a reachable branch on
-   * that call path. Deleting the global general channel does not go
-   * through here: `GeneralChannelService.delete` owns that path.
+   * that call path.
    *
    * @throws {ChannelNotFoundError}        unknown id.
    * @throws {SystemChannelProtectedError} channel.kind startsWith system_.
@@ -234,78 +159,5 @@ export class ChannelService {
       throw new SystemChannelProtectedError(id, existing.kind, 'delete');
     }
     this.repo.delete(id);
-  }
-
-  /**
-   * R12-C — Returns the global general channel (project_id IS NULL,
-   * kind = 'system_general'), or `null` when there is none: the user
-   * deleted it (spec 2026-10-08 F1), which is a normal state. A DB error
-   * while reading the row propagates.
-   */
-  getGlobalGeneralChannel(): Channel | null {
-    return this.repo.getGlobalGeneralChannel();
-  }
-
-  /**
-   * R12-C T9 — 전역 일반 채널 "새 대화 시작": 모든 메시지를 archive 폴더로
-   * dump 한 후 channel_messages 행을 삭제한다.
-   *
-   * 허용 대상:
-   * - kind === 'system_general' 만 (전역 일반 채널). 그 외 channelId 는
-   *   `ChannelError` throw — defence-in-depth.
-   *
-   * Archive 위치 = `<ArenaRoot>/conversations-archive/<ISO>-<channelId>.json`.
-   * 빈 메시지 채널이면 dump 파일은 빈 messages 배열로 작성된다 (사용자가
-   * 매 클릭마다 마커가 남는 게 더 안전 — 실수 클릭 시 복구 가능).
-   */
-  async archiveConversation(channelId: string): Promise<{
-    archivedPath: string;
-    deletedCount: number;
-  }> {
-    if (this.archiveMessages === null || this.archiveRoot === null) {
-      throw new ChannelError(
-        'archiveConversation: archive deps not wired. ' +
-          'main/index.ts must construct ChannelService with deps.archiveMessages + deps.archiveRoot.',
-      );
-    }
-    const channel = this.repo.get(channelId);
-    if (!channel) {
-      throw new ChannelNotFoundError(channelId);
-    }
-    if (channel.kind !== 'system_general') {
-      throw new ChannelError(
-        `archiveConversation: 일반 채널 (system_general) 만 archive 가능. 현재 kind=${channel.kind}`,
-      );
-    }
-    if (this.archivingConversations.has(channelId)) {
-      throw new ChannelError(`Conversation archive already in progress: ${channelId}`);
-    }
-    this.archivingConversations.add(channelId);
-    try {
-      await this.archiveLifecycle?.pause(channelId);
-      const messages = this.archiveMessages.listAllByChannel(channelId);
-      const archiveRootDir = path.join(
-        this.archiveRoot.getArenaRoot(),
-        'conversations-archive',
-      );
-      await fsPromises.mkdir(archiveRootDir, { recursive: true });
-      const ts = new Date().toISOString().replace(/[:.]/g, '-');
-      const filename = `${ts}-${channelId}.json`;
-      const archivedPath = path.join(archiveRootDir, filename);
-      const dump = {
-        channelId: channel.id,
-        channelName: channel.name,
-        channelKind: channel.kind,
-        archivedAt: Date.now(),
-        messageCount: messages.length,
-        messages,
-      };
-      await fsPromises.writeFile(archivedPath, JSON.stringify(dump, null, 2), 'utf8');
-      const deletedCount = this.archiveMessages.deleteByChannel(channelId);
-      return { archivedPath, deletedCount };
-    } finally {
-      try { this.archiveLifecycle?.resume(channelId); }
-      finally { this.archivingConversations.delete(channelId); }
-    }
   }
 }

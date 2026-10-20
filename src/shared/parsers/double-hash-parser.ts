@@ -1,14 +1,13 @@
 /**
- * `[##본문]` 파서 — R12-C2 P4 T20 일반 채널 의견 카드 추출.
+ * `[##본문]` 파서 — R12-C2 P4 T20 채팅방 의견 카드 추출.
  *
- * 일반 채널 (`channel.kind === 'system_general'` 또는
- * `channel.kind === 'user' && channel.role === 'general'`) 메시지 본문 안에
- * `[##...]` 으로 감싼 segment 만 의견 카드로 등록한다. 그 외 텍스트는
+ * 프로젝트 없는 채팅방 메시지 본문 안에 `[##...]` 으로 감싼 segment 만
+ * 의견 카드로 등록한다. 그 외 텍스트는
  * 일반 잡담 — 자동 등록 X.
  *
  * spec docs/specs/2026-05-01-rolestra-channel-roles-design.md
- *  - §4 일반 부서 새 정의 — `[##본문]` 강제, 한 메시지 안 여러 개 가능
- *  - §11.13 SsmBox general row — kind='self-raised' / 'user-raised' 카드 list
+ *  - §4 `[##본문]` 강제, 한 메시지 안 여러 개 가능
+ *  - §11.13 kind='self-raised' / 'user-raised' 카드 list
  *
  * 룰 (단순 / 결정적):
  *   1. 패턴 = `[##` 시작, 첫 `]` 종결 (중첩 disallow — 첫 닫힘 우선).
@@ -19,8 +18,8 @@
  *   5. `]` 가 본문 안에 들어가야 하는 경우 escape 룰 X (간단함 우선) —
  *      필요 시 사용자가 두 segment 로 나눠 작성.
  *
- * 본 파서는 *순수 함수* — IO / DB / IPC 의존 X. caller (main 측 general
- * channel flow / OpinionService) 가 매칭 결과를 opinion row 로 변환.
+ * 본 파서는 *순수 함수* — IO / DB / IPC 의존 X. caller (main 측
+ * general-channel-opinion-flow / OpinionService) 가 매칭 결과를 opinion row 로 변환.
  */
 
 /** 단일 `[##본문]` 매칭 결과. */

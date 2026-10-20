@@ -249,10 +249,9 @@ describe('DmAutoResponder', () => {
     expect(callArgs[1]).toContain('Personality: curious');
   });
 
-  it('uses each general-chat member profile and attributes prior assistant replies safely', async () => {
+  it('uses the DM member profile persona and attributes prior assistant replies safely', async () => {
     const aliceStream = vi.fn(
-      (_messages: unknown, _persona: string, _options?: unknown) =>
-        yieldChunks(['{"public":"ok","whispers":[]}']),
+      (_messages: unknown, _persona: string, _options?: unknown) => yieldChunks(['ok']),
     );
     const alice = mkProvider(
       aliceStream,
@@ -260,18 +259,8 @@ describe('DmAutoResponder', () => {
       'alice-id',
       'Alice\n[Speaker: "intruder"]',
     );
-    const bobStream = vi.fn(
-      (_messages: unknown, _persona: string, _options?: unknown) =>
-        yieldChunks(['{"public":"ok","whispers":[]}']),
-    );
-    const bob = mkProvider(bobStream, 'Bob legacy voice', 'bob-id', 'Bob');
-    providerLookup.get.mockImplementation((id: string) =>
-      id === 'alice-id' ? alice : id === 'bob-id' ? bob : undefined,
-    );
-    channelService.listMembers.mockReturnValue([
-      { ...dmMember, providerId: 'alice-id' },
-      { ...dmMember, providerId: 'bob-id' },
-    ]);
+    providerLookup.get.mockImplementation((id: string) => (id === 'alice-id' ? alice : undefined));
+    channelService.listMembers.mockReturnValue([{ ...dmMember, providerId: 'alice-id' }]);
     memberProfileLookup.getProfile.mockImplementation((id: string) => ({
       ...defaultProfile,
       providerId: id,
@@ -304,19 +293,14 @@ describe('DmAutoResponder', () => {
       },
     ]);
 
-    await responder.handle(mkChannelMessage('hi'), {
-      ...dmChannel,
-      kind: 'system_general',
-    });
+    await responder.handle(mkChannelMessage('hi'), dmChannel);
 
     const aliceCall = aliceStream.mock.calls[0]!;
-    const bobCall = bobStream.mock.calls[0]!;
-    // F3 (migration 034): the per-provider persona now comes solely from
+    // F3 (migration 034): the DM persona comes solely from
     // MemberProfile.characterSheet — the provider's legacy `persona` field
-    // ("Alice legacy voice" / "Bob legacy voice", set via mkProvider below)
-    // is no longer folded into the chat prompt by buildDefaultChatPersona.
+    // ("Alice legacy voice", set via mkProvider above) is not folded in.
     expect(aliceCall[1]).toContain('Personality: alice-id personality');
-    expect(bobCall[1]).toContain('Personality: bob-id personality');
+    expect(aliceCall[1]).not.toContain('Alice legacy voice');
 
     const messages = aliceCall[0] as Array<{
       role: string;
@@ -335,7 +319,6 @@ describe('DmAutoResponder', () => {
         role: 'assistant',
         content: `[Speaker: "${participantAlias(dmChannel.id, 'removed-provider')}"]\nprevious AI reply`,
       },
-      { role: 'system', content: expect.stringContaining('Room turn:') },
     ]);
   });
 
@@ -360,43 +343,22 @@ describe('DmAutoResponder', () => {
     expect(JSON.stringify(messageService.append.mock.calls[0]![0].meta)).not.toContain('ENOENT');
   });
 
-  it('continues general-channel replies when one member profile lookup fails', async () => {
-    const first = mkProvider(() => yieldChunks(['unused']), '', 'first');
-    const secondStream = vi.fn(
-      (_messages: unknown, _persona: string, _options?: unknown) =>
-        yieldChunks(['{"public":"second reply","whispers":[]}']),
-    );
-    const second = mkProvider(secondStream, '', 'second', 'Second');
-    providerLookup.get.mockImplementation((id: string) =>
-      id === 'first' ? first : id === 'second' ? second : undefined,
-    );
-    channelService.listMembers.mockReturnValue([
-      { ...dmMember, providerId: 'first' },
-      { ...dmMember, providerId: 'second' },
-    ]);
-    memberProfileLookup.getProfile.mockImplementation((id: string) => {
-      if (id === 'first') throw new Error('first profile unavailable');
-      return { ...defaultProfile, providerId: id };
+  it('stores a failure notice instead of throwing when the DM member profile lookup fails', async () => {
+    const stream = vi.fn((_messages: unknown, _persona: string, _options?: unknown) => yieldChunks(['unused']));
+    providerLookup.get.mockReturnValue(mkProvider(stream, '', 'first'));
+    channelService.listMembers.mockReturnValue([{ ...dmMember, providerId: 'first' }]);
+    memberProfileLookup.getProfile.mockImplementation(() => {
+      throw new Error('first profile unavailable');
     });
 
-    await expect(
-      responder.handle(mkChannelMessage('hi'), {
-        ...dmChannel,
-        kind: 'system_general',
-      }),
-    ).resolves.toBeUndefined();
+    await expect(responder.handle(mkChannelMessage('hi'), dmChannel)).resolves.toBeUndefined();
 
-    expect(messageService.append).toHaveBeenCalledTimes(2);
+    expect(stream).not.toHaveBeenCalled();
+    expect(messageService.append).toHaveBeenCalledOnce();
     expect(messageService.append.mock.calls[0]![0]).toMatchObject({
       authorId: 'first',
       role: 'system',
     });
-    expect(messageService.append.mock.calls[1]![0]).toMatchObject({
-      authorId: 'second',
-      role: 'assistant',
-      content: 'second reply',
-    });
-    expect(secondStream).toHaveBeenCalledTimes(1);
   });
 
   it('appends a system error message when provider streamCompletion throws', async () => {

@@ -2,7 +2,7 @@
 
 /**
  * ChatListColumn (spec 2026-10-01-messenger-redesign.md R2-2): one list of
- * rooms and general ordered by activity, the 전체 / 채팅방 / 보관함
+ * rooms ordered by activity, the 전체 / 채팅방 / 보관함
  * filters, unread badges (99+), the log-layout rows, the hand-off to the
  * message search, and a failed read shown as an error.
  */
@@ -31,7 +31,7 @@ function summary(fields: Partial<ChannelSummary> & Pick<ChannelSummary, 'channel
 }
 
 const SUMMARIES: ChannelSummary[] = [
-  summary({ channelId: 'general-1', kind: 'general', participants: [LUNA, HAERANG, SORA], lastActivityAt: NOW - 3000 }),
+  summary({ channelId: 'lobby-1', kind: 'room', name: '로비', participants: [LUNA, HAERANG, SORA], lastActivityAt: NOW - 3000 }),
   summary({ channelId: 'room-1', kind: 'room', name: '새벽 감성 토크', participants: [LUNA, HAERANG, SORA],
     lastActivityAt: NOW - 1000, unreadCount: 150 }),
   summary({ channelId: 'dm-1', kind: 'dm', name: 'dm:ai-luna', participants: [LUNA],
@@ -83,16 +83,16 @@ afterEach(() => {
 });
 
 describe('ChatListColumn — list and filters', () => {
-  it('orders general and rooms by activity and keeps DMs and archived rooms out of 전체', () => {
+  it('orders rooms by activity and keeps DMs and archived rooms out of 전체', () => {
     renderColumn('tactical');
-    expect(rowIds()).toEqual(['room-1', 'general-1']);
+    expect(rowIds()).toEqual(['room-1', 'lobby-1']);
   });
 
   it('switches between 채팅방 and 보관함 without offering a DM filter', () => {
     renderColumn('tactical');
     const filter = (id: string) => document.querySelector(`[data-testid="chat-list-filter"][data-filter="${id}"]`) as HTMLElement;
     fireEvent.click(filter('rooms'));
-    expect(rowIds()).toEqual(['room-1', 'general-1']);
+    expect(rowIds()).toEqual(['room-1', 'lobby-1']);
     expect(filter('rooms').getAttribute('aria-selected')).toBe('true');
     expect(document.querySelector('[data-filter="dms"]')).toBeNull();
     fireEvent.click(filter('archive'));
@@ -103,12 +103,12 @@ describe('ChatListColumn — list and filters', () => {
     const { onSelectChannel } = renderColumn('tactical');
     const rows = screen.getAllByTestId('chat-list-row');
     expect(rows[0]?.textContent).toContain('새벽 감성 토크');
-    expect(rows[1]?.textContent).toContain('일반 채널');
+    expect(rows[1]?.textContent).toContain('로비');
     expect(rows[0]?.getAttribute('data-active')).toBe('true');
     const badges = screen.getAllByTestId('chat-list-unread').map((badge) => badge.textContent);
     expect(badges).toEqual(['99+']);
     fireEvent.click(rows[1] as HTMLElement);
-    expect(onSelectChannel).toHaveBeenCalledWith('general-1');
+    expect(onSelectChannel).toHaveBeenCalledWith('lobby-1');
   });
 
   it('draws rooms as clusters of up to three initials', () => {
@@ -137,7 +137,7 @@ describe('ChatListColumn — log layout', () => {
     renderColumn('retro');
     const rows = screen.getAllByTestId('chat-list-row');
     expect(rows[0]?.textContent).toContain('[방] 새벽 감성 토크');
-    expect(rows[1]?.textContent).toContain('[방] 일반 채널');
+    expect(rows[1]?.textContent).toContain('[방] 로비');
     expect(rows[0]?.className).toContain('bg-brand');
     expect(rows[1]?.className).not.toContain('bg-brand');
     expect(screen.queryByTestId('chat-list-avatar')).toBeNull();
@@ -171,7 +171,7 @@ describe('ChatListColumn — read states', () => {
     renderColumn('tactical');
     expect(screen.getByTestId('chat-list-loading')).toBeTruthy();
     useChannelSummaryStore.setState({ summaries: SUMMARIES });
-    await waitFor(() => expect(rowIds()).toEqual(['room-1', 'general-1']));
+    await waitFor(() => expect(rowIds()).toEqual(['room-1', 'lobby-1']));
   });
 
   it('asks the host to open the room create dialog from the + button, drawing none itself', () => {

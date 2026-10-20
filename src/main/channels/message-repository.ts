@@ -125,12 +125,12 @@ const SEARCHABLE_ROW_SQL = `NOT (m.author_kind = 'user' AND (
   json_extract(m.meta_json, '$.chatPass') IS NOT NULL OR json_extract(m.meta_json, '$.chatVoteResult') IS NOT NULL))`;
 
 /**
- * A conversation of the chat app (alias `c` = channels): the global general
- * channel or a projectless chat room. Legacy DMs and work-era project
+ * A conversation of the chat app (alias `c` = channels): a projectless chat
+ * room. Legacy DMs, legacy general-channel rows and work-era project
  * channels stay out of chat search, before the result limit is applied.
  */
-const CHAT_CHANNEL_SQL = `(c.project_id IS NULL AND (c.kind = 'system_general' OR
-  (c.kind = 'user' AND EXISTS (SELECT 1 FROM chat_rooms r WHERE r.channel_id = c.id))))`;
+const CHAT_CHANNEL_SQL = `(c.project_id IS NULL AND c.kind = 'user' AND
+  EXISTS (SELECT 1 FROM chat_rooms r WHERE r.channel_id = c.id))`;
 
 /** Maximum rows either list/search will ever return. Matches the spec's UX cap. */
 export const MESSAGE_LIST_MAX_LIMIT = 200;
@@ -154,7 +154,7 @@ export interface ListByChannelOptions {
 export interface SearchOptions {
   channelId?: string;
   projectId?: string;
-  /** Only current chat conversations: general and projectless rooms (`CHAT_CHANNEL_SQL`). */
+  /** Only current chat conversations: projectless rooms (`CHAT_CHANNEL_SQL`). */
   chatsOnly?: boolean;
   /** Maximum rows to return. Clamped to `[1, MESSAGE_SEARCH_MAX_LIMIT]`. */
   limit?: number;
@@ -278,33 +278,6 @@ export class MessageRepository {
       )
       .all(channelId, ...visibility.params, limit) as MessageRow[];
     return rows.map(rowToMessage);
-  }
-
-  /**
-   * Observer-only archive export: every message, including whispers,
-   * oldest-first. The caller writes the full dump before deleting rows.
-   */
-  listAllByChannel(channelId: string): Message[] {
-    const rows = this.db
-      .prepare(
-        `SELECT * FROM messages
-         WHERE channel_id = ?
-         ORDER BY created_at ASC, rowid ASC`,
-      )
-      .all(channelId) as MessageRow[];
-    return rows.map(rowToMessage);
-  }
-
-  /**
-   * R12-C T9 — 채널의 모든 메시지를 삭제. archive dump 후 호출. FTS5
-   * 트리거가 messages_fts 도 동시에 정리한다 (migration 005 트리거).
-   * @returns 삭제된 row 수.
-   */
-  deleteByChannel(channelId: string): number {
-    const result = this.db
-      .prepare('DELETE FROM messages WHERE channel_id = ?')
-      .run(channelId);
-    return Number(result.changes ?? 0);
   }
 
   /**

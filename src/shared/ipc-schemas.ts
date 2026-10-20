@@ -102,10 +102,6 @@ export const criticalChannelSchemas = {
 // for channel-keyed lookup.
 // ──────────────────────────────────────────────────────────────────
 
-export const channelArchiveConversationSchema = z.object({
-  channelId: z.string().min(1).max(128),
-});
-
 /** Participants of `room:create` and `room:invite` (spec 2026-10-20 7-7): 1..cap, unique providers. */
 const chatRoomParticipantsSchema = z.array(z.object({
   providerId: z.string().min(1).max(128),
@@ -231,9 +227,7 @@ export const v3ChannelSchemas = {
   'config:delete-secret': criticalChannelSchemas['config:delete-secret'],
   'config:take-startup-diagnostics': z.undefined(),
   'channel:list': z.object({ projectId: z.null() }),
-  'channel:get-global-general': z.undefined(),
   'channel:delete': z.object({ id: z.string().min(1).max(128) }),
-  'channel:archive-conversation': channelArchiveConversationSchema,
   'channel:list-members': z.object({ channelId: z.string().min(1).max(128) }),
   'channel:list-summaries': z.undefined(),
   'channel:mark-read': z.object({

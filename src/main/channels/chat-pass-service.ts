@@ -1,6 +1,6 @@
 /**
- * Pass button (spec 2026-10-01 F1): the user moves a room or the general
- * channel on without writing anything.
+ * Pass button (spec 2026-10-01 F1): the user moves a chat room on without
+ * writing anything. Only chat rooms take a pass (spec 2026-10-20 6-1).
  *
  * The service stores one public, user-authored "pass" row that carries only
  * `CHAT_PASS_CODE` (content and `meta.chatPass`). Like any user message, the
@@ -31,7 +31,7 @@ export class ChatPassRejectedError extends Error {
 }
 
 export interface ChatPassServiceDeps {
-  channels: Pick<ChannelService, 'get' | 'isConversationArchiving' | 'listMembers'>;
+  channels: Pick<ChannelService, 'get'>;
   rooms: Pick<ChatRoomService, 'get' | 'listMembers'>;
   messages: Pick<MessageService, 'append'>;
   /** The responder: whether this channel has a round running or waiting. */
@@ -46,17 +46,15 @@ export class ChatPassService {
     if (!channel) throw new Error(`Chat channel not found: ${channelId}`);
     if (channel.kind === 'dm') throw new ChatPassRejectedError('dm_channel', channelId);
     const room = this.deps.rooms.get(channelId);
-    if (channel.projectId !== null ||
-      !(channel.kind === 'system_general' || (channel.kind === 'user' && room))) {
+    if (channel.projectId !== null || channel.kind !== 'user' || !room) {
       throw new Error(`Chat channel not found: ${channelId}`);
     }
-    if (channel.readOnly || room?.archivedAt != null ||
-      this.deps.channels.isConversationArchiving(channelId)) {
+    if (channel.readOnly || room.archivedAt != null) {
       throw new ChatPassRejectedError('room_archived', channelId);
     }
     if (this.deps.rounds.hasActiveRound(channelId)) throw new ChatPassRejectedError('round_running', channelId);
     // A round needs someone to speak; the responder would skip an empty one.
-    const participants = room ? this.deps.rooms.listMembers(channelId) : this.deps.channels.listMembers(channelId);
+    const participants = this.deps.rooms.listMembers(channelId);
     if (participants.length === 0) throw new ChatPassRejectedError('no_participants', channelId);
     return this.deps.messages.append({
       channelId, meetingId: null, authorId: USER_AUTHOR_LITERAL, authorKind: 'user', role: 'user',

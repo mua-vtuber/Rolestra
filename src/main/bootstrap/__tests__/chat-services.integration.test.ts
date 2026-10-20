@@ -6,6 +6,7 @@ import { ArenaRootService } from '../../arena/arena-root-service';
 import { ChannelRepository } from '../../channels/channel-repository';
 import { closeDatabase, getDatabase, initDatabaseRoot } from '../../database/connection';
 import { runMigrations } from '../../database/migrator';
+import { migrations } from '../../database/migrations';
 import { insertChannel, insertProvider } from '../../database/__tests__/_helpers';
 import { ProjectRepository } from '../../projects/project-repository';
 import { createChatServices } from '../chat-services';
@@ -26,7 +27,7 @@ describe('chat-only Main composition on an existing database', () => {
     }
   });
 
-  it('reopens general and archived project history without work services', async () => {
+  it('reopens room and archived project history without work services', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rolestra-chat-main-'));
     directories.push(directory);
     const arena = new ArenaRootService({
@@ -37,21 +38,22 @@ describe('chat-only Main composition on an existing database', () => {
     initDatabaseRoot(arena);
     runMigrations();
     const first = createChatServices(arena, asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test'), NO_RESTORE_FAILURES);
-    const general = first.channelService.getGlobalGeneralChannel()!;
-    expect(general).not.toBeNull();
+    const db = getDatabase();
+    insertChannel(db, 'room', null, 'user');
+    db.prepare('INSERT INTO chat_rooms (channel_id, created_at) VALUES (?, 1)').run('room');
+    const room = first.channelService.get('room')!;
     first.messageService.append({
-      channelId: general.id, meetingId: null, authorId: 'user',
-      authorKind: 'user', role: 'user', content: 'saved global hello',
+      channelId: room.id, meetingId: null, authorId: 'user',
+      authorKind: 'user', role: 'user', content: 'saved room hello',
     });
 
-    const db = getDatabase();
     new ProjectRepository(db).insert({
       id: 'archived-project', slug: 'archive', name: 'Archived', description: '',
       kind: 'new', externalLink: null, permissionMode: 'hybrid',
       autonomyMode: 'manual', status: 'archived', createdAt: 1, archivedAt: 2,
     });
     const archivedChannel = {
-      ...general, id: 'archived-channel', projectId: 'archived-project',
+      ...room, id: 'archived-channel', projectId: 'archived-project',
       name: 'old room', kind: 'user', createdAt: 2,
     } as Channel;
     new ChannelRepository(db).insert(archivedChannel);
@@ -74,8 +76,7 @@ describe('chat-only Main composition on an existing database', () => {
     initDatabaseRoot(arena);
     runMigrations();
     const second = createChatServices(arena, asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test'), NO_RESTORE_FAILURES);
-    expect(second.channelService.getGlobalGeneralChannel()?.id).toBe(general.id);
-    expect(second.messageService.listByChannel(general.id)[0]?.content).toBe('saved global hello');
+    expect(second.messageService.listByChannel(room.id)[0]?.content).toBe('saved room hello');
     expect(second.messageService.listByChannel(archivedChannel.id)[0]?.content).toBe('saved archived hello');
     expect(new ProjectRepository(getDatabase()).get('archived-project')?.status).toBe('archived');
     expect((getDatabase().prepare(`SELECT status FROM queue_items WHERE id = 'old-in-progress'`).get() as { status: string }).status).toBe('in_progress');
@@ -116,7 +117,7 @@ describe('chat-only Main composition on an existing database', () => {
     expect(db.prepare('SELECT count(*) AS n FROM chat_user_whisper_replies').get()).toEqual({ n: 1 });
   });
 
-  it('does not create the general channel again after the user deleted it', async () => {
+  it('boots on a migrated install with no general channel and keeps room history', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rolestra-chat-main-'));
     directories.push(directory);
     const arena = new ArenaRootService({
@@ -124,23 +125,26 @@ describe('chat-only Main composition on an existing database', () => {
       updateSettings: () => undefined,
     });
     await arena.ensure();
-    const instructions = asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test');
     initDatabaseRoot(arena);
-    runMigrations();
-    const first = createChatServices(arena, instructions, NO_RESTORE_FAILURES);
-    const general = first.channelService.getGlobalGeneralChannel();
-    expect(general).not.toBeNull();
-    first.generalChannelService.delete(general!.id);
-    expect(first.channelService.getGlobalGeneralChannel()).toBeNull();
+    // A database as it stood at 041: a general channel and a room, both with history.
+    runMigrations(getDatabase(), migrations.filter((item) => item.id < '042-default-room-and-invites'));
+    const db = getDatabase();
+    insertChannel(db, 'general', null, 'system_general');
+    insertChannel(db, 'room', null, 'user');
+    db.prepare('INSERT INTO chat_rooms (channel_id, created_at) VALUES (?, 1)').run('room');
+    for (const [id, channelId] of [['g1', 'general'], ['r1', 'room']]) {
+      db.prepare(`INSERT INTO messages (id, channel_id, author_id, author_kind, role, content, created_at)
+        VALUES (?, ?, 'user', 'user', 'user', ?, 1)`).run(id, channelId, `kept ${id}`);
+    }
 
-    // Restart: same database, fresh composition.
-    closeDatabase();
-    initDatabaseRoot(arena);
     runMigrations();
-    const second = createChatServices(arena, instructions, NO_RESTORE_FAILURES);
-    expect(second.channelService.getGlobalGeneralChannel()).toBeNull();
+    const services = createChatServices(arena, asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test'),
+      NO_RESTORE_FAILURES);
+
     expect((getDatabase().prepare(`SELECT COUNT(*) AS n FROM channels WHERE kind = 'system_general'`)
       .get() as { n: number }).n).toBe(0);
+    expect(services.messageService.listByChannel('room').map((message) => message.content)).toEqual(['kept r1']);
+    expect(services.channelSummaryRepository.listSummaries().map((summary) => summary.channelId)).toEqual(['room']);
   });
 
   it('does not create a default room at boot, even with a registered AI (spec 2026-10-20 4-2)', async () => {

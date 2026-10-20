@@ -8,7 +8,7 @@ import { CHAT_PASS_CODE } from '../../../shared/message-types';
 import { ChatPassRejectedError } from '../chat-pass-service';
 import { CHAT_PASS_MODEL_LINE } from '../chat-whisper-output';
 import {
-  createChatRuntime, hintOf, publicReply, silentTurn, type ChatRuntime, type ModelCall,
+  createChatRuntime, hintOf, insertLegacyGeneralRow, publicReply, silentTurn, type ChatRuntime, type ModelCall,
 } from './chat-runtime-harness';
 
 let runtime: ChatRuntime | null = null;
@@ -104,12 +104,12 @@ describe('pass turn (F1)', () => {
     expect(rt.publicReplies(room.id, 'alice')).toEqual(['slow answer', 'queued answer', 'after pass']);
   });
 
-  it('rejects a general channel without participants, storing nothing (QA m5)', () => {
+  it('rejects a system_general row as not found, storing nothing', () => {
     const rt = runtime = createChatRuntime({ api: ['alice'] });
-    const general = rt.general.provisionOnFirstRun()!;
+    const general = insertLegacyGeneralRow(rt.db, 'g');
 
-    expect(rejection(() => rt.passTurn(general))).toBe('no_participants');
-    expect(rt.observer(general.id)).toEqual([]);
+    expect(() => rt.passTurn(general)).toThrow('Chat channel not found: g');
+    expect(rt.observer('g')).toEqual([]);
   });
 
   it('keeps pass rows out of search while ordinary words still match', async () => {

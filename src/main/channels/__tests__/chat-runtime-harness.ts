@@ -26,8 +26,6 @@ import { ChatWhisperRoundRepository } from '../chat-whisper-round-repository';
 import { ChatPassService } from '../chat-pass-service';
 import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, DmAutoResponder } from '../dm-auto-responder';
 import { DmChannelService, type DmClosedEvent } from '../dm-channel-service';
-import { GeneralChannelRepository } from '../general-channel-repository';
-import { GeneralChannelService, type GeneralClosedEvent } from '../general-channel-service';
 import { MessageRepository } from '../message-repository';
 import { MessageService } from '../message-service';
 import { reportInterruptedUserWhisperReplies } from '../user-whisper-recovery';
@@ -118,8 +116,6 @@ export interface ChatRuntime {
   channels: ChannelService;
   rooms: ChatRoomService;
   dms: DmChannelService;
-  /** Global general channel lifecycle; call `provisionOnFirstRun()` to create it. */
-  general: GeneralChannelService;
   messages: MessageService;
   /** The send service the app's `chat:send-whisper` uses (spec 2026-10-18 8-2). */
   whispers: UserWhisperService;
@@ -184,6 +180,22 @@ export interface ChatRuntime {
  * `roomTurn` / `whisperTo` resolve recipients by the default name, so a test
  * that renames providers writes whisper outputs with `participantAlias`.
  */
+/**
+ * Inserts a legacy global general-channel row (kind 'system_general'). The
+ * app no longer creates one (spec 2026-10-20 6-1), but the DB CHECK still
+ * allows it, so tests use this to prove every chat boundary refuses it.
+ */
+export function insertLegacyGeneralRow(db: Database.Database, id: string): Channel {
+  db.prepare(
+    `INSERT INTO channels
+       (id, project_id, name, kind, read_only, created_at, role, purpose, handoff_mode)
+     VALUES (?, NULL, '#일반', 'system_general', 0, ?, NULL, NULL, 'check')`,
+  ).run(id, Date.now());
+  const channel = new ChannelRepository(db).get(id);
+  if (!channel) throw new Error(`Legacy general row missing after insert: ${id}`);
+  return channel;
+}
+
 export function createChatRuntime(input: { cli?: string[]; api?: string[]; names?: Record<string, string> }): ChatRuntime {
   const db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
@@ -288,9 +300,6 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   rooms.on('closed', ({ channelId }: { channelId: string }) => current.responder.closeRoom(channelId));
   const dms = new DmChannelService(channels);
   dms.on('closed', ({ channelId }: DmClosedEvent) => current.responder.closeRoom(channelId));
-  const general = new GeneralChannelService(new GeneralChannelRepository(db), channels,
-    (channel) => channelRepository.insert(channel));
-  general.on('closed', ({ channelId }: GeneralClosedEvent) => current.responder.closeRoom(channelId));
   const observer = (channelId: string): Message[] =>
     messages.listByChannel(channelId, { limit: 200 }, { kind: 'observer' }).reverse();
 
@@ -300,7 +309,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   });
 
   return {
-    db, channels, rooms, dms, general, messages, whispers, providers, calls, cooldowns, observer, activity, userReplies,
+    db, channels, rooms, dms, messages, whispers, providers, calls, cooldowns, observer, activity, userReplies,
     timeline: (channelId: string) => events.filter((event) => event.channelId === channelId).map((event) => event.step),
     passTurn(channel: Channel): Promise<void> {
       const message = passes.pass(channel.id);

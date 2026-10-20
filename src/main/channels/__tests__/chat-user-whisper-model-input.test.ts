@@ -6,8 +6,6 @@
  * `user` id, a provider id or the channel id.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import type { BaseProvider } from '../../providers/provider-interface';
-import { providerRegistry } from '../../providers/registry';
 import { participantAlias } from '../participant-alias';
 import {
   createChatRuntime, hintOf, hintParticipants, modelFacingText, publicReply, silentTurn, whisperToUser,
@@ -15,11 +13,9 @@ import {
 } from './chat-runtime-harness';
 
 let runtime: ChatRuntime | null = null;
-const registered: string[] = [];
 afterEach(() => {
   runtime?.close();
   runtime = null;
-  for (const id of registered.splice(0)) providerRegistry.discardUnstarted(id);
 });
 
 /** Stores the D row: `authorId`'s answer to the user whisper `rootId`. */
@@ -67,25 +63,6 @@ describe('the user as a whisper recipient of a room turn', () => {
       { id: participantAlias(room.id, 'x'), name: 'X' }, userEntry]);
     expect(rt.callsFor('x')[0]!.options?.structuredOutput).toMatchObject({ schema: { properties: { whispers: {
       items: { properties: { recipientId: { enum: [participantAlias(room.id, 'y'), userEntry.id] } } } } } } });
-  });
-
-  it('does not list the user in the general channel', async () => {
-    const rt = runtime = createChatRuntime({ api: ['x', 'y'] });
-    for (const id of ['x', 'y']) {
-      providerRegistry.register({ id, toInfo: () => ({ id }) } as unknown as BaseProvider);
-      registered.push(id);
-    }
-    const general = rt.general.provisionOnFirstRun()!;
-    rt.script('x', publicReply('hi'));
-    rt.script('y', publicReply('hi'));
-
-    await rt.sendUser(general, 'hello');
-
-    for (const id of ['x', 'y']) {
-      const listed = hintParticipants(rt.callsFor(id)[0]!);
-      expect(listed.map((item) => item.name)).not.toContain('User');
-      expect(listed.map((item) => item.id)).not.toContain(participantAlias(general.id, 'user'));
-    }
   });
 
   it('stores a whisper to the user as an AI-to-user root, asks no reply turn and counts the turn as spoken',

@@ -67,12 +67,7 @@ function setup(responses: Record<string, MockResponse> = {}, timeoutMs = 60_000,
     } },
     providerLookup, createIsolatedProvider as never, () => 'C:/test-consensus',
     asAbsolutePath('C:/test-app-data/chat-cli-instructions', 'vote test'),
-    // F3 STEP 3b: BaseProvider no longer carries an in-memory persona —
-    // this callback stands in for the characterSheet-based one
-    // chat-services.ts wires in production; any per-provider string
-    // works here since the test only cares that SOME persona reaches
-    // streamCompletion (asserted via `calls[].persona` below).
-    () => false, (provider) => `persona-for-${provider.displayName}`, timeoutMs,
+    timeoutMs,
   );
   roomService.on('closed', ({ channelId }: { channelId: string }) => service.interruptChannel(channelId));
   return { db, service, calls, viewers, roomService, available };

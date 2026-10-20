@@ -10,8 +10,6 @@ import { ChatRoomInviteService } from '../channels/chat-room-invite-service';
 import { ChatUserWhisperReplyRepository } from '../channels/chat-user-whisper-reply-repository';
 import { DefaultRoomService } from '../channels/default-room-service';
 import { DmChannelService } from '../channels/dm-channel-service';
-import { GeneralChannelRepository } from '../channels/general-channel-repository';
-import { GeneralChannelService } from '../channels/general-channel-service';
 import { InstallMarkerRepository } from '../channels/install-marker-repository';
 import { MessageRepository } from '../channels/message-repository';
 import { MessageService } from '../channels/message-service';
@@ -30,7 +28,6 @@ import { NotificationService } from '../notifications/notification-service';
 import { providerRegistry } from '../providers/registry';
 import { createProvider } from '../providers/factory';
 import { resolveStoredApiKey } from '../providers/api-key-resolver';
-import { buildChatPersona } from '../members/persona-builder';
 import type { ProviderRestoreReport } from '../providers/provider-restore';
 
 export interface ChatServices {
@@ -46,8 +43,6 @@ export interface ChatServices {
   /** Default chat room, made when the chat view first opens (spec 2026-10-20 4-2); never called at boot. */
   defaultRoomService: DefaultRoomService;
   dmChannelService: DmChannelService;
-  /** Global general channel: created on first run only, deletable (spec 2026-10-08 F1). */
-  generalChannelService: GeneralChannelService;
   messageService: MessageService;
   /**
    * Reply-call state of user whispers (spec 2026-10-18 8-6). Built on the
@@ -72,19 +67,7 @@ export function createChatServices(
   const db = getDatabase();
   const messageRepository = new MessageRepository(db);
   const channelRepository = new ChannelRepository(db);
-  const channelService = new ChannelService(
-    channelRepository,
-    {
-      archiveMessages: messageRepository,
-      archiveRoot: { getArenaRoot: () => arenaRoot.getPath() },
-    },
-  );
-  const generalChannelService = new GeneralChannelService(
-    new GeneralChannelRepository(db),
-    channelService,
-    (channel) => channelRepository.insert(channel),
-  );
-  generalChannelService.provisionOnFirstRun();
+  const channelService = new ChannelService(channelRepository);
 
   const memberProfileService = new MemberProfileService(
     new MemberProfileRepository(db),
@@ -111,10 +94,7 @@ export function createChatServices(
     memberProfileService,
   );
   const messageService = new MessageService(messageRepository, {
-    assertAppendAllowed: (channelId) => {
-      channelService.assertAppendAllowed(channelId);
-      chatRoomService.assertAppendAllowed(channelId);
-    },
+    assertAppendAllowed: (channelId) => chatRoomService.assertAppendAllowed(channelId),
   });
   const chatRoomInviteService = new ChatRoomInviteService(
     chatRoomRepository, providerRegistry, memberProfileService, messageService,
@@ -137,15 +117,15 @@ export function createChatServices(
   );
   notificationService.seedDefaultPrefsIfEmpty();
   const opinionRepository = new OpinionRepository(db);
+  // Opinion cards live only in a chat room (a project-less 'user' channel
+  // with a room row); writes also need the room to be open (spec 2026-10-20 6-1).
   const assertChatCardChannel = (channelId: string, write: boolean): void => {
     const channel = channelService.get(channelId);
     const room = chatRoomService.get(channelId);
-    if (!channel || !(channel.kind === 'system_general' && channel.projectId === null ||
-      channel.kind === 'user' && channel.projectId === null && room)) {
+    if (!channel || channel.kind !== 'user' || channel.projectId !== null || !room) {
       throw new Error(`Chat opinion channel not found: ${channelId}`);
     }
-    if (write && (channel.readOnly || room?.archivedAt != null ||
-      channelService.isConversationArchiving(channelId))) {
+    if (write && (channel.readOnly || room.archivedAt != null)) {
       throw new Error(`Chat room archived: ${channelId}`);
     }
   };
@@ -155,9 +135,9 @@ export function createChatServices(
     // F3 (QA defect 1): no `persona` passed — this clone is only ever used
     // for a single vote-turn streamCompletion call, whose actual persona
     // text is the `persona` PARAMETER the caller passes to streamCompletion
-    // (see chat-vote-service.ts's `part.persona`, sourced from the
-    // characterSheet-based `globalPersona` callback below) — no provider
-    // implementation reads its own `this.persona` inside streamCompletion.
+    // (see chat-vote-service.ts's `part.persona`, the room member's
+    // snapshot persona) — no provider implementation reads its own
+    // `this.persona` inside streamCompletion.
     (provider) => createProvider({
       id: provider.id, displayName: provider.displayName,
       config: provider.config, roles: provider.roles,
@@ -167,18 +147,6 @@ export function createChatServices(
     }),
     () => arenaRoot.consensusPath(),
     chatCliInstructionsDir,
-    (channelId) => {
-      const channel = channelService.get(channelId);
-      return channel?.kind === 'system_general' && channel.projectId === null && !channel.readOnly &&
-        !channelService.isConversationArchiving(channelId);
-    },
-    (provider) => {
-      const profile = memberProfileService.getProfile(provider.id);
-      return buildChatPersona({
-        displayName: provider.displayName,
-        characterSheet: profile.characterSheet,
-      });
-    },
     undefined,
     {
       append: (input) => messageService.append(input),
@@ -186,7 +154,6 @@ export function createChatServices(
     },
   );
   chatRoomService.on('closed', ({ channelId }: { channelId: string }) => chatVoteService.interruptChannel(channelId));
-  generalChannelService.on('closed', ({ channelId }: { channelId: string }) => chatVoteService.interruptChannel(channelId));
 
   return {
     arenaRoot,
@@ -197,7 +164,6 @@ export function createChatServices(
     chatRoomInviteService,
     defaultRoomService,
     dmChannelService: new DmChannelService(channelService),
-    generalChannelService,
     messageService,
     chatUserWhisperReplyRepository: new ChatUserWhisperReplyRepository(db),
     opinionService: new OpinionService(opinionRepository, assertChatCardChannel),

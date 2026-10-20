@@ -5,7 +5,7 @@
  * `listSummaries` runs exactly two SQL statements, however many channels
  * exist:
  *   1. {@link ChannelSummaryRepository.SUMMARY_SQL} — every channel the user
- *      sees (the global general channel, projectless chat rooms, DMs), its
+ *      sees (projectless chat rooms and DMs; a legacy general-channel row is not one), its
  *      newest message and its unread count. Both per-channel parts are
  *      correlated subqueries that SQLite answers from an index:
  *        - newest message: `idx_messages_channel_time (channel_id,
@@ -14,8 +14,6 @@
  *          author_kind, role)`, a range scan over `rowid > marker`, so the
  *          cost grows with the unread rows, not the channel's history.
  *   2. {@link PARTICIPANTS_SQL} — room seat snapshots and DM members.
- * The general channel's members are every registered AI (live registry,
- * `channel-service.ts listMembers`), so the caller passes them in.
  *
  * Unread = AI messages (`author_kind = 'member' AND role = 'assistant'`,
  * public rows and whispers) after the marker. Stored notice rows
@@ -81,7 +79,6 @@ const NOTICE_META_KEYS = [
 ] as const;
 
 function summaryKind(row: SummaryRow): ChannelSummaryKind {
-  if (row.kind === 'system_general') return 'general';
   if (row.kind === 'dm') return 'dm';
   if (row.room_id !== null) return 'room';
   throw new Error(`Channel ${row.channel_id} of kind ${row.kind} is not a chat list channel`);
@@ -130,7 +127,7 @@ export class ChannelSummaryRepository {
         FROM channels c
         LEFT JOIN chat_rooms r ON r.channel_id = c.id
        WHERE c.project_id IS NULL
-         AND (c.kind IN ('system_general', 'dm') OR r.channel_id IS NOT NULL)
+         AND (c.kind = 'dm' OR r.channel_id IS NOT NULL)
     )
     SELECT v.id AS channel_id, v.name, v.kind, v.created_at, v.room_id, v.archived_at,
            (SELECT COUNT(*) FROM messages u
@@ -153,7 +150,7 @@ export class ChannelSummaryRepository {
 
   constructor(private readonly db: Database.Database) {}
 
-  listSummaries(generalParticipants: readonly ChannelSummaryParticipant[]): ChannelSummary[] {
+  listSummaries(): ChannelSummary[] {
     const rows = this.db.prepare(ChannelSummaryRepository.SUMMARY_SQL).all() as SummaryRow[];
     const seats = new Map<string, ChannelSummaryParticipant[]>();
     for (const row of this.db.prepare(PARTICIPANTS_SQL).all() as ParticipantRow[]) {
@@ -169,7 +166,7 @@ export class ChannelSummaryRepository {
         kind,
         name: row.name,
         archivedAt: kind === 'room' ? row.archived_at : null,
-        participants: kind === 'general' ? [...generalParticipants] : seats.get(row.channel_id) ?? [],
+        participants: seats.get(row.channel_id) ?? [],
         lastMessage: last,
         lastActivityAt: last?.createdAt ?? row.created_at,
         unreadCount: row.unread,

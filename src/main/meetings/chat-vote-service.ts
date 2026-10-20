@@ -35,7 +35,6 @@ export interface ChatVoteMessageLookup {
 }
 export interface ChatVoteProviderLookup {
   get(id: string): BaseProvider | undefined;
-  listInstances?(): BaseProvider[];
 }
 export type IsolatedVoteProviderFactory = (provider: BaseProvider) => VoteProvider;
 
@@ -70,14 +69,6 @@ export class ChatVoteService {
     private readonly consensusPath: () => string,
     /** Persona files for CLI vote calls (`files/chat-cli-instructions.ts`). */
     private readonly chatCliInstructionsDir: AbsolutePath,
-    private readonly isGlobalGeneral: (channelId: string) => boolean = () => false,
-    // F3 STEP 3b: BaseProvider no longer carries an in-memory legacy
-    // persona (see factory.ts's CreateProviderOptions doc) — production
-    // wiring (chat-services.ts) always passes an explicit characterSheet-
-    // based callback, so this default only ever fires for a caller
-    // (a test) that omits the argument entirely; '' is the honest answer
-    // for "no persona source was supplied", not a fabricated placeholder.
-    private readonly globalPersona: (provider: BaseProvider) => string = () => '',
     private readonly timeoutMs = CHAT_RESPONSE_TIMEOUT_MS,
     private readonly resultDelivery?: ChatVoteResultDelivery,
   ) {
@@ -95,10 +86,8 @@ export class ChatVoteService {
       throw new Error(`Chat opinion not found: ${opinionId}`);
     }
     const room = this.rooms.get(opinion.channelId);
-    if (room?.archivedAt != null) throw new Error(`Chat room archived: ${opinion.channelId}`);
-    if (!room && !this.isGlobalGeneral(opinion.channelId)) {
-      throw new Error(`Chat room not found: ${opinion.channelId}`);
-    }
+    if (!room) throw new Error(`Chat room not found: ${opinion.channelId}`);
+    if (room.archivedAt != null) throw new Error(`Chat room archived: ${opinion.channelId}`);
     const vote = this.getVote(opinionId);
     if (!vote || vote.status !== 'completed' || vote.channelId !== opinion.channelId) {
       throw new Error(`Chat vote must be completed: ${opinionId}`);
@@ -136,20 +125,14 @@ export class ChatVoteService {
       throw new Error(`Chat opinion not found: ${opinionId}`);
     }
     const room = this.rooms.get(opinion.channelId);
-    if (room?.archivedAt != null) throw new Error(`Chat room archived: ${opinion.channelId}`);
-    if (!room && !this.isGlobalGeneral(opinion.channelId)) {
-      throw new Error(`Chat room not found: ${opinion.channelId}`);
-    }
+    if (!room) throw new Error(`Chat room not found: ${opinion.channelId}`);
+    if (room.archivedAt != null) throw new Error(`Chat room archived: ${opinion.channelId}`);
     const existing = this.getVote(opinionId);
     if (existing) return existing;
-    const snapshots: VoteParticipantSnapshot[] = room
-      ? this.rooms.listMembers(opinion.channelId)
-        .sort((a, b) => a.sortOrder - b.sortOrder)
-        .map((item) => ({ providerId: item.providerId,
-          displayName: item.displayName, persona: item.effectivePersona }))
-      : (this.providers.listInstances?.() ?? []).map((item) => ({
-          providerId: item.id, displayName: item.displayName, persona: this.globalPersona(item),
-        }));
+    const snapshots: VoteParticipantSnapshot[] = this.rooms.listMembers(opinion.channelId)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((item) => ({ providerId: item.providerId,
+        displayName: item.displayName, persona: item.effectivePersona }));
     if (!snapshots.length) throw new Error('Chat vote requires at least one participant');
     // Capture the same public context before any participant can submit a vote.
     // The public viewer already leaves out stored system rows (observer notices

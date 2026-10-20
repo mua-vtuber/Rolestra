@@ -1,14 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../providers/registry', () => ({
-  providerRegistry: {
-    listAll: () => [
-      { id: 'ai-a', displayName: 'Alice' },
-      { id: 'ai-b', displayName: 'Bob' },
-    ],
-  },
-}));
-
 import {
   handleChannelListSummaries,
   handleChannelMarkRead,
@@ -29,12 +20,9 @@ beforeEach(() => {
 });
 
 describe('channel:list-summaries', () => {
-  it('passes every registered AI as the general channel participants', () => {
+  it('returns the repository rows, passing no general-channel participants (spec 2026-10-20 6-1)', () => {
     expect(handleChannelListSummaries()).toEqual({ summaries: [] });
-    expect(repo.listSummaries).toHaveBeenCalledWith([
-      { providerId: 'ai-a', displayName: 'Alice' },
-      { providerId: 'ai-b', displayName: 'Bob' },
-    ]);
+    expect(repo.listSummaries).toHaveBeenCalledWith();
   });
 
   it('takes no request payload', () => {

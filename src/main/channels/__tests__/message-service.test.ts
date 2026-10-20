@@ -153,7 +153,8 @@ describe('MessageService', () => {
       .toBe(publicMessage.id);
     expect(messageRepo.get(secret.id)).toBeNull();
     expect(messageRepo.get(secret.id, { kind: 'observer' })?.whisper?.recipientId).toBe('bob');
-    expect(messageRepo.listAllByChannel(channelId).some((m) => m.id === secret.id)).toBe(true);
+    expect(db.prepare('SELECT id FROM messages WHERE channel_id = ? AND id = ?').get(channelId, secret.id))
+      .toEqual({ id: secret.id });
   });
 
   it('enforces one root per user message + sender + recipient, and one inverse private reply per root', async () => {
@@ -212,8 +213,9 @@ describe('MessageService', () => {
     expect(() => reply('bob', 'alice', 4)).toThrow();
     expect(() => messageService.appendWhisper({ ...base('carol', 'bob'),
       threadSeq: 2 } as unknown as AppendWhisperInput)).toThrow('Invalid whisper');
-    expect(messageRepo.listAllByChannel(channelId).filter((m) => m.visibility === 'whisper')
-      .map((m) => [m.authorId, m.whisper?.threadSeq])).toEqual([['alice', 1], ['bob', 2], ['alice', 3], ['bob', 4]]);
+    expect(db.prepare(`SELECT author_id, whisper_thread_seq FROM messages
+      WHERE channel_id = ? AND visibility = 'whisper' ORDER BY created_at ASC, rowid ASC`).raw().all(channelId))
+      .toEqual([['alice', 1], ['bob', 2], ['alice', 3], ['bob', 4]]);
   });
 
   // ── append ─────────────────────────────────────────────────────────

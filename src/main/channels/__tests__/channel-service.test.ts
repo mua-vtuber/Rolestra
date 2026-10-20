@@ -17,9 +17,8 @@
  * Coverage that remains:
  *   - createDm: partial-unique index enforcement → DuplicateDmError;
  *     channel_members row created with project_id=NULL
- *   - getGlobalGeneralChannel: null when no row exists (the user deleted
- *     it — spec 2026-10-08 F1), returns it once inserted. Creating it on
- *     first run is covered by general-channel-service.test.ts.
+ *   - listMembers: a legacy general-channel row lists only its stored
+ *     member rows — no longer every registered AI (spec 2026-10-20 6-1).
  *
  * D1 follow-up (2026-09-29): the constructor's `ProjectMemberLookup`
  * parameter was residue from the same removal (only the deleted
@@ -35,7 +34,7 @@ import Database from 'better-sqlite3';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import {
   ArenaRootService,
   type ArenaRootConfigAccessor,
@@ -44,6 +43,8 @@ import { runMigrations } from '../../database/migrator';
 import { migrations } from '../../database/migrations/index';
 import { ChannelRepository } from '../channel-repository';
 import { ChannelService, DuplicateDmError } from '../channel-service';
+import type { BaseProvider } from '../../providers/provider-interface';
+import { providerRegistry } from '../../providers/registry';
 
 function makeTmpDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -132,24 +133,17 @@ describe('ChannelService', () => {
     });
   });
 
-  describe('R12-C: getGlobalGeneralChannel', () => {
-    it('returns null when no global general row exists', () => {
-      // A fresh DB has no general row until GeneralChannelService creates
-      // it; after the user deletes it there is none either. Both are normal.
-      expect(channelService.getGlobalGeneralChannel()).toBeNull();
-    });
-
-    it('returns the row after one is inserted with project_id NULL', () => {
+  describe('listMembers', () => {
+    it('lists only stored member rows for a system_general row, never every registered AI', () => {
+      providerRegistry.register({ id: 'registered-ai', toInfo: () => ({ id: 'registered-ai' }) } as unknown as BaseProvider);
+      onTestFinished(() => providerRegistry.discardUnstarted('registered-ai'));
+      expect(providerRegistry.listAll().map((provider) => provider.id)).toContain('registered-ai');
       db.prepare(
         `INSERT INTO channels
            (id, project_id, name, kind, read_only, created_at, role, purpose, handoff_mode)
-         VALUES (?, NULL, ?, 'system_general', 0, ?, NULL, NULL, 'check')`,
-      ).run('global-general', '#일반', 1700000000000);
-      const ch = channelService.getGlobalGeneralChannel()!;
-      expect(ch.id).toBe('global-general');
-      expect(ch.projectId).toBeNull();
-      expect(ch.kind).toBe('system_general');
-      expect(ch.handoffMode).toBe('check');
+         VALUES ('legacy-general', NULL, '#일반', 'system_general', 0, 1, NULL, NULL, 'check')`,
+      ).run();
+      expect(channelService.listMembers('legacy-general')).toEqual([]);
     });
   });
 });

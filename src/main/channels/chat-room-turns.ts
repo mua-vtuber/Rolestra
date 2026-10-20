@@ -35,7 +35,6 @@ import type { ChatActivityTarget } from '../../shared/stream-events';
 import type { StructuredOutputSpec } from '../../shared/structured-output-types';
 import { tryGetLogger } from '../log/logger-accessor';
 import type { BaseProvider } from '../providers/provider-interface';
-import type { ChannelService } from './channel-service';
 import type { ChatRoomService } from './chat-room-service';
 import type { MessageService } from './message-service';
 import { CHAT_WHISPER_THREAD_MAX_MESSAGES } from './chat-limits';
@@ -76,7 +75,6 @@ export interface ChatRoundSource {
 }
 
 export interface ChatRoomTurnsDeps {
-  channelService: Pick<ChannelService, 'listMembers'>;
   roomService?: Pick<ChatRoomService, 'get' | 'listMembers'>;
   messageService: Pick<MessageService, 'append' | 'appendWhisper'>;
   providerLookup: { get(id: string): BaseProvider | undefined };
@@ -319,10 +317,10 @@ export class ChatRoomTurns {
     });
   }
 
+  /** Room turns run only in chat rooms, so recipients are always the room's members. */
   private members(channelId: string): Array<{ providerId: string; displayName?: string }> {
-    return this.deps.roomService?.get(channelId)
-      ? this.deps.roomService.listMembers(channelId)
-      : this.deps.channelService.listMembers(channelId);
+    if (!this.deps.roomService?.get(channelId)) throw new Error(`Chat room not found: ${channelId}`);
+    return this.deps.roomService.listMembers(channelId);
   }
 
   private liveRecipients(channelId: string, senderId: string): Recipient[] {

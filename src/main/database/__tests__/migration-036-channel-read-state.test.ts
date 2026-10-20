@@ -50,9 +50,19 @@ function maxRowid(db: Database.Database, channelId: string): number {
   return (db.prepare('SELECT MAX(rowid) AS id FROM messages WHERE channel_id = ?').get(channelId) as { id: number }).id;
 }
 
+/**
+ * Unread count per channel, by the chat list's rule (AI assistant rows after
+ * the marker). Read with SQL, not ChannelSummaryRepository: these cases seed
+ * a general channel, which the chat list no longer shows (spec 2026-10-20 6-1).
+ */
 function unreadByChannel(db: Database.Database): Record<string, number> {
-  const summaries = new ChannelSummaryRepository(db).listSummaries([]);
-  return Object.fromEntries(summaries.map((summary) => [summary.channelId, summary.unreadCount]));
+  const rows = db.prepare(`SELECT c.id AS channel_id,
+      (SELECT COUNT(*) FROM messages u
+        WHERE u.channel_id = c.id AND u.author_kind = 'member' AND u.role = 'assistant'
+          AND u.rowid > COALESCE(rs.last_read_rowid, 0)) AS unread
+    FROM channels c LEFT JOIN channel_read_state rs ON rs.channel_id = c.id`)
+    .all() as Array<{ channel_id: string; unread: number }>;
+  return Object.fromEntries(rows.map((row) => [row.channel_id, row.unread]));
 }
 
 /** Pre-036 data: general with history, a DM with history, a DM with none. */

@@ -24,7 +24,6 @@
       "label": "Conversation type",
       "rooms": "Rooms"
     },
-    "generalName": "General",
     "loadFailed": "Could not load conversations: {{message}}",
     "loading": "Loading…",
     "markReadFailed": "Could not save the read marker: {{message}}",

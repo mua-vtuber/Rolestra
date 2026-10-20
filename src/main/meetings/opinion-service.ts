@@ -286,7 +286,7 @@ export class OpinionService {
       throw new LightVoteTargetError(
         input.opinionId,
         `meetingId='${target.meetingId}' — light vote is restricted to ` +
-          `general channel cards (meetingId NULL)`,
+          `chat room cards (meetingId NULL)`,
       );
     }
 

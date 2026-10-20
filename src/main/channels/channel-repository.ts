@@ -114,7 +114,7 @@ const PATCH_KEY_TO_COLUMN: Record<keyof ChannelUpdatePatch, UpdatableColumn> = {
   maxRounds: 'max_rounds',
 };
 
-/** SELECT projection — keep in sync between get/listByProject/listDms/getDmByProvider/getGlobalGeneralChannel. */
+/** SELECT projection — keep in sync between get/listByProject/listDms/getDmByProvider. */
 const CHANNEL_COLUMNS =
   'id, project_id, name, kind, read_only, created_at, role, purpose, handoff_mode, max_rounds, ' +
   'file_read, file_write, command_exec, web_search, db_read';
@@ -253,24 +253,6 @@ export class ChannelRepository {
            AND cm.provider_id = ?`,
       )
       .get(providerId) as ChannelRow | undefined;
-    return row ? rowToChannel(row) : null;
-  }
-
-  /**
-   * R12-C — Returns the global general channel (project_id IS NULL,
-   * kind = 'system_general'). After migration 018 there is at most one
-   * such row. Returns null when none exists: the user deleted it, or app
-   * boot before `GeneralChannelService.provisionOnFirstRun`.
-   */
-  getGlobalGeneralChannel(): Channel | null {
-    const row = this.db
-      .prepare(
-        `SELECT ${CHANNEL_COLUMNS}
-         FROM channels
-         WHERE project_id IS NULL AND kind = 'system_general'
-         LIMIT 1`,
-      )
-      .get() as ChannelRow | undefined;
     return row ? rowToChannel(row) : null;
   }
 

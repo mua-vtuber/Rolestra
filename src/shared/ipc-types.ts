@@ -57,7 +57,7 @@ export interface MessageSearchInput {
   query: string;
   /**
    * `channel`: one conversation (the in-room search). `chats`: every
-   * conversation the user sees — general, rooms (archived too), DMs — for
+   * conversation the user sees — rooms (archived too), DMs — for
    * the chat list's search field (spec 2026-10-01-messenger-redesign.md R2-2).
    */
   scope: { kind: 'channel'; channelId: string } | { kind: 'chats' };
@@ -179,17 +179,9 @@ export type IpcChannelMap = {
     request: { projectId: string | null };
     response: { channels: Channel[] };
   };
-  'channel:get-global-general': {
-    request: undefined;
-    response: { channel: Channel | null };
-  };
   'channel:delete': {
     request: { id: string };
     response: { success: true };
-  };
-  'channel:archive-conversation': {
-    request: { channelId: string };
-    response: { archivedPath: string; deletedCount: number };
   };
   'channel:list-members': {
     request: { channelId: string };
@@ -261,7 +253,7 @@ export type IpcChannelMap = {
   };
   /**
    * Pass button (spec 2026-10-01 F1): stores a code-only pass row that starts
-   * one round without user text. Rooms and the general channel only; a DM,
+   * one round without user text. Chat rooms only; a DM,
    * an archived room or a channel with a running or waiting round is refused
    * with a named code (`chat-pass-types.ts`).
    */
@@ -382,9 +374,7 @@ export const LIVE_IPC_CHANNELS = [
   "config:delete-secret",
   "config:take-startup-diagnostics",
   "channel:list",
-  "channel:get-global-general",
   "channel:delete",
-  "channel:archive-conversation",
   "channel:list-members",
   "channel:list-summaries",
   "channel:mark-read",
