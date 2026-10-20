@@ -8,9 +8,11 @@ import { ChatRoomRepository } from '../channels/chat-room-repository';
 import { ChatRoomService } from '../channels/chat-room-service';
 import { ChatRoomInviteService } from '../channels/chat-room-invite-service';
 import { ChatUserWhisperReplyRepository } from '../channels/chat-user-whisper-reply-repository';
+import { DefaultRoomService } from '../channels/default-room-service';
 import { DmChannelService } from '../channels/dm-channel-service';
 import { GeneralChannelRepository } from '../channels/general-channel-repository';
 import { GeneralChannelService } from '../channels/general-channel-service';
+import { InstallMarkerRepository } from '../channels/install-marker-repository';
 import { MessageRepository } from '../channels/message-repository';
 import { MessageService } from '../channels/message-service';
 import { getDatabase } from '../database/connection';
@@ -29,6 +31,7 @@ import { providerRegistry } from '../providers/registry';
 import { createProvider } from '../providers/factory';
 import { resolveStoredApiKey } from '../providers/api-key-resolver';
 import { buildChatPersona } from '../members/persona-builder';
+import type { ProviderRestoreReport } from '../providers/provider-restore';
 
 export interface ChatServices {
   arenaRoot: ArenaRootService;
@@ -40,6 +43,8 @@ export interface ChatServices {
   chatRoomService: ChatRoomService;
   /** Invites registered AIs into an open room (spec 2026-10-20 7-8). */
   chatRoomInviteService: ChatRoomInviteService;
+  /** Default chat room, made when the chat view first opens (spec 2026-10-20 4-2); never called at boot. */
+  defaultRoomService: DefaultRoomService;
   dmChannelService: DmChannelService;
   /** Global general channel: created on first run only, deletable (spec 2026-10-08 F1). */
   generalChannelService: GeneralChannelService;
@@ -59,7 +64,11 @@ export interface ChatServices {
 }
 
 /** Active Main composition. */
-export function createChatServices(arenaRoot: ArenaRootService, chatCliInstructionsDir: AbsolutePath): ChatServices {
+export function createChatServices(
+  arenaRoot: ArenaRootService,
+  chatCliInstructionsDir: AbsolutePath,
+  restoreReport: ProviderRestoreReport,
+): ChatServices {
   const db = getDatabase();
   const messageRepository = new MessageRepository(db);
   const channelRepository = new ChannelRepository(db);
@@ -109,6 +118,9 @@ export function createChatServices(arenaRoot: ArenaRootService, chatCliInstructi
   });
   const chatRoomInviteService = new ChatRoomInviteService(
     chatRoomRepository, providerRegistry, memberProfileService, messageService,
+  );
+  const defaultRoomService = new DefaultRoomService(
+    new InstallMarkerRepository(db), chatRoomService, providerRegistry, restoreReport,
   );
   void new MemberWarmupService(memberProfileService)
     .warmAll(providerRegistry.listAll().map((provider) => provider.id))
@@ -183,6 +195,7 @@ export function createChatServices(arenaRoot: ArenaRootService, chatCliInstructi
     channelSummaryRepository: new ChannelSummaryRepository(db),
     chatRoomService,
     chatRoomInviteService,
+    defaultRoomService,
     dmChannelService: new DmChannelService(channelService),
     generalChannelService,
     messageService,

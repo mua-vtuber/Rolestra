@@ -28,6 +28,7 @@ import type { IpcChannel } from './ipc-types';
 import { dmChannelSchemas } from './ipc/domains/dm-schemas';
 import { PROVIDER_DISPLAY_NAME_MAX_LENGTH } from './provider-types';
 import { MEMBER_CHARACTER_SHEET_MAX_LENGTH } from './member-profile-types';
+import { APP_LOCALES } from './locale-types';
 import { CHAT_ROOM_MAX_PARTICIPANTS } from './chat-room-types';
 import { CHAT_USER_MESSAGE_MAX_CHARS } from './chat-message-limits';
 
@@ -251,6 +252,7 @@ export const v3ChannelSchemas = {
     channelId: z.string().min(1).max(128),
     participants: chatRoomParticipantsSchema,
   }),
+  'room:ensure-default': z.object({ language: z.enum(APP_LOCALES) }),
   ...dmChannelSchemas,
   'message:append': messageAppendSchema,
   'message:list-by-channel': z.object({

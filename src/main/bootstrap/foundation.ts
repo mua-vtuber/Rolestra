@@ -7,7 +7,7 @@ import { runMigrations } from '../database/migrator';
 import { createLogger, LOG_FILE_NAME } from '../log/structured-logger';
 import { releaseOrphanApiKeys } from '../providers/orphan-api-keys';
 import { loadAllProviders } from '../providers/provider-repository';
-import { restoreProvidersFromDb } from '../providers/provider-restore';
+import { restoreProvidersFromDb, type ProviderRestoreReport } from '../providers/provider-restore';
 import { chatCliInstructionsDir, resetChatCliInstructionsDir } from '../files/chat-cli-instructions';
 import type { AbsolutePath } from '../../shared/absolute-path';
 
@@ -19,6 +19,8 @@ export async function initializeFoundation(app: App): Promise<{
   arenaRoot: ArenaRootService;
   logger: ReturnType<typeof createLogger>;
   chatCliInstructionsDir: AbsolutePath;
+  /** This boot's provider restore (spec 2026-10-20 4-3); the default room refuses to run on failures. */
+  restoreReport: ProviderRestoreReport;
 }> {
   const config = getConfigService();
   const documentsPath = (() => {
@@ -33,9 +35,8 @@ export async function initializeFoundation(app: App): Promise<{
   await arenaRoot.ensure();
   initDatabaseRoot(arenaRoot);
 
-  runMigrations();
-  restoreProvidersFromDb();
-
+  // Created before the provider restore so its failures and skips reach the
+  // log file (the logger accessor is only wired later, in wireChatAccessors).
   const logger = createLogger({
     file: {
       path: path.join(arenaRoot.logsPath(), LOG_FILE_NAME),
@@ -43,6 +44,9 @@ export async function initializeFoundation(app: App): Promise<{
       maxFiles: LOG_FILE_MAX_FILES,
     },
   });
+
+  runMigrations();
+  const restoreReport = restoreProvidersFromDb(logger);
 
   // Chat CLI persona files live in app data, outside every CLI working folder.
   // Each belongs to a live CLI clone, so anything present now was left by a
@@ -63,7 +67,7 @@ export async function initializeFoundation(app: App): Promise<{
 
   releaseUnusedApiKeys(config, logger);
 
-  return { arenaRoot, logger, chatCliInstructionsDir: instructionsDir };
+  return { arenaRoot, logger, chatCliInstructionsDir: instructionsDir, restoreReport };
 }
 
 /**

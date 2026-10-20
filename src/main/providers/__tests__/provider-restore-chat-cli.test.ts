@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearLoggerAccessor, setLoggerAccessor } from '../../log/logger-accessor';
 import { StructuredLogger } from '../../log/structured-logger';
 
 const mocks = vi.hoisted(() => ({
@@ -26,18 +25,16 @@ describe('legacy CLI restore', () => {
 
   beforeEach(() => {
     logger = new StructuredLogger({ console: false, level: 'debug' });
-    setLoggerAccessor(() => logger);
     consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
-    clearLoggerAccessor();
     vi.restoreAllMocks();
   });
 
   it('keeps an unknown command row inactive without spawning it, and logs through the project logger', () => {
-    restoreProvidersFromDb();
+    restoreProvidersFromDb(logger);
     expect(mocks.loadAllProviders).toHaveBeenCalledOnce();
     expect(mocks.createProvider).not.toHaveBeenCalled();
     expect(mocks.register).not.toHaveBeenCalled();
@@ -54,7 +51,7 @@ describe('legacy CLI restore', () => {
       configJson: JSON.stringify({ type: 'cli', command: 'C:\\Tools\\gemini.cmd', args: [] }),
       roles: '[]', skillOverrides: null, isDepartmentHead: '{}',
     }]);
-    restoreProvidersFromDb();
+    restoreProvidersFromDb(logger);
     expect(mocks.createProvider).not.toHaveBeenCalled();
     expect(mocks.register).not.toHaveBeenCalled();
     const entries = logger.getEntries({ level: 'warn' })
@@ -82,7 +79,7 @@ describe('legacy CLI restore', () => {
     mocks.createProvider.mockReturnValueOnce({
       id: 'legacy-api', warmup: vi.fn(async () => undefined),
     });
-    restoreProvidersFromDb();
+    restoreProvidersFromDb(logger);
     expect(mocks.createProvider).toHaveBeenCalledOnce();
     const callArgs = mocks.createProvider.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(callArgs).not.toHaveProperty('persona');

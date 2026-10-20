@@ -29,14 +29,14 @@ let shutdownComplete = false;
 
 app.whenReady().then(async () => {
   try {
-    const { arenaRoot, logger, chatCliInstructionsDir } = await initializeFoundation(app);
+    const { arenaRoot, logger, chatCliInstructionsDir, restoreReport } = await initializeFoundation(app);
 
     // Block all hardware permission requests (camera, mic, geolocation, etc.)
     session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
       callback(false);
     });
 
-    const services = createChatServices(arenaRoot, chatCliInstructionsDir);
+    const services = createChatServices(arenaRoot, chatCliInstructionsDir, restoreReport);
     chatVoteService = services.chatVoteService;
     const responder = wireChatMessageFlows(services);
     chatResponder = responder;

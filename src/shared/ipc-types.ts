@@ -7,7 +7,10 @@ import type { SettingsConfig, SettingsCorruptionInfo } from './config-types';
 import type { Channel } from './channel-types';
 import type { ChannelSummary } from './channel-summary-types';
 import type { LocalAiDetection } from './local-ai-types';
-import type { ChatRoom, ChatRoomMember, CreateChatRoomInput, CreateChatRoomParticipant } from './chat-room-types';
+import type {
+  ChatRoom, ChatRoomMember, CreateChatRoomInput, CreateChatRoomParticipant, EnsureDefaultRoomResponse,
+} from './chat-room-types';
+import type { AppLocale } from './locale-types';
 import type { Message } from './message-types';
 import type { ChatVote } from './chat-vote-types';
 import type {
@@ -235,6 +238,15 @@ export type IpcChannelMap = {
     request: { channelId: string; participants: CreateChatRoomParticipant[] };
     response: { members: ChatRoomMember[] };
   };
+  /**
+   * Makes the default chat room if it is due (spec 2026-10-20 4-2, 4-5),
+   * named in the renderer's current screen language. Safe to call every time
+   * the chat view opens; once made it answers `already_provisioned`.
+   */
+  'room:ensure-default': {
+    request: { language: AppLocale };
+    response: EnsureDefaultRoomResponse;
+  };
   'message:append': {
     request: MessageAppendInput;
     response: { message: Message };
@@ -382,6 +394,7 @@ export const LIVE_IPC_CHANNELS = [
   "room:delete",
   "room:get-members",
   "room:invite",
+  "room:ensure-default",
   "dm:list",
   "dm:create",
   "message:append",

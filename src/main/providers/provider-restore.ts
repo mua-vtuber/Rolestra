@@ -4,7 +4,8 @@
  * Reads all rows from the `providers` table and re-creates live provider
  * instances via the factory, then registers them in the in-memory registry.
  *
- * Called once during app boot, after migrations and before IPC handlers.
+ * Called once during app boot, after migrations and before IPC handlers,
+ * with the boot logger (`bootstrap/foundation.ts`), which exists by then.
  */
 
 import type { ProviderConfig } from '../../shared/provider-types';
@@ -14,7 +15,9 @@ import { parseDepartmentHeadMap } from './department-head-map';
 import { createProvider, isSupportedChatCliCommand } from './factory';
 import { providerRegistry } from './registry';
 import { resolveStoredApiKey } from './api-key-resolver';
-import { tryGetLogger } from '../log/logger-accessor';
+import { maskSecrets } from '../log/mask-secrets';
+import type { StructuredLogger } from '../log/structured-logger';
+import { LOG_ERROR_CAUSE_MAX_CHARS } from '../channels/chat-limits';
 
 /**
  * R12-S: providers.roles 컬럼 (JSON-serialized RoleId[]) 를 파싱한다.
@@ -61,12 +64,27 @@ function parseSkillOverrides(
 }
 
 /**
- * Restore all providers from DB into the in-memory registry.
- * Logs warnings for individual failures but does not throw.
+ * What one boot's restore did, by providerId (spec 2026-10-20 4-3).
+ * `skipped` rows are kept on purpose (an unsupported CLI registration stays
+ * stored for display); `failed` rows hit an error, whose cause is in the log.
  */
-export function restoreProvidersFromDb(): void {
+export interface ProviderRestoreReport {
+  restored: string[];
+  skipped: Array<{ providerId: string; reason: 'unsupported_cli' }>;
+  failed: Array<{ providerId: string }>;
+}
+
+export type ProviderRestoreLogger = Pick<StructuredLogger, 'warn' | 'error'>;
+
+/**
+ * Restore all providers from DB into the in-memory registry. One row's
+ * failure does not stop the others: it is logged through `logger` and listed
+ * in the report's `failed`, so callers can refuse work that needs every AI.
+ */
+export function restoreProvidersFromDb(logger: ProviderRestoreLogger): ProviderRestoreReport {
+  const report: ProviderRestoreReport = { restored: [], skipped: [], failed: [] };
   const rows = loadAllProviders();
-  if (rows.length === 0) return;
+  if (rows.length === 0) return report;
 
   console.log(`[provider-restore] Restoring ${rows.length} provider(s) from DB...`);
 
@@ -74,12 +92,13 @@ export function restoreProvidersFromDb(): void {
     try {
       const config = JSON.parse(row.configJson) as ProviderConfig;
       if (config.type === 'cli' && !isSupportedChatCliCommand(config.command)) {
-        tryGetLogger()?.warn({
+        logger.warn({
           component: 'provider-restore',
           action: 'unsupported-cli-skip',
           result: 'failure',
           metadata: { providerId: row.id, command: config.command },
         });
+        report.skipped.push({ providerId: row.id, reason: 'unsupported_cli' });
         continue;
       }
       // F3 STEP 3b: no `persona` passed — nothing reads BaseProvider.persona
@@ -97,12 +116,21 @@ export function restoreProvidersFromDb(): void {
       });
 
       providerRegistry.register(provider);
+      report.restored.push(row.id);
       // Warmup in background
       void provider.warmup();
 
       console.log(`[provider-restore] Restored: ${row.displayName} (${row.id})`);
     } catch (err) {
-      console.error(`[provider-restore] Failed to restore provider ${row.id}:`, err);
+      const message = err instanceof Error ? err.message : String(err);
+      logger.error({
+        component: 'provider-restore',
+        action: 'restore-failed',
+        result: 'failure',
+        metadata: { providerId: row.id, cause: maskSecrets(message).slice(0, LOG_ERROR_CAUSE_MAX_CHARS) },
+      });
+      report.failed.push({ providerId: row.id });
     }
   }
+  return report;
 }

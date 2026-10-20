@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Channel } from '../../../shared/channel-types';
 import { CURRENT_SCHEMA_VERSION, LIVE_IPC_CHANNELS } from '../../../shared/ipc-types';
 
@@ -19,8 +19,17 @@ import { setChatPassServiceAccessor } from '../handlers/chat-pass-handler';
 import { setChatRoundStateAccessor } from '../handlers/chat-round-handler';
 import { setDmChannelServiceAccessor, setGeneralChannelServiceAccessor } from '../handlers/channel-handler';
 import { setUserWhisperServiceAccessor } from '../handlers/chat-user-whisper-handler';
-import { setChatRoomInviteServiceAccessor } from '../handlers/room-handler';
+import { setChatRoomInviteServiceAccessor, setDefaultRoomServiceAccessor } from '../handlers/room-handler';
 import { CHAT_ROOM_MAX_PARTICIPANTS } from '../../../shared/chat-room-types';
+import type { EnsureDefaultRoomResponse } from '../../../shared/chat-room-types';
+import Database from 'better-sqlite3';
+import { runMigrations } from '../../database/migrator';
+import { migrations } from '../../database/migrations';
+import { ChannelRepository } from '../../channels/channel-repository';
+import { ChatRoomRepository } from '../../channels/chat-room-repository';
+import { ChatRoomService } from '../../channels/chat-room-service';
+import { DefaultRoomService } from '../../channels/default-room-service';
+import { InstallMarkerRepository } from '../../channels/install-marker-repository';
 import { ChatPassService } from '../../channels/chat-pass-service';
 import { UserWhisperService } from '../../channels/user-whisper-service';
 
@@ -55,7 +64,7 @@ describe('live chat IPC registrations', () => {
     expect([...registered.keys()].sort()).toEqual([...LIVE_IPC_CHANNELS].sort());
     for (const channel of [
       'channel:get-global-general', 'dm:create', 'message:append',
-      'provider:add', 'config:set-secret', 'opinion:toggleLightVote', 'room:invite',
+      'provider:add', 'config:set-secret', 'opinion:toggleLightVote', 'room:invite', 'room:ensure-default',
     ]) {
       expect(registered.has(channel)).toBe(true);
     }
@@ -234,5 +243,70 @@ describe('live chat IPC registrations', () => {
         new_message: { enabled: true }, approval_pending: { enabled: false },
       } },
     })).rejects.toThrow();
+  });
+});
+
+describe('room:ensure-default (spec 2026-10-20 4-5)', () => {
+  let db: Database.Database;
+  let realRooms: ChatRoomService;
+
+  function realDefaultRoomService(ids: readonly string[]): DefaultRoomService {
+    return new DefaultRoomService(
+      new InstallMarkerRepository(db), realRooms,
+      { listAll: () => ids.map((id) => ({ id })) },
+      { restored: [...ids], skipped: [], failed: [] },
+    );
+  }
+
+  const call = (channel: string, data: unknown) =>
+    registered.get(channel)!(null, { meta, data }) as Promise<EnsureDefaultRoomResponse>;
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    runMigrations(db, migrations);
+    const channelRepo = new ChannelRepository(db);
+    realRooms = new ChatRoomService(
+      new ChatRoomRepository(db, channelRepo), channelRepo,
+      { get: (id: string) => ({ displayName: `AI ${id}` }) },
+      { getProfile: (providerId: string) => ({
+        providerId, characterSheet: '', avatarKind: 'default', avatarData: null, statusOverride: null, updatedAt: 0,
+      }) },
+    );
+  });
+
+  afterEach(() => {
+    unregisterIpcHandlers();
+    registered.clear();
+    db.close();
+  });
+
+  it('answers two concurrent ensure-default calls with one created and one already_provisioned', async () => {
+    const service = realDefaultRoomService(['p1']);
+    setDefaultRoomServiceAccessor(() => service);
+    registerIpcHandlers(channels, opinions as never);
+    const results = await Promise.all([
+      call('room:ensure-default', { language: 'ko' }),
+      call('room:ensure-default', { language: 'ko' }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual(['already_provisioned', 'created']);
+    expect(realRooms.list()).toHaveLength(1);
+  });
+
+  it('rejects an unsupported ensure-default language', async () => {
+    setDefaultRoomServiceAccessor(() => realDefaultRoomService(['p1']));
+    registerIpcHandlers(channels, opinions as never);
+    await expect(call('room:ensure-default', { language: 'ko-KR' })).rejects.toThrow();
+    await expect(call('room:ensure-default', undefined)).rejects.toThrow();
+    expect(realRooms.list()).toHaveLength(0);
+  });
+
+  it('passes a creation failure through as an IPC error', async () => {
+    setDefaultRoomServiceAccessor(() => new DefaultRoomService(
+      new InstallMarkerRepository(db), { create: () => { throw new Error('db down'); } },
+      { listAll: () => [{ id: 'p1' }] }, { restored: ['p1'], skipped: [], failed: [] },
+    ));
+    registerIpcHandlers(channels, opinions as never);
+    await expect(call('room:ensure-default', { language: 'en' })).rejects.toThrow('db down');
   });
 });

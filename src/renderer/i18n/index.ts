@@ -3,11 +3,13 @@ import { initReactI18next } from 'react-i18next';
 
 import en from './locales/en.json';
 import ko from './locales/ko.json';
+import { APP_LOCALES, type AppLocale } from '../../shared/locale-types';
 
 export const DEFAULT_LOCALE = 'ko' as const;
-export const SUPPORTED_LOCALES = ['ko', 'en'] as const;
+/** Same list as main's request schemas and name lookups (`shared/locale-types.ts`). */
+export const SUPPORTED_LOCALES = APP_LOCALES;
 
-export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
+export type SupportedLocale = AppLocale;
 
 void i18next.use(initReactI18next).init({
   resources: {

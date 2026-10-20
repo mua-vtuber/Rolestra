@@ -14,6 +14,17 @@ export const CHAT_ROOM_MAX_PARTICIPANTS = 64;
 
 export type ChatRoomPersonaSource = 'default' | 'custom';
 
+/**
+ * Answer of `room:ensure-default` (spec 2026-10-20 4-2, 4-5). Only `created`
+ * changed anything; the other three say why no room was made. A database or
+ * creation failure is an IPC error, never one of these.
+ */
+export type EnsureDefaultRoomResponse =
+  | { status: 'created'; room: ChatRoom }
+  | { status: 'already_provisioned' }
+  | { status: 'no_providers' }
+  | { status: 'restore_incomplete' };
+
 export interface CreateChatRoomParticipant {
   providerId: string;
   personaSource: ChatRoomPersonaSource;

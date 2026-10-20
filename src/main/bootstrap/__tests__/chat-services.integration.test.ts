@@ -11,6 +11,11 @@ import { ProjectRepository } from '../../projects/project-repository';
 import { createChatServices } from '../chat-services';
 import type { Channel } from '../../../shared/channel-types';
 import { asAbsolutePath } from '../../../shared/absolute-path';
+import { providerRegistry } from '../../providers/registry';
+import type { BaseProvider } from '../../providers/provider-interface';
+import type { ProviderRestoreReport } from '../../providers/provider-restore';
+
+const NO_RESTORE_FAILURES: ProviderRestoreReport = { restored: [], skipped: [], failed: [] };
 
 describe('chat-only Main composition on an existing database', () => {
   const directories: string[] = [];
@@ -31,7 +36,7 @@ describe('chat-only Main composition on an existing database', () => {
     await arena.ensure();
     initDatabaseRoot(arena);
     runMigrations();
-    const first = createChatServices(arena, asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test'));
+    const first = createChatServices(arena, asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test'), NO_RESTORE_FAILURES);
     const general = first.channelService.getGlobalGeneralChannel()!;
     expect(general).not.toBeNull();
     first.messageService.append({
@@ -68,7 +73,7 @@ describe('chat-only Main composition on an existing database', () => {
     closeDatabase();
     initDatabaseRoot(arena);
     runMigrations();
-    const second = createChatServices(arena, asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test'));
+    const second = createChatServices(arena, asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test'), NO_RESTORE_FAILURES);
     expect(second.channelService.getGlobalGeneralChannel()?.id).toBe(general.id);
     expect(second.messageService.listByChannel(general.id)[0]?.content).toBe('saved global hello');
     expect(second.messageService.listByChannel(archivedChannel.id)[0]?.content).toBe('saved archived hello');
@@ -91,7 +96,7 @@ describe('chat-only Main composition on an existing database', () => {
     await arena.ensure();
     initDatabaseRoot(arena);
     runMigrations();
-    const services = createChatServices(arena, asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test'));
+    const services = createChatServices(arena, asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test'), NO_RESTORE_FAILURES);
     const db = getDatabase();
     insertProvider(db, 'x');
     insertChannel(db, 'room', null, 'user');
@@ -122,7 +127,7 @@ describe('chat-only Main composition on an existing database', () => {
     const instructions = asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test');
     initDatabaseRoot(arena);
     runMigrations();
-    const first = createChatServices(arena, instructions);
+    const first = createChatServices(arena, instructions, NO_RESTORE_FAILURES);
     const general = first.channelService.getGlobalGeneralChannel();
     expect(general).not.toBeNull();
     first.generalChannelService.delete(general!.id);
@@ -132,9 +137,34 @@ describe('chat-only Main composition on an existing database', () => {
     closeDatabase();
     initDatabaseRoot(arena);
     runMigrations();
-    const second = createChatServices(arena, instructions);
+    const second = createChatServices(arena, instructions, NO_RESTORE_FAILURES);
     expect(second.channelService.getGlobalGeneralChannel()).toBeNull();
     expect((getDatabase().prepare(`SELECT COUNT(*) AS n FROM channels WHERE kind = 'system_general'`)
       .get() as { n: number }).n).toBe(0);
+  });
+
+  it('does not create a default room at boot, even with a registered AI (spec 2026-10-20 4-2)', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rolestra-chat-main-'));
+    directories.push(directory);
+    const arena = new ArenaRootService({
+      getSettings: () => ({ arenaRoot: directory }),
+      updateSettings: () => undefined,
+    });
+    await arena.ensure();
+    initDatabaseRoot(arena);
+    runMigrations();
+    providerRegistry.register({
+      id: 'boot-ai', displayName: 'Boot AI', warmup: async () => undefined,
+      toInfo: () => ({ id: 'boot-ai', displayName: 'Boot AI' }),
+    } as unknown as BaseProvider);
+    try {
+      const services = createChatServices(arena, asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test'),
+        { restored: ['boot-ai'], skipped: [], failed: [] });
+      expect(providerRegistry.listAll().map((provider) => provider.id)).toContain('boot-ai');
+      expect(services.chatRoomService.list()).toEqual([]);
+      expect(services.defaultRoomService).toBeDefined();
+    } finally {
+      providerRegistry.discardUnstarted('boot-ai');
+    }
   });
 });
