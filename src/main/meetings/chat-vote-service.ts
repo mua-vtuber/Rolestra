@@ -134,26 +134,36 @@ export class ChatVoteService {
       .map((item) => ({ providerId: item.providerId,
         displayName: item.displayName, persona: item.effectivePersona }));
     if (!snapshots.length) throw new Error('Chat vote requires at least one participant');
-    // Capture the same public context before any participant can submit a vote.
-    // The public viewer already leaves out stored system rows (observer notices
-    // and legacy failure lines); one that still arrives is refused, never sent.
-    // A speaker without a snapshot name is labelled by its opaque alias, never
-    // its provider id (spec 2026-09-29 §C).
-    const history = this.messages.listByChannel(opinion.channelId, { limit: CHAT_HISTORY_LIMIT }, { kind: 'public' })
-      .slice().reverse().filter((item) => item.role !== 'tool')
-      .map((item): ProviderMessage => {
-        if (item.role === 'system') throw new SystemRowInModelInputError(opinion.channelId, null);
-        return {
-          role: item.role === 'assistant' ? 'assistant' : 'user',
-          content: `[Speaker: ${JSON.stringify(item.authorKind === 'user' ? MODEL_USER_SPEAKER_NAME :
-            snapshots.find((part) => part.providerId === item.authorId)?.displayName
-              ?? participantAlias(opinion.channelId, item.authorId))}]\n${modelFacingBody(item)}`,
-        };
-      });
     const prompt: ProviderMessage = { role: 'user', content:
       `Proposal: ${opinion.title ?? ''}\n${opinion.content ?? ''}\n` +
       'Respond with only JSON {"opinion":"non-empty opinion","vote":"agree|oppose|abstain"}. ' +
       'No other fields or text.' };
+    // Capture every participant's context in this synchronous section, before
+    // any participant can submit a vote. Each one reads through its own join
+    // boundary (`member-public`, spec 2026-10-20 §8): an invited AI sees only
+    // public rows after it joined, an original member sees the same rows as
+    // the public viewer. The proposal itself goes to everyone (user decision
+    // 8); an empty post-join context is normal and leaves the proposal alone.
+    // The viewer already leaves out stored system rows (observer notices,
+    // invite notices and legacy failure lines); one that still arrives is
+    // refused, never sent. A speaker without a snapshot name is labelled by
+    // its opaque alias, never its provider id (spec 2026-09-29 §C).
+    const messagesByProvider = new Map<string, ProviderMessage[]>();
+    for (const part of snapshots) {
+      const history = this.messages.listByChannel(opinion.channelId, { limit: CHAT_HISTORY_LIMIT },
+        { kind: 'member-public', providerId: part.providerId })
+        .slice().reverse().filter((item) => item.role !== 'tool')
+        .map((item): ProviderMessage => {
+          if (item.role === 'system') throw new SystemRowInModelInputError(opinion.channelId, null);
+          return {
+            role: item.role === 'assistant' ? 'assistant' : 'user',
+            content: `[Speaker: ${JSON.stringify(item.authorKind === 'user' ? MODEL_USER_SPEAKER_NAME :
+              snapshots.find((other) => other.providerId === item.authorId)?.displayName
+                ?? participantAlias(opinion.channelId, item.authorId))}]\n${modelFacingBody(item)}`,
+          };
+        });
+      messagesByProvider.set(part.providerId, [...history, prompt]);
+    }
     const voteId = randomUUID();
     try { this.repo.insert(voteId, opinionId, opinion.channelId, snapshots); }
     catch (error) {
@@ -166,7 +176,7 @@ export class ChatVoteService {
     if (!vote) throw new Error(`Chat vote missing after insert: ${voteId}`);
     queueMicrotask(() => {
       if (this.shuttingDown) return;
-      const run = this.run(voteId, opinion.channelId, snapshots, [...history, prompt]);
+      const run = this.run(voteId, opinion.channelId, snapshots, messagesByProvider);
       this.runs.add(run);
       void run.catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
@@ -201,10 +211,15 @@ export class ChatVoteService {
     await Promise.allSettled([...this.runs]);
   }
 
-  private async run(voteId: string, channelId: string, snapshots: VoteParticipantSnapshot[], messages: ProviderMessage[]): Promise<void> {
+  private async run(
+    voteId: string, channelId: string, snapshots: VoteParticipantSnapshot[],
+    messagesByProvider: ReadonlyMap<string, ProviderMessage[]>,
+  ): Promise<void> {
     for (const part of snapshots) {
       const current = this.repo.getByOpinionForId(voteId);
       if (!current || current.status !== 'running') return;
+      const messages = messagesByProvider.get(part.providerId);
+      if (!messages) throw new Error(`Vote context missing for participant: ${part.providerId}`);
       const provider = this.providers.get(part.providerId);
       if (!provider) {
         this.repo.settleParticipant(voteId, part.providerId, { status: 'failed', opinion: null, vote: null, error: 'provider_unavailable',

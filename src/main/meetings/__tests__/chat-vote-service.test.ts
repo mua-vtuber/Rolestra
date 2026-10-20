@@ -16,6 +16,9 @@ import { CHAT_RUNTIME_ENVIRONMENT_RULE, withChatRuntimeRules } from '../../membe
 import { CHAT_PASS_MODEL_LINE } from '../../channels/chat-whisper-output';
 import { CHAT_PASS_CODE, type Message } from '../../../shared/message-types';
 import { ProviderCallError } from '../../providers/provider-call-error';
+import type { Message as ProviderMessage } from '../../../shared/provider-types';
+import type { MessageViewer } from '../../../shared/message-types';
+import { createChatRuntime, type ChatRuntime } from '../../channels/__tests__/chat-runtime-harness';
 
 const opened: Database.Database[] = [];
 afterEach(() => { for (const db of opened.splice(0)) db.close(); });
@@ -115,7 +118,7 @@ describe('chat vote runtime', () => {
     // The stored snapshot plus the runtime rule, added once at call time (spec 2026-10-01 F4-6).
     expect(calls.every((call) => call.persona === withChatRuntimeRules(`persona-${call.id}`))).toBe(true);
     expect(calls.every((call) => call.persona.split(CHAT_RUNTIME_ENVIRONMENT_RULE).length === 2)).toBe(true);
-    expect(viewers).toEqual([{ kind: 'public' }]);
+    expect(viewers).toEqual(['a', 'b', 'c'].map((providerId) => ({ kind: 'member-public', providerId })));
   });
 
   it('fails malformed or forged replies without turning failures into abstentions', async () => {
@@ -262,5 +265,106 @@ describe('chat vote runtime', () => {
     const { service } = setup({ a: raw });
     service.startVote('op'); await settle();
     expect(service.getVote('op')?.participants[0]).toMatchObject({ status: 'failed', error: 'invalid_response' });
+  });
+});
+
+/**
+ * Vote context per participant (spec 2026-10-20 §8, user decisions 4 and 8):
+ * real rooms, messages and invites, so the join boundary comes from the DB.
+ * `p1`, `p2` are original members; `late` is invited after `PRE_JOIN` rows.
+ */
+const INSTRUCTIONS_DIR = asAbsolutePath('C:/test-app-data/chat-cli-instructions', 'vote invite test');
+function invitedVoteRoom() {
+  const rt: ChatRuntime = createChatRuntime({ api: ['p1', 'p2', 'late'] });
+  opened.push(rt.db);
+  const room = rt.createRoom('Room', ['p1', 'p2']);
+  const say = (content: string) => rt.messages.append({ channelId: room.id, meetingId: null,
+    authorId: 'user', authorKind: 'user', role: 'user', content });
+  const card = (id: string, title: string) => rt.db.prepare(`INSERT INTO opinion(id,meeting_id,channel_id,kind,
+    author_label,title,content,status,round,created_at,updated_at)
+    VALUES (?,NULL,?,'user-raised','user_1',?,'Body','pending',0,1,1)`).run(id, room.id, title);
+  const viewers: MessageViewer[] = [];
+  const calls: Array<{ providerId: string; messages: ProviderMessage[] }> = [];
+  const holds = new Map<string, Promise<void>>();
+  const service = new ChatVoteService(new ChatVoteRepository(rt.db), new OpinionRepository(rt.db), rt.rooms,
+    { listByChannel: (channelId, options, viewer) => {
+      if (!viewer) throw new Error('Vote context read without a viewer');
+      viewers.push(viewer);
+      return rt.messages.listByChannel(channelId, options, viewer);
+    } },
+    { get: (id: string) => rt.providers.get(id) },
+    (provider: BaseProvider) => ({
+      async *streamCompletion(messages: ProviderMessage[]) {
+        calls.push({ providerId: provider.id, messages });
+        await holds.get(provider.id);
+        yield '{"opinion":"ok","vote":"agree"}';
+      },
+      cooldown: vi.fn(async () => undefined),
+    }) as never, () => 'C:/test-consensus', INSTRUCTIONS_DIR);
+  const holdProvider = (providerId: string) => {
+    let release!: () => void;
+    holds.set(providerId, new Promise<void>((done) => { release = done; }));
+    return { release };
+  };
+  const completed = (opinionId: string) =>
+    vi.waitFor(() => expect(service.getVote(opinionId)?.status).toBe('completed'));
+  const contextOf = (providerId: string) =>
+    calls.find((call) => call.providerId === providerId)?.messages.map((m) => m.content) ?? [];
+  return { rt, room, say, card, viewers, calls, service, holdProvider, completed, contextOf };
+}
+
+describe('chat vote context per participant (spec 2026-10-20 §8)', () => {
+  it('reads one member-public context per participant before any vote runs', async () => {
+    const { service, card, viewers, calls, completed } = invitedVoteRoom();
+    card('op', 'First');
+    service.startVote('op');
+    expect(viewers).toEqual([{ kind: 'member-public', providerId: 'p1' }, { kind: 'member-public', providerId: 'p2' }]);
+    expect(calls).toEqual([]);
+    await completed('op');
+    expect(viewers).toHaveLength(2);
+  });
+
+  it('gives an invited participant with no post-join rows the proposal only', async () => {
+    const { rt, room, say, card, service, completed, contextOf } = invitedVoteRoom();
+    say('PRE_JOIN_MARK_0');
+    card('op', 'Earlier card');
+    rt.invite(room, ['late']);
+    service.startVote('op'); await completed('op');
+    const late = contextOf('late');
+    expect(late).toHaveLength(1);
+    expect(late[0]).toContain('Proposal: Earlier card');
+    expect(service.getVote('op')?.participants.find((p) => p.providerId === 'late')?.status).toBe('submitted');
+  });
+
+  it('keeps pre-join public rows out of the invited participant only', async () => {
+    const { rt, room, say, card, service, completed, contextOf } = invitedVoteRoom();
+    say('PRE_JOIN_MARK_0');
+    card('op', 'Card');
+    rt.invite(room, ['late']);
+    say('POST_JOIN_0');
+    service.startVote('op'); await completed('op');
+    expect(service.getVote('op')?.participants.map((p) => p.providerId)).toEqual(['p1', 'p2', 'late']);
+    const late = contextOf('late').join('\n');
+    expect(late).toContain('POST_JOIN_0');
+    expect(late).not.toContain('PRE_JOIN_MARK_0');
+    for (const original of ['p1', 'p2']) {
+      const context = contextOf(original).join('\n');
+      expect(context).toContain('PRE_JOIN_MARK_0');
+      expect(context).toContain('POST_JOIN_0');
+    }
+  });
+
+  it('does not add an AI invited during a running vote to that vote', async () => {
+    const { rt, room, card, service, holdProvider, completed, calls } = invitedVoteRoom();
+    card('op', 'First'); card('op2', 'Second');
+    const hold = holdProvider('p1');
+    service.startVote('op');
+    await vi.waitFor(() => expect(calls.map((c) => c.providerId)).toEqual(['p1']));
+    rt.invite(room, ['late']);
+    hold.release(); await completed('op');
+    expect(service.getVote('op')?.participants.map((p) => p.providerId)).toEqual(['p1', 'p2']);
+    expect(calls.some((c) => c.providerId === 'late')).toBe(false);
+    service.startVote('op2'); await completed('op2');
+    expect(service.getVote('op2')?.participants.map((p) => p.providerId)).toEqual(['p1', 'p2', 'late']);
   });
 });
