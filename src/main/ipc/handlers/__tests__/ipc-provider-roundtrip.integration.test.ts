@@ -39,7 +39,8 @@ vi.mock('../../../providers/registry', () => ({
       await p.shutdown();
       registeredProviders.delete(id);
     },
-    get: (id: string) => registeredProviders.get(id) ?? null,
+    // Same contract as the real registry: undefined when the id is unknown.
+    get: (id: string) => registeredProviders.get(id),
   },
 }));
 
@@ -86,6 +87,7 @@ import {
   handleProviderAdd,
   handleProviderRemove,
   handleProviderValidate,
+  setProviderRestoreReportAccessor,
 } from '../provider-handler';
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -93,6 +95,7 @@ import {
 describe('IPC Provider Roundtrip', () => {
   beforeEach(() => {
     registeredProviders.clear();
+    setProviderRestoreReportAccessor(() => ({ restored: [], skipped: [], failed: [] }));
   });
 
   it('provider:list when empty returns empty array', () => {

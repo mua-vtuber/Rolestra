@@ -558,7 +558,7 @@
     "createTitle": "New chat room",
     "defaultRoomFailed": "Could not create the default chat room ({{message}}). Reopen this screen in a moment.",
     "defaultRoomOpenSettings": "Open settings",
-    "defaultRoomRestoreIncomplete": "Some AIs could not be loaded, so the default chat room was not created. Check the AI list in settings.",
+    "defaultRoomRestoreIncomplete": "Some AIs could not be loaded, so the default chat room was not created. See the cause and delete them under Settings → AI, \"AIs that cannot be used\".",
     "delete": "Delete room",
     "deleteHint": "Delete this room and its conversation history. Deleted history cannot be recovered.",
     "invite": {
@@ -649,12 +649,23 @@
       "edit": "Edit",
       "empty": "No AI is registered. Use \"Add AI\" to connect the first one.",
       "inactive": {
-        "loadFailed": "Could not load the unsupported CLI list: {{message}}",
+        "cause": "Cause: {{cause}}",
+        "delete": {
+          "button": "Delete",
+          "confirm": "Delete {{name}}? Its stored settings and any API key only this AI used are removed too.",
+          "confirmButton": "Delete",
+          "confirmUnreadable": "Delete {{name}}? Its settings cannot be read, so any API key it used is cleaned up the next time the app starts.",
+          "done": "Deleted {{name}}.",
+          "doneRestart": "Deleted {{name}}. If no other AI failed to load, the default chat room is made when you restart the app.",
+          "failed": "Could not delete: {{message}}"
+        },
+        "loadFailed": "Could not load the list of AIs that cannot be used: {{message}}",
         "reason": {
           "corruptConfig": "The stored settings are damaged, so this AI cannot be used. Register the CLI again with \"Add AI\".",
+          "restoreFailed": "This AI could not be loaded when the app started. While it remains, the default chat room is not made.",
           "unsupportedCommand": "This CLI is no longer supported. Connect Gemini through its API."
         },
-        "title": "Unsupported CLIs"
+        "title": "AIs that cannot be used"
       },
       "keyNote": "API keys are changed in each AI's edit dialog. There is no separate key list.",
       "loadFailed": "Could not load the AI list: {{message}}",

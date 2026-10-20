@@ -10,11 +10,14 @@ import type { IpcRequest, IpcResponse } from '../../../shared/ipc-types';
 import type {
   ApiKeyCleanup,
   ApiProviderConfig,
-  InactiveCliProviderInfo,
-  ProviderConfig,
 } from '../../../shared/provider-types';
 import { providerRegistry } from '../../providers/registry';
-import { isSupportedChatCliCommand } from '../../providers/factory';
+import type { ProviderRestoreReport } from '../../providers/provider-restore';
+import {
+  findRestoreFailure,
+  listStoredProviderExceptions,
+  readStoredProviderConfig,
+} from '../../providers/stored-provider-exceptions';
 import {
   getModelsForProvider,
   ModelRegistryAuthError,
@@ -26,6 +29,18 @@ import { saveProvider, removeProvider, loadAllProviders } from '../../providers/
 import { registerProvider } from '../../providers/provider-registration';
 import { releaseApiKeyRef } from '../../providers/api-key-release';
 import { tryGetLogger } from '../../log/logger-accessor';
+
+let restoreReportAccessor: (() => ProviderRestoreReport) | null = null;
+
+/** Wires this boot's provider restore report (spec 2026-10-20 4-3). */
+export function setProviderRestoreReportAccessor(fn: () => ProviderRestoreReport): void {
+  restoreReportAccessor = fn;
+}
+
+function getRestoreReport(): ProviderRestoreReport {
+  if (!restoreReportAccessor) throw new Error('provider handler: provider restore report not initialized');
+  return restoreReportAccessor();
+}
 
 /**
  * provider:list — return all registered providers.
@@ -83,15 +98,43 @@ function releaseProviderApiKey(
  * R5-6 (spec 2026-10-01-messenger-redesign.md): an API AI's stored key is
  * deleted with it, unless another registered AI shares the same ref.
  * `apiKeyCleanup` is `null` for CLI / local AIs, which have no key.
+ *
+ * A stored row that failed this boot's restore is not in the registry; it
+ * is removed from the DB directly (spec 2026-10-20 4-3), see
+ * {@link removeRestoreFailedProvider}. Any other unknown id is refused.
  */
 export async function handleProviderRemove(
   data: IpcRequest<'provider:remove'>,
 ): Promise<IpcResponse<'provider:remove'>> {
-  const config = providerRegistry.get(data.id)?.config;
+  const live = providerRegistry.get(data.id);
+  if (live === undefined) return removeRestoreFailedProvider(data.id);
+  const config = live.config;
   await providerRegistry.unregister(data.id);
   removeProvider(data.id);
   const apiKeyCleanup = config?.type === 'api'
     ? releaseProviderApiKey(config.apiKeyRef, data.id, 'remove')
+    : null;
+  return { success: true, apiKeyCleanup };
+}
+
+/**
+ * Deletes a stored row that this boot could not restore. Its API key is
+ * released by the same sharing rule as a live removal when the stored config
+ * names one. A row whose config JSON cannot be read has no readable key ref,
+ * so `apiKeyCleanup` is null here; once the row is gone its key is unused and
+ * the startup orphan cleanup (`orphan-api-keys.ts`) deletes it. The settings
+ * list says so before the user deletes such a row.
+ */
+function removeRestoreFailedProvider(id: string): IpcResponse<'provider:remove'> {
+  if (findRestoreFailure(getRestoreReport(), id) === undefined) {
+    throw new Error(`Provider not found: ${id}`);
+  }
+  const row = loadAllProviders().find((item) => item.id === id);
+  if (row === undefined) throw new Error(`Provider not found: ${id}`);
+  const read = readStoredProviderConfig(row.configJson);
+  removeProvider(id);
+  const apiKeyCleanup = read.ok && read.config.type === 'api'
+    ? releaseProviderApiKey(read.config.apiKeyRef, id, 'remove')
     : null;
   return { success: true, apiKeyCleanup };
 }
@@ -139,47 +182,21 @@ export function handleProviderReplaceApiKey(
 }
 
 /**
- * provider:list-inactive-cli (B1) — return DB-stored CLI provider rows
- * whose command is not one of the supported chat CLIs (see
- * `isSupportedChatCliCommand`). `provider-restore.ts` keeps these rows in
- * the DB but never restores them into the live registry, so they would
- * otherwise vanish from `provider:list` without explanation. Never
- * deletes or executes the row — read-only.
+ * provider:list-inactive-cli — stored AI rows the live registry does not
+ * hold, with the reason (`stored-provider-exceptions.ts`): unsupported CLI
+ * rows (B1), unreadable configs (B8), and rows that failed this boot's
+ * restore (spec 2026-10-20 4-3). Read-only: rows are never executed, and
+ * only restore failures are offered for deletion.
  */
 export function handleProviderListInactiveCli(): IpcResponse<'provider:list-inactive-cli'> {
-  const inactive: InactiveCliProviderInfo[] = [];
-  for (const row of loadAllProviders()) {
-    let config: ProviderConfig;
-    try {
-      config = JSON.parse(row.configJson) as ProviderConfig;
-    } catch (error) {
-      // B8: a corrupt row is still real data the user needs to see and
-      // act on (remove it or re-register the CLI) — never drop it
-      // silently. `command` stays null: there is no real command value
-      // to show, and inventing a placeholder like 'unknown' would be
-      // fake data presented as real (CLAUDE.md no-silent-fallback rule).
-      tryGetLogger()?.warn({
-        component: 'provider-handler',
-        action: 'list-inactive-cli',
-        result: 'failure',
-        metadata: { id: row.id, error: error instanceof Error ? error.message : String(error) },
-      });
-      inactive.push({
-        id: row.id,
-        displayName: row.displayName,
-        command: null,
-        reason: 'corrupt-config',
-      });
-      continue;
-    }
-    if (config.type !== 'cli' || isSupportedChatCliCommand(config.command)) continue;
-    inactive.push({
-      id: row.id,
-      displayName: row.displayName,
-      command: config.command,
-      reason: 'unsupported-command',
+  const inactive = listStoredProviderExceptions(loadAllProviders(), getRestoreReport(), (id, cause) => {
+    tryGetLogger()?.warn({
+      component: 'provider-handler',
+      action: 'list-inactive-cli',
+      result: 'failure',
+      metadata: { id, error: cause },
     });
-  }
+  });
   return { inactive };
 }
 

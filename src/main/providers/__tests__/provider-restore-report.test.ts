@@ -60,7 +60,7 @@ describe('provider restore report', () => {
     expect(report).toEqual({
       restored: ['ok'],
       skipped: [{ providerId: 'legacy', reason: 'unsupported_cli' }],
-      failed: [{ providerId: 'broken' }],
+      failed: [{ providerId: 'broken', cause: expect.stringContaining('providers.roles for broken') }],
     });
     const failures = logger.getEntries({ level: 'error' }).filter((e) => e.action === 'restore-failed');
     expect(failures.map((e) => (e.metadata as { providerId: string }).providerId)).toEqual(['broken']);
@@ -72,7 +72,7 @@ describe('provider restore report', () => {
   it('reports a row whose stored config JSON is broken as failed, not skipped', () => {
     mocks.loadAllProviders.mockReturnValueOnce([{ ...apiRow('bad-config'), configJson: '{"type":' }, apiRow('ok')]);
     const report = restoreProvidersFromDb(logger);
-    expect(report).toEqual({ restored: ['ok'], skipped: [], failed: [{ providerId: 'bad-config' }] });
+    expect(report).toEqual({ restored: ['ok'], skipped: [], failed: [{ providerId: 'bad-config', cause: expect.any(String) }] });
     const failures = logger.getEntries({ level: 'error' }).filter((e) => e.action === 'restore-failed');
     expect(failures.map((e) => (e.metadata as { providerId: string }).providerId)).toEqual(['bad-config']);
     expect(consoleError).not.toHaveBeenCalled();
@@ -81,16 +81,17 @@ describe('provider restore report', () => {
   it('reports a provider that the factory refuses to build as failed', () => {
     mocks.loadAllProviders.mockReturnValueOnce([apiRow('refused')]);
     mocks.createProvider.mockImplementationOnce(() => { throw new Error('unknown provider type'); });
-    expect(restoreProvidersFromDb(logger)).toEqual({ restored: [], skipped: [], failed: [{ providerId: 'refused' }] });
+    expect(restoreProvidersFromDb(logger)).toEqual({ restored: [], skipped: [], failed: [{ providerId: 'refused', cause: 'unknown provider type' }] });
     expect(mocks.register).not.toHaveBeenCalled();
   });
 
   it('caps the logged cause at the shared log cause length', () => {
     mocks.loadAllProviders.mockReturnValueOnce([apiRow('wordy')]);
     mocks.createProvider.mockImplementationOnce(() => { throw new Error('x'.repeat(LOG_ERROR_CAUSE_MAX_CHARS * 2)); });
-    restoreProvidersFromDb(logger);
+    const report = restoreProvidersFromDb(logger);
     const failure = logger.getEntries({ level: 'error' }).find((e) => e.action === 'restore-failed');
     expect((failure?.metadata as { cause: string }).cause).toHaveLength(LOG_ERROR_CAUSE_MAX_CHARS);
+    expect(report.failed[0]?.cause).toHaveLength(LOG_ERROR_CAUSE_MAX_CHARS);
   });
 
   it('returns an empty report when nothing is stored', () => {

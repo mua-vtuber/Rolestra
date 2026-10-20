@@ -66,12 +66,14 @@ function parseSkillOverrides(
 /**
  * What one boot's restore did, by providerId (spec 2026-10-20 4-3).
  * `skipped` rows are kept on purpose (an unsupported CLI registration stays
- * stored for display); `failed` rows hit an error, whose cause is in the log.
+ * stored for display); `failed` rows hit an error. Each failure keeps the
+ * same masked, length-capped cause the log records, so settings can show it
+ * next to the stored row and offer to delete it.
  */
 export interface ProviderRestoreReport {
   restored: string[];
   skipped: Array<{ providerId: string; reason: 'unsupported_cli' }>;
-  failed: Array<{ providerId: string }>;
+  failed: Array<{ providerId: string; cause: string }>;
 }
 
 export type ProviderRestoreLogger = Pick<StructuredLogger, 'warn' | 'error'>;
@@ -123,13 +125,14 @@ export function restoreProvidersFromDb(logger: ProviderRestoreLogger): ProviderR
       console.log(`[provider-restore] Restored: ${row.displayName} (${row.id})`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      const cause = maskSecrets(message).slice(0, LOG_ERROR_CAUSE_MAX_CHARS);
       logger.error({
         component: 'provider-restore',
         action: 'restore-failed',
         result: 'failure',
-        metadata: { providerId: row.id, cause: maskSecrets(message).slice(0, LOG_ERROR_CAUSE_MAX_CHARS) },
+        metadata: { providerId: row.id, cause },
       });
-      report.failed.push({ providerId: row.id });
+      report.failed.push({ providerId: row.id, cause });
     }
   }
   return report;

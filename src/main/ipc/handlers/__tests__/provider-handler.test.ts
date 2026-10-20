@@ -114,16 +114,22 @@ import {
   handleProviderListModels,
   handleProviderValidate,
   handleProviderListInactiveCli,
+  setProviderRestoreReportAccessor,
 } from '../provider-handler';
+import type { ProviderRestoreReport } from '../../../providers/provider-restore';
 import {
   ModelRegistryAuthError,
   ModelRegistryNetworkError,
   ModelRegistryParseError,
 } from '../../../providers/model-registry';
 
+let restoreReport: ProviderRestoreReport = { restored: [], skipped: [], failed: [] };
+
 describe('provider-handler', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    restoreReport = { restored: [], skipped: [], failed: [] };
+    setProviderRestoreReportAccessor(() => restoreReport);
   });
 
   describe('handleProviderList', () => {
@@ -273,7 +279,10 @@ describe('provider-handler', () => {
   });
 
   describe('handleProviderRemove', () => {
+    const liveCli = { config: { type: 'cli' } } as unknown as Pick<BaseProvider, 'validateConnection'>;
+
     it('happy path — unregisters and removes from DB', async () => {
+      mockGet.mockReturnValueOnce(liveCli);
       const result = await handleProviderRemove({ id: 'provider-1' });
 
       expect(mockUnregister).toHaveBeenCalledWith('provider-1');
@@ -282,11 +291,55 @@ describe('provider-handler', () => {
     });
 
     it('service throws — propagates error', async () => {
+      mockGet.mockReturnValueOnce(liveCli);
       mockUnregister.mockRejectedValueOnce(new Error('Provider not found'));
 
       await expect(handleProviderRemove({ id: 'nonexistent' })).rejects.toThrow(
         'Provider not found',
       );
+    });
+
+    describe('a stored row that failed restore this boot (spec 2026-10-20 4-3)', () => {
+      const failedApiRow: ProviderRow = {
+        id: 'failed-api', kind: 'api', displayName: 'Failed API', persona: null,
+        configJson: JSON.stringify({ type: 'api', endpoint: 'https://api.example.test/v1', apiKeyRef: 'provider-key-1', model: 'm' }),
+        roles: '{broken', skillOverrides: null, isDepartmentHead: '{}',
+      };
+
+      beforeEach(() => {
+        mockGet.mockReturnValue(undefined);
+      });
+
+      it('removes the DB row without touching the registry and releases its API key', async () => {
+        restoreReport.failed.push({ providerId: 'failed-api', cause: 'roles JSON broken' });
+        mockLoadAllProviders.mockReturnValue([failedApiRow]);
+        const result = await handleProviderRemove({ id: 'failed-api' });
+        expect(mockUnregister).not.toHaveBeenCalled();
+        expect(mockRemoveProvider).toHaveBeenCalledWith('failed-api');
+        expect(result.success).toBe(true);
+        expect(result.apiKeyCleanup).not.toBeNull();
+      });
+
+      it('removes a row whose config cannot be read, with no key cleanup', async () => {
+        restoreReport.failed.push({ providerId: 'corrupt', cause: 'Unexpected token' });
+        mockLoadAllProviders.mockReturnValue([{ ...failedApiRow, id: 'corrupt', configJson: '{not json' }]);
+        const result = await handleProviderRemove({ id: 'corrupt' });
+        expect(mockRemoveProvider).toHaveBeenCalledWith('corrupt');
+        expect(result).toEqual({ success: true, apiKeyCleanup: null });
+      });
+
+      it('refuses an unregistered id that did not fail restore (e.g. an unsupported CLI row)', async () => {
+        mockLoadAllProviders.mockReturnValue([{ ...failedApiRow, id: 'old-gemini' }]);
+        await expect(handleProviderRemove({ id: 'old-gemini' })).rejects.toThrow('Provider not found: old-gemini');
+        expect(mockRemoveProvider).not.toHaveBeenCalled();
+      });
+
+      it('refuses a restore-failed id whose row is already gone', async () => {
+        restoreReport.failed.push({ providerId: 'failed-api', cause: 'x' });
+        mockLoadAllProviders.mockReturnValue([]);
+        await expect(handleProviderRemove({ id: 'failed-api' })).rejects.toThrow('Provider not found: failed-api');
+        expect(mockRemoveProvider).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -406,6 +459,7 @@ describe('provider-handler', () => {
       expect(result.inactive).toEqual([{
         id: 'legacy-gemini', displayName: 'Gemini CLI',
         command: 'C:\\Tools\\gemini.cmd', reason: 'unsupported-command',
+        restoreFailureCause: null, removable: false,
       }]);
     });
 
@@ -437,15 +491,37 @@ describe('provider-handler', () => {
         configJson: '{not valid json',
         roles: '[]', skillOverrides: null, isDepartmentHead: '{}',
       }]);
+      restoreReport.failed.push({ providerId: 'broken-1', cause: 'Unexpected token n' });
       expect(() => handleProviderListInactiveCli()).not.toThrow();
       const result = handleProviderListInactiveCli();
       expect(result.inactive).toEqual([{
         id: 'broken-1', displayName: 'Broken', command: null, reason: 'corrupt-config',
+        restoreFailureCause: 'Unexpected token n', removable: true,
       }]);
       const entries = logger.getEntries({ level: 'warn' })
         .filter((e) => e.component === 'provider-handler' && e.action === 'list-inactive-cli');
       expect(entries.length).toBeGreaterThan(0);
       expect((entries[0]?.metadata as { id: string }).id).toBe('broken-1');
+    });
+
+    it('lists a parseable row that failed restore with reason restore-failed and its cause', () => {
+      restoreReport.failed.push({ providerId: 'api-bad-roles', cause: 'roles JSON is not an array' });
+      restoreReport.failed.push({ providerId: 'cli-bad', cause: 'factory refused' });
+      mockLoadAllProviders.mockReturnValueOnce([{
+        id: 'api-bad-roles', kind: 'api', displayName: 'Bad Roles', persona: null,
+        configJson: JSON.stringify({ type: 'api', endpoint: 'https://api.openai.com/v1', apiKeyRef: 'k', model: 'gpt-4' }),
+        roles: '{}', skillOverrides: null, isDepartmentHead: '{}',
+      }, {
+        id: 'cli-bad', kind: 'cli', displayName: 'Bad CLI', persona: null,
+        configJson: JSON.stringify({ type: 'cli', command: 'claude', args: [] }),
+        roles: '[]', skillOverrides: null, isDepartmentHead: '{}',
+      }]);
+      expect(handleProviderListInactiveCli().inactive).toEqual([
+        { id: 'api-bad-roles', displayName: 'Bad Roles', command: null, reason: 'restore-failed',
+          restoreFailureCause: 'roles JSON is not an array', removable: true },
+        { id: 'cli-bad', displayName: 'Bad CLI', command: 'claude', reason: 'restore-failed',
+          restoreFailureCause: 'factory refused', removable: true },
+      ]);
     });
   });
 

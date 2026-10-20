@@ -283,8 +283,13 @@ export type ApiKeyCleanup =
  * Such a row is surfaced, not silently dropped (CLAUDE.md no-silent-
  * fallback rule): a corrupt row is still real data the user needs to see
  * and act on (remove it or re-register the CLI).
+ *
+ * 'restore-failed' (spec 2026-10-20 4-3) marks any other stored row — CLI,
+ * API or local — that this boot's restore could not rebuild. It blocks the
+ * default room (`restore_incomplete`), so it is listed with its cause and
+ * can be deleted.
  */
-export type InactiveCliReason = 'unsupported-command' | 'corrupt-config';
+export type InactiveCliReason = 'unsupported-command' | 'corrupt-config' | 'restore-failed';
 
 /**
  * Serializable view of a `providers` row whose CLI command is not one of
@@ -299,11 +304,24 @@ export interface InactiveCliProviderInfo {
   displayName: string;
   /**
    * The stored CLI command — shown so the user can identify the row.
-   * `null` for a `corrupt-config` row: the config JSON could not be
+   * `null` for a non-CLI `restore-failed` row (it has no command), and for
+   * a `corrupt-config` row: the config JSON could not be
    * parsed, so there is no real command value to show (B8 — never
    * substitute a placeholder string like 'unknown', that would be fake
    * data presented as real).
    */
   command: string | null;
   reason: InactiveCliReason;
+  /**
+   * The masked restore error when this row failed this boot's restore
+   * (`corrupt-config` and `restore-failed` rows); `null` for an
+   * `unsupported-command` row, which is skipped on purpose, not failed.
+   */
+  restoreFailureCause: string | null;
+  /**
+   * Whether `provider:remove` can delete this row: true exactly for rows
+   * that failed this boot's restore. Unsupported CLI rows stay stored for
+   * display (spec 2026-10-20 4-3).
+   */
+  removable: boolean;
 }

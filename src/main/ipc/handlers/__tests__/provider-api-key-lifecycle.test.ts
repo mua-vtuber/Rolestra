@@ -56,7 +56,9 @@ vi.mock('../../../config/instance', () => ({
   }),
 }));
 
-import { handleProviderRemove, handleProviderReplaceApiKey } from '../provider-handler';
+import {
+  handleProviderRemove, handleProviderReplaceApiKey, setProviderRestoreReportAccessor,
+} from '../provider-handler';
 
 function apiConfig(apiKeyRef: string): ProviderConfig {
   return { type: 'api', endpoint: 'https://api.example.test/v1', apiKeyRef, model: 'model-a' };
@@ -74,6 +76,7 @@ function addProvider(id: string, config: ProviderConfig): FakeProvider {
 }
 
 beforeEach(() => {
+  setProviderRestoreReportAccessor(() => ({ restored: [], skipped: [], failed: [] }));
   mocks.providers.clear();
   mocks.rows.length = 0;
   mocks.secrets.clear();

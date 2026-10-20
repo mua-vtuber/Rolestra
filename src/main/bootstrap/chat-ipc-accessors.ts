@@ -22,6 +22,7 @@ import {
   setChatRoomInviteServiceAccessor, setChatRoomServiceAccessor, setDefaultRoomServiceAccessor,
 } from '../ipc/handlers/room-handler';
 import { setNotificationServiceAccessor } from '../ipc/handlers/notification-handler';
+import { setProviderRestoreReportAccessor } from '../ipc/handlers/provider-handler';
 import { setOpinionServiceAccessor, setChatVoteServiceAccessor } from '../ipc/handlers/opinion-handler';
 import { setStreamBridgeInstance } from '../streams/stream-bridge-accessor';
 import type { StreamBridge } from '../streams/stream-bridge';
@@ -56,6 +57,7 @@ export function wireChatAccessors(
   setChatRoomServiceAccessor(() => services.chatRoomService);
   setChatRoomInviteServiceAccessor(() => services.chatRoomInviteService);
   setDefaultRoomServiceAccessor(() => services.defaultRoomService);
+  setProviderRestoreReportAccessor(() => services.restoreReport);
   setOpinionServiceAccessor(() => services.opinionService);
   setChatVoteServiceAccessor(() => services.chatVoteService);
   setMemberProfileServiceAccessor(() => services.memberProfileService);

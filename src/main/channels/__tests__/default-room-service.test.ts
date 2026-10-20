@@ -132,7 +132,7 @@ describe('DefaultRoomService.provisionIfDue', () => {
 
   it('stops with restore_incomplete and a warning when any provider failed to restore', () => {
     const svc = new DefaultRoomService(markers, rooms, registry(['p1']), {
-      restored: ['p1'], skipped: [], failed: [{ providerId: 'p2' }],
+      restored: ['p1'], skipped: [], failed: [{ providerId: 'p2', cause: 'roles JSON is not an array' }],
     });
     expect(svc.provisionIfDue('ko')).toEqual({ status: 'restore_incomplete' });
     expect(rooms.list()).toHaveLength(0);
@@ -146,7 +146,7 @@ describe('DefaultRoomService.provisionIfDue', () => {
   it('checks the marker before the restore report', () => {
     markers.recordMarker(DEFAULT_ROOM_PROVISIONED_MARKER, 1);
     const svc = new DefaultRoomService(markers, rooms, registry(['p1']), {
-      restored: [], skipped: [], failed: [{ providerId: 'p2' }],
+      restored: [], skipped: [], failed: [{ providerId: 'p2', cause: 'roles JSON is not an array' }],
     });
     expect(svc.provisionIfDue('ko')).toEqual({ status: 'already_provisioned' });
     expect(logger.getEntries({ level: 'warn' })).toHaveLength(0);

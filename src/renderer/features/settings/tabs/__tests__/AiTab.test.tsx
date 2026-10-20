@@ -180,8 +180,10 @@ describe('AiTab — empty and failed rosters', () => {
   it('keeps showing stored CLIs the app no longer runs, with the reason', async () => {
     setupArena({
       'provider:list-inactive-cli': () => ({ inactive: [
-        { id: 'old-gemini', displayName: 'Gemini CLI', command: 'gemini', reason: 'unsupported-command' },
-        { id: 'broken', displayName: 'Broken', command: null, reason: 'corrupt-config' },
+        { id: 'old-gemini', displayName: 'Gemini CLI', command: 'gemini', reason: 'unsupported-command',
+          restoreFailureCause: null, removable: false },
+        { id: 'broken', displayName: 'Broken', command: null, reason: 'corrupt-config',
+          restoreFailureCause: 'Unexpected token', removable: true },
       ] }),
     });
     renderTab();

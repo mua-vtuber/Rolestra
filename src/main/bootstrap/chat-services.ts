@@ -42,6 +42,8 @@ export interface ChatServices {
   chatRoomInviteService: ChatRoomInviteService;
   /** Default chat room, made when the chat view first opens (spec 2026-10-20 4-2); never called at boot. */
   defaultRoomService: DefaultRoomService;
+  /** This boot's provider restore result; settings list its failures (spec 2026-10-20 4-3). */
+  restoreReport: ProviderRestoreReport;
   dmChannelService: DmChannelService;
   messageService: MessageService;
   /**
@@ -163,6 +165,7 @@ export function createChatServices(
     chatRoomService,
     chatRoomInviteService,
     defaultRoomService,
+    restoreReport,
     dmChannelService: new DmChannelService(channelService),
     messageService,
     chatUserWhisperReplyRepository: new ChatUserWhisperReplyRepository(db),
