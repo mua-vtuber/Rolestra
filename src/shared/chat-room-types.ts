@@ -41,4 +41,10 @@ export interface ChatRoomMember {
   /** Free-text character sheet snapshot (migration 034). Frozen at room creation. */
   characterSheet: string;
   effectivePersona: string;
+  /**
+   * When an invited member joined (ms, display only; migration 042). Null for
+   * a member who was there when the room was created. The boundary the
+   * visibility policy compares (`joined_after_message_rowid`) stays in main.
+   */
+  invitedAt: number | null;
 }

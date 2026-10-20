@@ -8,7 +8,19 @@ interface MemberRow {
   display_name: string; persona_source: 'default' | 'custom';
   role: string; personality: string; expertise: string;
   legacy_persona: string; character_sheet: string; effective_persona: string;
+  invited_at: number | null;
 }
+
+/**
+ * An invited member's join boundary (migration 042, spec 2026-10-20 7-3):
+ * the global `MAX(messages.rowid)` read in the inviting transaction, and the
+ * invite time for display. The member sees only rows with a larger rowid.
+ */
+export interface ChatRoomJoinBoundary { joinedAfterMessageRowid: number; invitedAt: number }
+
+const MEMBER_COLUMNS = `channel_id, provider_id, sort_order,
+      display_name, persona_source, role, personality, expertise,
+      legacy_persona, character_sheet, effective_persona, invited_at`;
 
 function toMember(row: MemberRow): ChatRoomMember {
   return {
@@ -23,6 +35,7 @@ function toMember(row: MemberRow): ChatRoomMember {
     legacyPersona: row.legacy_persona,
     characterSheet: row.character_sheet,
     effectivePersona: row.effective_persona,
+    invitedAt: row.invited_at,
   };
 }
 
@@ -60,24 +73,52 @@ export class ChatRoomRepository {
       .run(channelId, createdAt);
   }
 
-  insertMember(member: ChatRoomMember): void {
+  /** `boundary` null = an original member. The DB rejects a half-set boundary (042 triggers). */
+  insertMember(member: Omit<ChatRoomMember, 'invitedAt'>, boundary: ChatRoomJoinBoundary | null): void {
     this.db.prepare(`INSERT INTO chat_room_members
       (channel_id, provider_id, sort_order, display_name, persona_source,
-       role, personality, expertise, legacy_persona, character_sheet, effective_persona)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+       role, personality, expertise, legacy_persona, character_sheet, effective_persona,
+       joined_after_message_rowid, invited_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       member.channelId, member.providerId, member.sortOrder, member.displayName,
       member.personaSource, member.role, member.personality, member.expertise,
       member.legacyPersona, member.characterSheet, member.effectivePersona,
+      boundary?.joinedAfterMessageRowid ?? null, boundary?.invitedAt ?? null,
     );
   }
 
+  /** Global message rowid maximum, 0 for an empty table: the join boundary an invite stores. */
+  maxMessageRowid(): number {
+    const row = this.db.prepare('SELECT COALESCE(MAX(rowid), 0) AS n FROM messages')
+      .get() as { n: number };
+    return row.n;
+  }
+
   listMembers(channelId: string): ChatRoomMember[] {
-    const rows = this.db.prepare(`SELECT channel_id, provider_id, sort_order,
-      display_name, persona_source, role, personality, expertise,
-      legacy_persona, character_sheet, effective_persona
+    const rows = this.db.prepare(`SELECT ${MEMBER_COLUMNS}
       FROM chat_room_members WHERE channel_id = ? ORDER BY sort_order ASC`)
       .all(channelId) as MemberRow[];
     return rows.map(toMember);
+  }
+
+  /**
+   * Members who take a regular turn in the round started by `sourceMessageId`
+   * (spec 2026-10-20 7-5): original members, and invited members whose
+   * boundary lies before the round source. A member invited after the source
+   * was stored cannot see it, so it waits for the next round.
+   */
+  listRoundMembers(channelId: string, sourceMessageId: string): ChatRoomMember[] {
+    return this.transaction(() => {
+      const source = this.db.prepare('SELECT rowid FROM messages WHERE id = ? AND channel_id = ?')
+        .get(sourceMessageId, channelId) as { rowid: number } | undefined;
+      if (!source) throw new Error(`Round source not found in channel: ${sourceMessageId}`);
+      const rows = this.db.prepare(`SELECT ${MEMBER_COLUMNS}
+        FROM chat_room_members WHERE channel_id = ? AND (joined_after_message_rowid IS NULL
+          OR joined_after_message_rowid < (SELECT rowid FROM messages WHERE id = ? AND channel_id = ?))
+        ORDER BY sort_order ASC`)
+        .all(channelId, sourceMessageId, channelId) as MemberRow[];
+      return rows.map(toMember);
+    });
   }
 
   setArchived(channelId: string, archivedAt: number): void {

@@ -43,6 +43,32 @@ export class SystemRowInModelInputError extends Error {
 }
 
 /**
+ * Invite join boundary (spec 2026-10-20 7-3, 7-4). An AI invited into a room
+ * after it started sees only that room's rows whose rowid is larger than the
+ * boundary stored on its member row (`joined_after_message_rowid`, migration
+ * 042). An original member, and any AI that is no member of the channel (a
+ * DM), has no row or a NULL boundary, so `COALESCE(..., 0)` keeps its view
+ * unchanged.
+ *
+ * - The boundary is the global `MAX(messages.rowid)` read in the inviting
+ *   transaction, not a time: rowid is AUTOINCREMENT, so every row stored after
+ *   the invite is larger, and a row stored in the same millisecond as the
+ *   invite (or after the clock went backward) still falls on the right side.
+ *   Comparing a global maximum against one room's rows is correct as well.
+ * - A migration that rebuilds `messages` must keep every rowid unchanged
+ *   (FTS already depends on it); renumbering would move the boundary.
+ * - It lives in the SQL WHERE, so it applies before LIMIT, cursors and search
+ *   snippets. The subquery reads one row by primary key.
+ * - `VISIBILITY_SCHEMA` (the CLI session fingerprint) is not raised: original
+ *   members see the same rows as before, and an invited AI has no stored
+ *   session in that room. Raising it would restart every CLI session.
+ */
+function joinBoundarySql(alias: string): string {
+  return `${alias}.rowid > COALESCE((SELECT crm.joined_after_message_rowid FROM chat_room_members crm
+    WHERE crm.channel_id = ${alias}.channel_id AND crm.provider_id = ?), 0)`;
+}
+
+/**
  * Who may know a row exists: everyone for public rows; for a whisper, the
  * observer and the AI that wrote it or received it. Checkpoint cursors are
  * validated with this alone, so a cursor saved on a system row (before
@@ -57,6 +83,10 @@ export class SystemRowInModelInputError extends Error {
  * the literal of the human user) never leaks a user whisper to that AI.
  * Every whisper stored before 041 went from one AI to another, so existing
  * AIs see the same rows as before.
+ *
+ * The provider viewer also carries the join boundary: a checkpoint cursor
+ * before it is unknown to that AI, so the CLI session starts over. The
+ * `member-public` viewer (vote context) is public rows after the boundary.
  */
 export function messageAudienceSql(
   alias: string,
@@ -66,13 +96,21 @@ export function messageAudienceSql(
   if (viewer.kind === 'public') {
     return { predicate: `${alias}.visibility = 'public'`, params: [] };
   }
+  if (viewer.kind === 'member-public') {
+    if (!viewer.providerId) throw new Error('Member-public viewer requires an id');
+    return {
+      predicate: `(${alias}.visibility = 'public' AND ${joinBoundarySql(alias)})`,
+      params: [viewer.providerId],
+    };
+  }
   if (!viewer.providerId) throw new Error('Provider viewer requires an id');
   return {
-    predicate: `(${alias}.visibility = 'public' OR (` +
+    predicate: `((${alias}.visibility = 'public' OR (` +
       `${alias}.visibility = 'whisper' AND (` +
       `(${alias}.author_kind = 'member' AND ${alias}.author_id = ?) OR ` +
-      `(${alias}.whisper_recipient_kind = 'member' AND ${alias}.whisper_recipient_id = ?))))`,
-    params: [viewer.providerId, viewer.providerId],
+      `(${alias}.whisper_recipient_kind = 'member' AND ${alias}.whisper_recipient_id = ?)))) ` +
+      `AND ${joinBoundarySql(alias)})`,
+    params: [viewer.providerId, viewer.providerId, viewer.providerId],
   };
 }
 

@@ -41,7 +41,9 @@ describe('ChatSessionCoordinator', () => {
       CREATE TABLE cli_chat_sessions (channel_id TEXT NOT NULL, provider_id TEXT NOT NULL,
       session_id TEXT NOT NULL, context_fingerprint TEXT NOT NULL,
       last_message_id TEXT NOT NULL, updated_at INTEGER NOT NULL,
-      PRIMARY KEY(channel_id,provider_id));`);
+      PRIMARY KEY(channel_id,provider_id));
+      CREATE TABLE chat_room_members (channel_id TEXT NOT NULL, provider_id TEXT NOT NULL,
+      joined_after_message_rowid INTEGER, PRIMARY KEY(channel_id,provider_id));`);
     repo = new ChatSessionRepository(db);
     sid = null;
     calls = [];

@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ChatSessionRepository } from '../chat-session-repository';
+import { seedJoinBoundaryRoom, type JoinBoundaryRoom } from './room-join-fixtures';
 
 describe('ChatSessionRepository', () => {
   let db: Database.Database;
@@ -22,6 +23,10 @@ describe('ChatSessionRepository', () => {
         channel_id TEXT NOT NULL, provider_id TEXT NOT NULL,
         session_id TEXT NOT NULL, context_fingerprint TEXT NOT NULL,
         last_message_id TEXT NOT NULL, updated_at INTEGER NOT NULL,
+        PRIMARY KEY (channel_id, provider_id)
+      );
+      CREATE TABLE chat_room_members (
+        channel_id TEXT NOT NULL, provider_id TEXT NOT NULL, joined_after_message_rowid INTEGER,
         PRIMARY KEY (channel_id, provider_id)
       );
     `);
@@ -136,5 +141,29 @@ describe('ChatSessionRepository', () => {
     repo.save({ channelId: 'room-a', providerId: 'alice', sessionId: 'sid-2',
       contextFingerprint: 'fp', lastMessageId: 'm-2' });
     expect(repo.load('room-a', 'alice')?.lastMessageId).toBe('m-2');
+  });
+});
+
+describe('ChatSessionRepository room join boundary (spec 2026-10-20 7-4)', () => {
+  let room: JoinBoundaryRoom;
+  let sessions: ChatSessionRepository;
+
+  beforeEach(() => {
+    room = seedJoinBoundaryRoom();
+    sessions = new ChatSessionRepository(room.db);
+  });
+  afterEach(() => room.db.close());
+
+  it('returns null for a checkpoint cursor that lies before the join boundary', () => {
+    expect(sessions.listVisibleAfter('room', 'late', room.preJoinRowId)).toBeNull();
+  });
+
+  it('recovers only post-join rows for an invited member', () => {
+    expect(sessions.listVisibleRecent('room', 'late', 50).messages.map((m) => m.content))
+      .toEqual(['POST_0', 'POST_1', 'POST_2']);
+  });
+
+  it('keeps resuming an original member from a pre-join cursor', () => {
+    expect(sessions.listVisibleAfter('room', 'p1', room.preJoinRowId)?.messages).toHaveLength(62);
   });
 });

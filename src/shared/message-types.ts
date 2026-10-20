@@ -26,7 +26,12 @@ export type MessageRole = 'user' | 'assistant' | 'system' | 'tool';
 export type MessageViewer =
   | { kind: 'public' }
   | { kind: 'observer' }
-  | { kind: 'provider'; providerId: string };
+  | { kind: 'provider'; providerId: string }
+  /**
+   * Public rows after this AI's room join boundary, no whisper at all, no
+   * stored system row. Vote context only (spec 2026-10-20 7-4, 8).
+   */
+  | { kind: 'member-public'; providerId: string };
 
 /**
  * Who receives a whisper (migration 041): an AI (`'member'`) or the user

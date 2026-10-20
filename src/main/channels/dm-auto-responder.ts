@@ -90,7 +90,7 @@ export interface DmAutoResponderDeps {
    * 직원은 여기서 실행된다. 아직 초기화 전이면 throw 하는 함수를 넘긴다.
    */
   consensusPath: () => string;
-  roomService?: Pick<ChatRoomService, 'get' | 'listMembers' | 'getEffectivePersona' | 'assertActive'>;
+  roomService?: Pick<ChatRoomService, 'get' | 'listMembers' | 'listRoundMembers' | 'getEffectivePersona' | 'assertActive'>;
   cliSessionCoordinator?: Pick<ChatSessionCoordinator, 'respond' | 'closeRoom' | 'shutdown'>;
   roundRepository?: {
     claim(channelId: string, userMessageId: string): boolean;
@@ -263,10 +263,10 @@ export class DmAutoResponder extends EventEmitter {
   private async handleNow(source: ChannelMessage, channel: Channel): Promise<void> {
     if (this.isChannelClosed(channel.id)) return;
     this.assertChannelActive(channel.id);
-    const roomMembers = this.deps.roomService?.get(channel.id)
-      ? this.deps.roomService.listMembers(channel.id)
-      : null;
-    const members = roomMembers ?? this.deps.channelService.listMembers(channel.id);
+    const room = this.deps.roomService?.get(channel.id) ? this.deps.roomService : null;
+    const roomMembers = room ? room.listMembers(channel.id) : null;
+    // Speaker names use every member; regular turns only round members (spec 2026-10-20 7-5).
+    const members = room ? room.listRoundMembers(channel.id, source.id) : this.deps.channelService.listMembers(channel.id);
     if (members.length === 0) {
       tryGetLogger()?.warn({
         component: 'dm-auto-responder',

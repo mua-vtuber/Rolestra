@@ -79,6 +79,7 @@ function setup(outputs: Record<string, string[]>) {
   let deleted = false;
   const roomService = {
     get: () => deleted ? null : ({ archivedAt }), listMembers: () => members,
+    listRoundMembers: () => members,
     getEffectivePersona: () => 'Room persona', assertActive: () => undefined,
   };
   const responder = new DmAutoResponder({

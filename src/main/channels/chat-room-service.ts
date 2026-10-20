@@ -36,7 +36,7 @@ export class ChatRoomService extends EventEmitter {
 
     const id = randomUUID();
     const createdAt = Date.now();
-    const members: ChatRoomMember[] = input.participants.map((part, sortOrder) => {
+    const members: Array<Omit<ChatRoomMember, 'invitedAt'>> = input.participants.map((part, sortOrder) => {
       const provider = this.providers.get(part.providerId);
       if (!provider) throw new Error(`Chat room provider not found: ${part.providerId}`);
       const profile = this.profiles.getProfile(part.providerId);
@@ -80,7 +80,7 @@ export class ChatRoomService extends EventEmitter {
     this.repo.transaction(() => {
       this.channels.insert(channel);
       this.repo.insert(id, createdAt);
-      for (const member of members) this.repo.insertMember(member);
+      for (const member of members) this.repo.insertMember(member, null);
     });
     return { ...channel, isChatRoom: true, archivedAt: null };
   }
@@ -91,6 +91,12 @@ export class ChatRoomService extends EventEmitter {
   listMembers(channelId: string): ChatRoomMember[] {
     if (!this.repo.get(channelId)) throw new Error(`Chat room not found: ${channelId}`);
     return this.repo.listMembers(channelId);
+  }
+
+  /** Regular-turn members of one round (spec 2026-10-20 7-5); see the repository method. */
+  listRoundMembers(channelId: string, sourceMessageId: string): ChatRoomMember[] {
+    if (!this.repo.get(channelId)) throw new Error(`Chat room not found: ${channelId}`);
+    return this.repo.listRoundMembers(channelId, sourceMessageId);
   }
 
   getEffectivePersona(channelId: string, providerId: string): string {

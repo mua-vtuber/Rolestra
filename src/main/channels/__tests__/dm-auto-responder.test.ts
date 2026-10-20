@@ -91,6 +91,7 @@ describe('DmAutoResponder', () => {
     const roomService = {
       get: () => ({ ...dmChannel, archivedAt }),
       listMembers: () => [{ ...dmMember, displayName: 'Claude' }],
+      listRoundMembers: () => [{ ...dmMember, displayName: 'Claude' }],
       getEffectivePersona: () => 'Frozen persona',
       assertActive: () => { if (archivedAt !== null) throw new Error('Room archived'); },
     };
@@ -128,6 +129,7 @@ describe('DmAutoResponder', () => {
     const roomService = {
       get: () => room,
       listMembers: () => [{ ...dmMember, channelId: 'room-a', displayName: 'Frozen Alice' }],
+      listRoundMembers: () => [{ ...dmMember, channelId: 'room-a', displayName: 'Frozen Alice' }],
       getEffectivePersona: () => 'Frozen persona at creation',
       assertActive: () => undefined,
     };
@@ -141,6 +143,37 @@ describe('DmAutoResponder', () => {
     expect(stream.mock.calls[0]?.[3]).toBeInstanceOf(AbortSignal);
     expect(memberProfileLookup.getProfile).not.toHaveBeenCalled();
     expect(channelService.listMembers).not.toHaveBeenCalled();
+  });
+
+  it('runs the regular turns of round members only and names speakers from every member', async () => {
+    const providerCalls: Array<{ providerId: string; messages: Array<{ content: string }> }> = [];
+    const streamFor = (providerId: string) => (messages: unknown) => {
+      providerCalls.push({ providerId, messages: messages as Array<{ content: string }> });
+      return yieldChunks(['{"public":"ok","whispers":[]}']);
+    };
+    providerLookup.get.mockImplementation((id: string) =>
+      mkProvider(streamFor(id), '', id, id === 'p1' ? 'P1' : 'Late'));
+    const roomChannel = { ...dmChannel, id: 'room-a', kind: 'user' as const, archivedAt: null };
+    const memberP1 = { ...dmMember, channelId: 'room-a', providerId: 'p1', displayName: 'P1' };
+    const memberLate = { ...dmMember, channelId: 'room-a', providerId: 'late', displayName: 'Late' };
+    const userMessage = { ...mkChannelMessage('hi'), channelId: 'room-a' };
+    messageService.listByChannel.mockReturnValue([{ ...mkChannelMessage('late said'), id: 'm-late',
+      channelId: 'room-a', authorId: 'late', authorKind: 'member', role: 'assistant' }, userMessage]);
+    const roomService = {
+      get: () => roomChannel,
+      listMembers: vi.fn(() => [memberP1, memberLate]),
+      listRoundMembers: vi.fn(() => [memberP1]),
+      getEffectivePersona: () => 'Frozen persona',
+      assertActive: () => undefined,
+    };
+    const roomResponder = new DmAutoResponder({
+      channelService, messageService, providerLookup, memberProfileLookup,
+      consensusPath, roomService, userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
+    } as unknown as DmAutoResponderDeps);
+    await roomResponder.handle(userMessage, roomChannel);
+    expect(roomService.listRoundMembers).toHaveBeenCalledWith(roomChannel.id, userMessage.id);
+    expect(providerCalls.map((c) => c.providerId)).toEqual(['p1']);
+    expect(providerCalls[0]?.messages.some((m) => m.content.startsWith('[Speaker: "Late"]'))).toBe(true);
   });
 
   it('resets the provider conversation context before streaming', async () => {

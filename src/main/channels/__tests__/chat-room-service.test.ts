@@ -11,6 +11,7 @@ import { MessageService } from '../message-service';
 import { setChatRoomServiceAccessor } from '../../ipc/handlers/room-handler';
 import { setChannelMemberServiceAccessor, handleChannelListMembers } from '../../ipc/handlers/channel-handler';
 import { v3ChannelSchemas } from '../../../shared/ipc-schemas';
+import { roomMember } from './room-join-fixtures';
 
 describe('ChatRoomService', () => {
   let db: Database.Database;
@@ -125,5 +126,60 @@ describe('ChatRoomService', () => {
     expect(() => rooms.create({ name: 'Invalid', participants: [
       { providerId: 'agent', personaSource: 'custom', customPersona: ' ' },
     ] })).toThrow('Custom chat room persona');
+  });
+});
+
+describe('ChatRoomService round members (spec 2026-10-20 7-5)', () => {
+  let db: Database.Database;
+  let repo: ChatRoomRepository;
+  let service: ChatRoomService;
+  let messages: MessageService;
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    db.pragma('foreign_keys = ON');
+    runMigrations(db, migrations);
+    const channelRepo = new ChannelRepository(db);
+    repo = new ChatRoomRepository(db, channelRepo);
+    service = new ChatRoomService(repo, channelRepo,
+      { get: (id) => ['p1', 'p2'].includes(id) ? { displayName: id.toUpperCase() } : undefined },
+      { getProfile: (providerId) => ({ providerId, characterSheet: 'Sheet', avatarKind: 'default',
+        avatarData: null, statusOverride: null, updatedAt: 1 }) });
+    messages = new MessageService(new MessageRepository(db), service);
+  });
+  afterEach(() => db.close());
+
+  const appendUser = (channelId: string, content: string) => messages.append({
+    channelId, authorId: 'user', authorKind: 'user', role: 'user', content });
+  const insertInvited = (channelId: string, providerId: string, joinedAfterMessageRowid: number,
+    invitedAt: number) => repo.insertMember(roomMember(channelId, providerId, 1),
+    { joinedAfterMessageRowid, invitedAt });
+
+  it('lists round members whose boundary lies before the round source', () => {
+    const room = service.create({ name: 'R', participants: [{ providerId: 'p1', personaSource: 'default' }] });
+    const before = appendUser(room.id, 'before invite');
+    insertInvited(room.id, 'p2', repo.maxMessageRowid(), 7); // boundary = rowid of `before`
+    const after = appendUser(room.id, 'after invite');
+    expect(service.listRoundMembers(room.id, before.id).map((m) => m.providerId)).toEqual(['p1']);
+    expect(service.listRoundMembers(room.id, after.id).map((m) => m.providerId)).toEqual(['p1', 'p2']);
+    expect(service.listMembers(room.id).map((m) => m.invitedAt)).toEqual([null, 7]);
+  });
+
+  it('throws when the round source is not in the room', () => {
+    const room = service.create({ name: 'R', participants: [{ providerId: 'p1', personaSource: 'default' }] });
+    const other = service.create({ name: 'O', participants: [{ providerId: 'p1', personaSource: 'default' }] });
+    const foreign = appendUser(other.id, 'elsewhere');
+    expect(() => service.listRoundMembers(room.id, 'missing')).toThrow('Round source not found in channel: missing');
+    expect(() => service.listRoundMembers(room.id, foreign.id))
+      .toThrow(`Round source not found in channel: ${foreign.id}`);
+    expect(() => service.listRoundMembers('no-room', foreign.id)).toThrow('Chat room not found: no-room');
+  });
+
+  it('reports the global message rowid maximum, 0 for an empty table', () => {
+    expect(repo.maxMessageRowid()).toBe(0);
+    const room = service.create({ name: 'R', participants: [{ providerId: 'p1', personaSource: 'default' }] });
+    appendUser(room.id, 'one');
+    const rowid = (db.prepare('SELECT MAX(rowid) AS n FROM messages').get() as { n: number }).n;
+    expect(repo.maxMessageRowid()).toBe(rowid);
   });
 });
