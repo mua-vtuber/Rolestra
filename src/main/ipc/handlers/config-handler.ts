@@ -9,7 +9,9 @@ import type {
   SettingsCorruptionInfo,
 } from '../../../shared/config-types';
 import type { ChatSettingsPatch } from '../../../shared/ipc-types';
+import type { AppLocale } from '../../../shared/locale-types';
 import { getConfigService } from '../../config/instance';
+import { readSavedLocale } from '../../i18n/saved-locale';
 
 /** Only the renderer-writable settings (`ChatSettingsPatch`: the language). */
 export function handleConfigUpdateSettings(
@@ -19,6 +21,11 @@ export function handleConfigUpdateSettings(
   svc.updateSettings(data.patch);
 
   return { settings: svc.getSettings() };
+}
+
+/** The saved display language; the renderer applies it before its first screen. */
+export function handleConfigGetLanguage(): { language: AppLocale } {
+  return { language: readSavedLocale(getConfigService()) };
 }
 
 export function handleConfigSetSecret(data: { key: string; value: string }): { success: true } {

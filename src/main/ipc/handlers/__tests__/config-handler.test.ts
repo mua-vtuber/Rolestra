@@ -16,6 +16,7 @@ vi.mock('../../../config/instance', () => ({
 }));
 
 import {
+  handleConfigGetLanguage,
   handleConfigUpdateSettings,
   handleConfigSetSecret,
   handleConfigDeleteSecret,
@@ -24,6 +25,18 @@ import {
 describe('config-handler', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('handleConfigGetLanguage', () => {
+    it('returns the saved language', () => {
+      mockGetSettings.mockReturnValueOnce({ ...DEFAULT_SETTINGS, language: 'en' });
+      expect(handleConfigGetLanguage()).toEqual({ language: 'en' });
+    });
+
+    it('throws with the value when the saved language is not supported', () => {
+      mockGetSettings.mockReturnValueOnce({ ...DEFAULT_SETTINGS, language: 'fr' });
+      expect(() => handleConfigGetLanguage()).toThrow('settings.language "fr" is not a supported language (ko, en)');
+    });
   });
 
   describe('handleConfigUpdateSettings', () => {

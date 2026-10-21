@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { SavedLanguageGate } from './i18n/SavedLanguageGate';
 import { ThemeProvider } from './theme/theme-provider';
 import './fonts';
 import './styles/global.css';
@@ -16,7 +17,9 @@ createRoot(rootElement).render(
   <StrictMode>
     <ThemeProvider>
       <ErrorBoundary>
-        <App />
+        <SavedLanguageGate>
+          <App />
+        </SavedLanguageGate>
       </ErrorBoundary>
     </ThemeProvider>
   </StrictMode>

@@ -159,6 +159,10 @@ export type IpcChannelMap = {
       | { ok: true; models: string[] }
       | { ok: false; reason: ModelListFailureReason };
   };
+  'config:get-language': {
+    request: undefined;
+    response: { language: AppLocale };
+  };
   'config:update-settings': {
     request: { patch: ChatSettingsPatch };
     response: { settings: SettingsConfig };
@@ -369,6 +373,7 @@ export const LIVE_IPC_CHANNELS = [
   "provider:add-local",
   "provider:list-inactive-cli",
   "provider:list-models",
+  "config:get-language",
   "config:update-settings",
   "config:set-secret",
   "config:delete-secret",

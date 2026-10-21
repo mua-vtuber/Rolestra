@@ -4,7 +4,10 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../App';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { i18next } from '../i18n';
+import { SavedLanguageGate } from '../i18n/SavedLanguageGate';
+import en from '../i18n/locales/en.json';
 import { useActiveChannelStore } from '../stores/active-channel-store';
 import { DEFAULT_APP_VIEW, useAppViewStore } from '../stores/app-view-store';
 import { useDefaultRoomStore } from '../stores/default-room-store';
@@ -39,9 +42,14 @@ function stubBridge(options: {
   rooms?: Channel[] | Promise<Channel[]> | (() => Channel[]);
   summaries?: ChannelSummary[] | (() => ChannelSummary[]);
   ensureDefault?: unknown;
+  savedLanguage?: string | Error;
 } = {}) {
   const invoke = vi.fn(async (channel: string, data?: unknown) => {
     switch (channel) {
+      case 'config:get-language':
+        if (options.savedLanguage instanceof Error) throw options.savedLanguage;
+        if (options.savedLanguage === undefined) throw new Error('savedLanguage not set in this test');
+        return { language: options.savedLanguage };
       case 'room:ensure-default':
         if (options.ensureDefault instanceof Error) throw options.ensureDefault;
         return options.ensureDefault ?? { status: 'already_provisioned' };
@@ -333,5 +341,34 @@ describe('chat-first shell', () => {
     expect(window.location.hash).toBe('#settings/ai');
     expect(screen.getByTestId('settings-ai-add')).toBeTruthy();
     expect(screen.queryByTestId('provider-connect-dialog')).toBeNull();
+  });
+
+  // The saved language is applied before the app mounts, so English users
+  // see English and get an English-named default room.
+  describe('saved display language', () => {
+    function renderGatedApp(): void {
+      render(<ErrorBoundary><SavedLanguageGate><App /></SavedLanguageGate></ErrorBoundary>);
+    }
+
+    it('starts in the saved language and asks for the default room in it', async () => {
+      const invoke = stubBridge({ savedLanguage: 'en' });
+      renderGatedApp();
+      const guidance = await screen.findByTestId('chat-empty-provider');
+      expect(guidance.textContent).toContain(en.chat.emptyProviders);
+      expect(guidance.textContent).not.toContain(ko.chat.emptyProviders);
+      await waitFor(() => expect(invoke).toHaveBeenCalledWith('room:ensure-default', { language: 'en' }));
+      expect(invoke).not.toHaveBeenCalledWith('room:ensure-default', { language: 'ko' });
+      const order = invoke.mock.calls.map(([channel]) => channel);
+      expect(order.indexOf('config:get-language')).toBeLessThan(order.indexOf('room:ensure-default'));
+    });
+
+    it('shows the read failure instead of starting the app', async () => {
+      const invoke = stubBridge({ savedLanguage: new Error('settings.language "fr" is not a supported language (ko, en)') });
+      renderGatedApp();
+      const fallback = await screen.findByTestId('error-boundary-fallback');
+      expect(fallback.textContent).toContain('settings.language "fr" is not a supported language');
+      expect(screen.queryByTestId('chat-list')).toBeNull();
+      expect(invoke).not.toHaveBeenCalledWith('room:ensure-default', expect.anything());
+    });
   });
 });

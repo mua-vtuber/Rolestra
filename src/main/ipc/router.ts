@@ -18,7 +18,7 @@ import {
 import { handleProviderDetectCli } from './handlers/cli-detect-handler';
 import { handleProviderAddLocal, handleProviderDetectLocal } from './handlers/local-ai-handler';
 import {
-  handleConfigUpdateSettings,
+  handleConfigUpdateSettings, handleConfigGetLanguage,
   handleConfigSetSecret, handleConfigDeleteSecret,
   handleConfigTakeStartupDiagnostics,
 } from './handlers/config-handler';
@@ -166,6 +166,7 @@ export function registerIpcHandlers(
   handle('provider:list-inactive-cli', () => handleProviderListInactiveCli());
   handle('provider:list-models', (data) => handleProviderListModels(data));
 
+  handle('config:get-language', () => handleConfigGetLanguage());
   handle('config:update-settings', (data) => handleConfigUpdateSettings(data));
   handle('config:set-secret', (data) => handleConfigSetSecret(data));
   handle('config:delete-secret', (data) => handleConfigDeleteSecret(data));

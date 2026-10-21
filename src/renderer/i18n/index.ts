@@ -11,6 +11,8 @@ export const SUPPORTED_LOCALES = APP_LOCALES;
 
 export type SupportedLocale = AppLocale;
 
+// Start-up language only: `SavedLanguageGate` applies the user's saved
+// language before the app mounts.
 void i18next.use(initReactI18next).init({
   resources: {
     ko: { translation: ko },
