@@ -1,24 +1,19 @@
 /**
  * Opinion 도메인 타입 — migration 019-opinion-tables 컬럼과 1:1 camelCase 매핑.
  *
- * 새 회의 모델 (R12-C2) 의 토대. 모든 풀세트 부서 (planning / design.* /
- * review / audit) 가 공유한다. 채팅방 [##본문] 카드도 같은 테이블 사용
- * (`kind='self-raised'` / `'user-raised'` + `meetingId` NULL 허용).
+ * 지금 쓰는 것은 채팅방 의견 카드뿐이다 (`kind='self-raised'` /
+ * `'user-raised'`, `meetingId` NULL). 회의 종류 값(`root` 등)과 회의 투표
+ * 라운드 값은 전환 이전 DB 기록과 CHECK 제약을 읽기 위해 타입에만 남는다.
  *
  * spec docs/superpowers/specs/2026-05-01-rolestra-channel-roles-design.md
  *  - §5  데이터 모델 (opinion + opinion_vote)
- *  - §11.18  직원 응답 JSON schema (4 종)
- *
- * 화면 ID (ITEM_NNN / ITEM_NNN_NN / ITEM_NNN_NN_NN) 는 *DB 비저장*. 시스템이
- * parent chain depth-first 순회로 매번 재구성한다 — DB 진실원천 = `id`(UUID)
- * + `parentId`. 깊이 cap = 3 (§5).
  */
 
-// ── 6 enum (DB CHECK 제약과 정합) ────────────────────────────────────────
+// ── enum (DB CHECK 제약과 정합) ──────────────────────────────────────────
 
 /**
  * 의견 종류:
- * - `root`        회의 step 1 직원 의견 제시 (parent 없음)
+ * - `root`        전환 이전 회의 step 1 의견 (parent 없음)
  * - `revise`      자유 토론 수정안 (parent 있음)
  * - `block`       자유 토론 반대안 (parent 있음)
  * - `addition`    자유 토론 보강안 (parent 있음)
@@ -34,7 +29,8 @@ export type OpinionKind =
   | 'user-raised';
 
 /**
- * 의견 status — 회의 진행 동안 시스템이 갱신:
+ * 의견 status. 채팅방 카드는 항상 `pending` 이고, 나머지 값은 전환 이전
+ * 회의 기록에만 있다:
  * - `pending`   초기값 (의견 제시 / 자유 토론 진입 시)
  * - `agreed`    합의 도달 (만장일치 quick_vote 또는 자유 토론 종결)
  * - `rejected`  명시적 반대 다수 → 회의록 [제외]
@@ -42,7 +38,7 @@ export type OpinionKind =
  */
 export type OpinionStatus = 'pending' | 'agreed' | 'rejected' | 'excluded';
 
-/** 투표 값 — 직원 응답 schema 안 vote 필드. */
+/** 투표 값 — 사용자 light 표와 전환 이전 회의 표가 함께 쓴다. */
 export type OpinionVoteValue = 'agree' | 'oppose' | 'abstain';
 
 /**
@@ -64,7 +60,7 @@ export interface Opinion {
   meetingId: string | null;
   channelId: string;
   kind: OpinionKind;
-  /** NULL = 직원 삭제 후에도 의견 보존 (author_label 로 식별). */
+  /** NULL = 사용자 의견, 또는 AI 삭제 후에도 보존된 의견 (author_label 로 식별). */
   authorProviderId: string | null;
   /** 회의 단위 발화 카운터 — 형식 `<provider>_<n>` (예 `codex_1`). */
   authorLabel: string;
@@ -84,142 +80,13 @@ export interface OpinionVote {
   id: string;
   /** 투표 대상 의견 UUID. opinion.id FK. */
   targetId: string;
-  /** NULL = 직원 삭제 후에도 투표 row 보존. */
+  /** NULL = 사용자 표, 또는 AI 삭제 후에도 보존된 투표 row. */
   voterProviderId: string | null;
   vote: OpinionVoteValue;
   comment: string | null;
   round: number;
   roundKind: OpinionRoundKind;
   createdAt: number;
-}
-
-// ── 직원 응답 JSON schema (§11.18.2 / .4 / .5) ──────────────────────────
-
-/**
- * §11.18.2 — step 1 의견 제시. 직원이 회의 첫 발화 때 제출하는 응답 양식.
- *
- * 한 응답 안에 여러 opinions 배열 가능 (모두 같은 `label` 공유). 시스템이
- * 받으면 `kind='root'` `parentId=null` `status='pending'` opinion row N 개
- * 생성.
- */
-export interface Step1OpinionGatherResponse {
-  /** 직원 표시명 (예 "Codex"). 시스템이 author_provider_id 와 매칭해 검증. */
-  name: string;
-  /** 회의 단위 발화 ID — 형식 `<provider>_<n>`. */
-  label: string;
-  opinions: Array<{
-    /** 의견 제목 (≤ 80 글자 권장). DB title 에 그대로 저장. */
-    title: string;
-    /** 의견 본문. truncate 금지 — DB content 에 그대로 저장. */
-    content: string;
-    /** 근거 / 이유. DB rationale 에 그대로 저장. */
-    rationale: string;
-  }>;
-}
-
-/**
- * §11.18.4 — step 2.5 일괄 동의 투표. 직원이 의견 list 통째 받고 한 번에 투표.
- *
- * `target_id` 는 *화면 ID* (`ITEM_NNN`). 시스템이 screen→UUID 매핑 후
- * `opinion_vote` row 생성 (`roundKind='quick_vote'`). 모든 voter agree → 만장일치
- * → opinion.status='agreed' 즉시 반영 + 자유 토론 skip.
- */
-export interface Step25QuickVoteResponse {
-  name: string;
-  label: string;
-  quick_votes: Array<{
-    /** 화면 ID (예 "ITEM_001"). 시스템이 UUID 로 매핑. */
-    target_id: string;
-    vote: OpinionVoteValue;
-    /** Optional — agree 하면서도 코멘트 가능 (회의록에 보존). */
-    comment?: string;
-  }>;
-}
-
-/**
- * §11.18.5 — step 3 자유 토론 round. 의견 1 건씩 진행.
- *
- * 직원이 한 턴에 (a) 기존 의견 / 자식에 vote, (b) 새 자식 의견 추가 둘 다
- * 가능. 시스템이 votes → opinion_vote row, additions → opinion row (kind 따라
- * 분기, screen ID 새로 부여).
- *
- * 깊이 cap 3 — additions.parent_id 가 depth 3 의견을 가리키면 시스템이 throw
- * (silent fallback X — spec §11.18.7 + CLAUDE.md mock/fallback 금지 rule).
- */
-export interface Step3FreeDiscussionResponse {
-  name: string;
-  label: string;
-  votes: Array<{
-    target_id: string;
-    vote: OpinionVoteValue;
-    comment?: string;
-  }>;
-  additions: Array<{
-    /** 자식이 매달릴 부모 화면 ID (예 "ITEM_002"). 시스템이 UUID 로 매핑. */
-    parent_id: string;
-    /** 'revise' / 'block' / 'addition' — root 는 step 1 에서만 생성. */
-    kind: 'revise' | 'block' | 'addition';
-    title: string;
-    /** truncate 금지. */
-    content: string;
-    rationale: string;
-  }>;
-}
-
-// ── service / IPC 결과 타입 ─────────────────────────────────────────────
-
-/** OpinionService.gather 결과 — 새로 insert 된 의견 row N 개. */
-export interface OpinionGatherResult {
-  meetingId: string;
-  inserted: Opinion[];
-}
-
-/**
- * tally 결과 트리 노드. 화면 ID (`screenId`) 는 매번 재구성 — DB 미저장.
- */
-export interface OpinionTreeNode {
-  opinion: Opinion;
-  /** 화면 ID — `ITEM_NNN` / `ITEM_NNN_NN` / `ITEM_NNN_NN_NN`. */
-  screenId: string;
-  /** 0 = root, 1 = 자식, 2 = 손자 (cap 3 → max 2). */
-  depth: number;
-  children: OpinionTreeNode[];
-}
-
-/** OpinionService.tally 결과. */
-export interface OpinionTallyResult {
-  meetingId: string;
-  rootCount: number;
-  totalCount: number;
-  tree: OpinionTreeNode[];
-  /** screen ID → UUID 매핑 (caller 가 step 2.5/3 응답 파싱 시 활용). */
-  screenToUuid: Record<string, string>;
-  /** UUID → screen ID 역매핑 (UI 표시용). */
-  uuidToScreen: Record<string, string>;
-}
-
-/** OpinionService.quickVote 결과. */
-export interface OpinionQuickVoteResult {
-  meetingId: string;
-  /** 만장일치로 status='agreed' 갱신된 의견 UUID list. */
-  agreed: string[];
-  /** 만장일치 못 받아 step 3 으로 넘어가는 의견 UUID list (status='pending' 그대로). */
-  unresolved: string[];
-  /** 이번 round 에 insert 된 opinion_vote row 개수. */
-  votesInserted: number;
-}
-
-/** OpinionService.freeDiscussionRound 결과. */
-export interface OpinionFreeDiscussionResult {
-  meetingId: string;
-  /** 이번 round 에서 자유 토론 대상이었던 의견 UUID. */
-  opinionId: string;
-  /** 이번 round 종결 시 만장일치 도달 여부 (true → opinion.status='agreed'). */
-  agreed: boolean;
-  /** 새로 insert 된 자식 의견 row N 개. */
-  additions: Opinion[];
-  /** 이번 round 에 insert 된 opinion_vote row 개수. */
-  votesInserted: number;
 }
 
 // ── 채팅방 [##본문] 카드 (T20 land — spec §4) ─────────────────────────
@@ -242,7 +109,7 @@ export interface OpinionFreeDiscussionResult {
  */
 export interface PostFromGeneralChannelInput {
   channelId: string;
-  /** `null` = 사용자 발화. 아니면 직원 providerId. */
+  /** `null` = 사용자 발화. 아니면 그 AI 의 providerId. */
   authorProviderId: string | null;
   parts: Array<{
     /** `null` 이면 service 가 content 에서 derive. 아니면 그대로 저장. */
@@ -259,74 +126,6 @@ export interface PostFromGeneralChannelResult {
   inserted: Opinion[];
 }
 
-// ── idea-workflow USER_PICK (T15 land — spec §5.1) ─────────────────────
-
-/**
- * `meetings:idea-finalize-selection` IPC 입력 — 사용자가 awaiting_user_pick
- * phase 안 카드 선택 + 자유 코멘트 commit. spec §5.1.
- *
- * 입력 검증 룰 (사용자 결정 2026-05-05, T15):
- *   - `selectedScreenIds.length === 0 && (userComment ?? '').trim().length === 0`
- *     → IdeaPickValidationError throw (UI 측 [기획 부서로 보내기] 버튼 비활성화로 차단)
- *   - 화면 ID 1 개라도 선택했거나 코멘트 ≥ 1 char 면 통과
- */
-export interface IdeaFinalizeSelectionInput {
-  /** 회의 UUID. */
-  meetingId: string;
-  /** 선택된 카드의 *화면 ID* list (예: ['ITEM_001', 'ITEM_003']). UUID X. 빈 배열 허용. */
-  selectedScreenIds: string[];
-  /** 사용자 자유 코멘트 (예: "ITEM_002 는 다음 분기에 다시 검토"). 빈 문자열 / undefined 허용. */
-  userComment?: string;
-}
-
-/**
- * `stream:idea-pick-snapshot` 의 카드 row — orchestrator 가 awaiting_user_pick
- * phase 진입 시 UI 측에 push. SsmBox idea variant (T18) 가 카드 list 표시.
- *
- * `title` / `content` / `rationale` 은 Opinion row 와 달리 non-null 보장 —
- * gather 단계에서 직원이 schema (Step1OpinionGatherSchema) min(1) 검증 통과
- * 한 데이터만 들어오므로. 본 snapshot 은 UI 가 카드 헤더 / 본문 / 근거 모두
- * 표시하므로 null 은 의미 없음 (gather 성공 = 모두 ≥ 1 char).
- */
-export interface IdeaPickCard {
-  screenId: string;
-  uuid: string;
-  title: string;
-  content: string;
-  rationale: string;
-  authorLabel: string;
-  authorProviderId: string | null;
-}
-
-/**
- * `OpinionService.finalizeIdeaSelection` 결과 — orchestrator 가 awaiting_user_pick
- * phase 안 사용자 commit 후 다음 phase (compose_minutes) 진입 시 활용.
- */
-export interface IdeaFinalizeSelectionResult {
-  meetingId: string;
-  /** status='agreed' 로 갱신된 카드 UUID list (사용자 선택 결과). */
-  agreedIds: string[];
-  /** status='excluded' 로 갱신된 카드 UUID list (사용자 미선택). exclusionReason='user_not_picked'. */
-  excludedIds: string[];
-  /** 사용자 자유 코멘트로 insert 된 신규 opinion row (kind='user-raised'). 코멘트 0 자 면 null. */
-  userOpinion: Opinion | null;
-}
-
-/**
- * `meeting:idea-request-more` IPC 입력 — 사용자가 선택한 아이디어 방향은
- * 유지하면서 직원들에게 추가 아이디어를 더 모으라고 지시한다.
- */
-export type IdeaRequestMoreInput = IdeaFinalizeSelectionInput;
-
-/** `OpinionService.requestMoreIdeas` 결과. */
-export interface IdeaRequestMoreResult {
-  meetingId: string;
-  /** status='agreed' 로 유지된 카드 UUID list. */
-  selectedIds: string[];
-  /** 사용자 추가 수집 지시로 insert 된 신규 opinion row. 코멘트 0 자 면 null. */
-  userOpinion: Opinion | null;
-}
-
 // ── 채팅방 가벼운 투표 (T21 land — spec §11.13) ─────────────────────────
 
 /**
@@ -341,7 +140,7 @@ export interface IdeaRequestMoreResult {
 export interface GeneralOpinionCard {
   /** opinion 도메인 row 통째 (kind/title/content/authorLabel 등). */
   opinion: Opinion;
-  /** light round 의 'agree' 표 누적 — voter 통합 (사용자 + 직원). */
+  /** light round 의 'agree' 표 누적. light 표는 사용자만 넣는다. */
   agreeCount: number;
   /** light round 의 'oppose' 표 누적. */
   opposeCount: number;

@@ -44,7 +44,7 @@ const CONTENT_MAX_LEN = 100_000;
 export interface PostOpinionModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 의견을 등록할 대상 일반 채널 ID. */
+  /** 의견을 등록할 대상 채팅방 ID. */
   channelId: string;
   /** 등록 성공 시 호출 — caller 가 SsmBox refetch / optimistic 업데이트 결정. */
   onPosted?: (opinion: Opinion) => void;
@@ -155,7 +155,7 @@ export function PostOpinionModal({
       const { result } = await invoke('opinion:postFromGeneral', {
         channelId,
         // PostOpinionModal entry = 사용자 발화 → 'user-raised' kind 분기.
-        // 직원이 모달을 통해 등록하는 surface 는 spec 상 정의 X — 직원
+        // AI 가 모달을 통해 등록하는 surface 는 spec 상 정의 X — AI
         // 발화는 메시지 안 [##본문] 으로 자동 등록.
         authorProviderId: null,
         parts: [

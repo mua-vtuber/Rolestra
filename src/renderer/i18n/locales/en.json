@@ -228,24 +228,10 @@
       "userWhisperPassed": "{{name}} did not reply"
     },
     "ssmBox": {
-      "description": "Meeting in progress: \"{{topic}}\".",
-      "empty": "No active meeting.",
       "variants": {
-        "audit": {
-          "heading": "Audit department"
-        },
-        "design": {
-          "empty": "No active design meeting.",
-          "heading": "Design department",
-          "pendingDataNote": "Step progress appears once the design workflow data is wired.",
-          "placeholder": "Design 7-step flow on \"{{topic}}\" is in progress.",
-          "sequenceAria": "Design step sequence"
-        },
         "general": {
-          "agreeButton": "Agree {{count}}",
           "agreeButton_one": "Agree {{count}}",
           "agreeButton_other": "Agree {{count}}",
-          "agreeButtonAria": "Agree ({{count}} votes). Click to toggle.",
           "agreeButtonAria_one": "Agree ({{count}} vote). Click to toggle.",
           "agreeButtonAria_other": "Agree ({{count}} votes). Click to toggle.",
           "aiVote": {
@@ -289,7 +275,6 @@
               "running": "Voting in progress"
             }
           },
-          "cardCount": "{{count}} cards",
           "cardCount_one": "{{count}} card",
           "cardCount_other": "{{count}} cards",
           "cardsAria": "Opinion cards",
@@ -297,49 +282,17 @@
           "error": "Failed to load cards — {{message}}",
           "heading": "Opinion cards",
           "kind": {
-            "addition": "Addition",
-            "block": "Objection",
-            "revise": "Revision",
-            "root": "Meeting opinion",
             "self-raised": "AI opinion",
             "user-raised": "My opinion"
           },
           "lightCounts": "Your votes: agree {{agree}}, oppose {{oppose}}",
           "loading": "Loading cards...",
-          "opposeButton": "Oppose {{count}}",
           "opposeButton_one": "Oppose {{count}}",
           "opposeButton_other": "Oppose {{count}}",
-          "opposeButtonAria": "Oppose ({{count}} votes). Click to toggle.",
           "opposeButtonAria_one": "Oppose ({{count}} vote). Click to toggle.",
           "opposeButtonAria_other": "Oppose ({{count}} votes). Click to toggle.",
-          "pendingDataNote": "[##body] card list lights up once Phase 4 lands.",
           "untitled": "(Untitled)",
           "voteGroupAria": "Agree / oppose buttons"
-        },
-        "idea": {
-          "empty": "No ideas registered yet.",
-          "heading": "Idea department",
-          "listAria": "Registered ideas",
-          "pendingDataNote": "Idea cards appear once the meeting data is wired.",
-          "placeholder": "Idea meeting on \"{{topic}}\" is in progress."
-        },
-        "implement": {
-          "designatedPlaceholder": "Designated worker slot.",
-          "empty": "No active implementation work.",
-          "fileListPlaceholder": "Working file list slot.",
-          "heading": "Implementation department",
-          "progressPlaceholder": "Progress gauge slot."
-        },
-        "planning": {
-          "empty": "No active meeting.",
-          "heading": "Planning department",
-          "minutesPreviewPlaceholder": "Minutes [agreed]/[excluded] preview appears during the minutes phase.",
-          "pendingDataNote": "The opinion tree appears once the meeting data is wired.",
-          "placeholder": "Meeting in progress: \"{{topic}}\".",
-          "treeAria": "Opinion tree"
-        },
-        "review": {
-          "heading": "Review department"
         }
       }
     },

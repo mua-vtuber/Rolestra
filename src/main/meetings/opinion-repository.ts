@@ -164,7 +164,7 @@ export class OpinionRepository {
   }
 
   /**
-   * channelId 의 모든 의견 — created_at 오름차순. 일반 채널 [##]
+   * channelId 의 모든 의견 — created_at 오름차순. 채팅방 [##]
    * 카드 list 표시용 (meetingId NULL 포함).
    */
   listByChannel(channelId: string): Opinion[] {

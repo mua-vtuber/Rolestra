@@ -10,7 +10,7 @@
  *
  * spec docs/specs/2026-05-01-rolestra-channel-roles-design.md
  *  - §4 `[##본문]` 강제, 한 메시지 안 여러 개 가능
- *  - §11.13 `kind='self-raised'` (직원) / `'user-raised'` (사용자) 카드
+ *  - §11.13 `kind='self-raised'` (AI) / `'user-raised'` (사용자) 카드
  *
  * 책임 분리:
  *   - {@link DmAutoResponder} — 채팅방 AI 차례 응답. AI 가 응답하면 그

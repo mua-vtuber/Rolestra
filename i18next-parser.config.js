@@ -84,14 +84,15 @@ export default {
     // parser detects them, but anchor the whole `error.*` namespace so
     // future categorized error keys populate cleanly.
     /^translation:error(\..+)?$/,
-    // messenger.ssmBox.* — GeneralVariant.tsx (the SsmBox general-channel
-    // opinion-card variant) composes several template keys:
+    // messenger.ssmBox.variants.general.* — GeneralVariant.tsx (the room
+    // opinion-card panel) composes these template keys; every other key in
+    // the panel is a static t() literal the parser sees on its own:
     // `messenger.ssmBox.variants.general.kind.${opinion.kind}`,
     // `...aiVote.status.${vote.status}`, `...aiVote.count.${key}`,
     // `...aiVote.choice.${participant.vote}`,
     // `...aiVote.participantStatus.${participant.status}`,
     // `...aiVote.failure.${participant.error}`.
-    /^translation:messenger\.ssmBox(\..+)?$/,
+    /^translation:messenger\.ssmBox\.variants\.general\.(kind|aiVote\.(status|count|choice|participantStatus|failure))(\..+)?$/,
     // messenger.postOpinion.* — PostOpinionModal.tsx's
     // `mapErrorToI18nKey(reason)` returns
     // messenger.postOpinion.errors.{validation,generic} as a key variable.

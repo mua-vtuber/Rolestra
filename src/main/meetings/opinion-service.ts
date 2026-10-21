@@ -1,6 +1,6 @@
 /**
- * OpinionService — 일반 채널 [##] 카드 + light vote backend (R12-C2 P4
- * T20/T21).
+ * OpinionService — 채팅방 [##] 의견 카드 + 사용자 light vote backend (R12-C2 P4
+ * T20/T21). AI 투표는 `chat-vote-service.ts` 가 따로 맡는다.
  *
  * D1 (2026-09-28): 이 파일은 원래 "5 단계 회의" 모델(gather/tally/
  * quickVote/freeDiscussionRound/finalizeIdeaSelection/requestMoreIdeas)
@@ -63,7 +63,7 @@ export class PostFromGeneralValidationError extends OpinionError {
 
 /**
  * `toggleLightVote` 호출 대상이 light vote 적용 불가능한 카드일 때 throw
- * (T21). 일반 채널 카드 (kind='self-raised'/'user-raised', meeting_id NULL)
+ * (T21). 채팅방 카드 (kind='self-raised'/'user-raised', meeting_id NULL)
  * 만 light vote 허용. caller (UI) 가 회의 중 카드를 light vote 토글 시
  * 즉시 surface — silent fallback 금지.
  */
@@ -94,10 +94,11 @@ export class OpinionService {
     return firstLine.slice(0, 77) + '...';
   }
 
-  // ── 일반 채널 [##본문] 카드 (T20 land — spec §4 일반 부서 새 정의) ──
+  // ── 채팅방 [##본문] 카드 (T20 land — spec §4) ──
 
   /**
-   * 일반 채널 (잡담 정체성) 안 의견 카드 1+ 건 등록.
+   * 채팅방 안 의견 카드 1+ 건 등록. 메서드 이름은 전역 일반 채널이 있던
+   * 때의 옛 이름 그대로다.
    *
    * 두 호출자가 같은 method 공유:
    *   1. general-channel-opinion-flow — 메시지 안 [##본문] segment 자동 파싱
@@ -112,8 +113,7 @@ export class OpinionService {
    *     수 + 1, batch 안 incremental)
    *   - title null → service 가 content 첫 줄 / 80 자 cut 으로 derive
    *
-   * 회의 X — 합의 / 회의록 / 인계 surface 모두 일으키지 않는다 (잡담
-   * 정체성 유지). orchestrator 진입 X.
+   * 카드 등록만 한다 — 투표·후속 대화는 시작하지 않는다.
    */
   postFromGeneralChannel(
     input: PostFromGeneralChannelInput,
@@ -188,22 +188,22 @@ export class OpinionService {
     return { channelId: input.channelId, inserted };
   }
 
-  // ── 일반 채널 가벼운 투표 (T21 land — spec §11.13 general row) ─────
+  // ── 채팅방 가벼운 투표 (T21 land — spec §11.13 general row) ─────
 
   /**
-   * 일반 채널의 카드 list + light vote 카운터 + 사용자 현재 투표 묶음.
+   * 채팅방의 카드 list + light vote 카운터 + 사용자 현재 투표 묶음.
    * SsmBox GeneralVariant (T21) 의 단일 read source.
    *
    * 필터:
    *   - 채널 안 모든 opinion row 중 kind ∈ {'self-raised', 'user-raised'}
-   *     만 (root/revise/block/addition 회의 카드는 제외 — 일반 채널은 회의
-   *     X 라 정상 흐름에서는 들어오지 않지만 방어적 필터)
+   *     만 (root/revise/block/addition 은 전환 이전 회의 카드 — 채팅방에는
+   *     들어오지 않지만 방어적 필터. 화면도 이 두 종류의 이름만 갖고 있다)
    *   - 카드 정렬 = createdAt 오름차순 (등록 순서). renderer 가 reverse
    *     원하면 거기서 처리 — backend 는 안정 정렬만 보장.
    *
    * 카운터 산정:
-   *   - light round 의 모든 voter (사용자 NULL + 직원) 통합 — UI 가 "직원
-   *     + 사용자 모두 합산" 표시
+   *   - light round 의 모든 voter 를 합산한다. 지금 light 표를 넣는 것은
+   *     사용자(voter NULL)뿐이고, AI 의 표는 별도 AI 투표에만 있다
    *   - `userVote` = voter_provider_id IS NULL 의 vote (없으면 null)
    *   - 'abstain' light vote 는 현재 IPC 에서 차단되지만, 미래 확장 대비
    *     카운터에는 포함 X (agree/oppose 만 누적)

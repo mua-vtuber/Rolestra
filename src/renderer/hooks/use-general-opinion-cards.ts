@@ -1,5 +1,5 @@
 /**
- * `useGeneralOpinionCards` — 일반 채널 SsmBox (GeneralVariant) 의 카드 list +
+ * `useGeneralOpinionCards` — 채팅방 SsmBox (GeneralVariant) 의 카드 list +
  * 카운터 + 사용자 vote 묶음 fetcher (R12-C2 P4 T21).
  *
  * Contract:
@@ -14,8 +14,7 @@
  *
  * Stream 구독:
  *   - `stream:channel-message` — 새 메시지 안 [##본문] 파서가 의견 카드를 등록할
- *     수 있으므로 일반 채널 (`channelId` match) 메시지 도착 시 refetch.
- *   - 회의 / 합의 stream 은 일반 채널과 무관 → 구독 X.
+ *     수 있으므로 같은 채팅방 (`channelId` match) 메시지 도착 시 refetch.
  *
  * `channelId === null` (채널 미선택 등) → IPC 호출 skip / cards=null.
  */
