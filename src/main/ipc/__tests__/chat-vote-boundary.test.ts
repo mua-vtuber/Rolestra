@@ -57,6 +57,7 @@ const opinionService = {
 const chatVoteService = {
   sendResult: vi.fn((opinionId: string) => ({ id: 'vote-1', opinionId, resultMessageId: 'result-1' })),
   startVote: vi.fn((opinionId: string) => ({ id: 'vote-1', opinionId })),
+  restartVote: vi.fn((opinionId: string) => ({ id: 'vote-2', opinionId })),
   getVote: vi.fn((opinionId: string) => ({ id: 'vote-1', opinionId })),
 };
 
@@ -86,6 +87,7 @@ describe('chat opinion vote IPC boundary', () => {
   it('registers only the live whitelist including both chat vote channels', () => {
     expect([...registered.keys()].sort()).toEqual([...LIVE_IPC_CHANNELS].sort());
     expect(registered.has('opinion:startVote')).toBe(true);
+    expect(registered.has('opinion:restartVote')).toBe(true);
     expect(registered.has('opinion:getVote')).toBe(true);
     expect(registered.has('opinion:sendVoteResult')).toBe(true);
     expect(registered.has('meeting:resume')).toBe(false);
@@ -104,6 +106,9 @@ describe('chat opinion vote IPC boundary', () => {
       .resolves.toEqual({ result: { id: 'vote-1', opinionId: `${channelId}-op` } });
     expect(opinionService.postFromGeneralChannel).toHaveBeenCalledWith(post(channelId));
     expect(chatVoteService.startVote).toHaveBeenCalledWith(`${channelId}-op`);
+    await expect(call('opinion:restartVote', { opinionId: `${channelId}-op` }))
+      .resolves.toEqual({ result: { id: 'vote-2', opinionId: `${channelId}-op` } });
+    expect(chatVoteService.restartVote).toHaveBeenCalledWith(`${channelId}-op`);
     await expect(call('opinion:sendVoteResult', { opinionId: `${channelId}-op` }))
       .resolves.toMatchObject({ result: { resultMessageId: 'result-1' } });
   });
@@ -112,11 +117,13 @@ describe('chat opinion vote IPC boundary', () => {
     await expect(call('opinion:postFromGeneral', post(channelId))).rejects.toThrow();
     await expect(call('opinion:toggleLightVote', { opinionId: `${channelId}-op`, vote: 'agree' })).rejects.toThrow();
     await expect(call('opinion:startVote', { opinionId: `${channelId}-op` })).rejects.toThrow();
+    await expect(call('opinion:restartVote', { opinionId: `${channelId}-op` })).rejects.toThrow();
     await expect(call('opinion:sendVoteResult', { opinionId: `${channelId}-op` })).rejects.toThrow();
     expect(chatVoteService.sendResult).not.toHaveBeenCalled();
     expect(opinionService.postFromGeneralChannel).not.toHaveBeenCalled();
     expect(opinionService.toggleLightVote).not.toHaveBeenCalled();
     expect(chatVoteService.startVote).not.toHaveBeenCalled();
+    expect(chatVoteService.restartVote).not.toHaveBeenCalled();
   });
 
   it('keeps archived cards and votes readable but rejects other non-chat reads', async () => {
@@ -134,11 +141,13 @@ describe('chat opinion vote IPC boundary', () => {
     await expect(call('opinion:postFromGeneral', post('room', 'agent'))).rejects.toThrow('User opinion author must be null');
     for (const opinionId of ['', 'x'.repeat(129), 123, null]) {
       await expect(call('opinion:startVote', { opinionId })).rejects.toThrow();
+      await expect(call('opinion:restartVote', { opinionId })).rejects.toThrow();
       await expect(call('opinion:getVote', { opinionId })).rejects.toThrow();
       await expect(call('opinion:sendVoteResult', { opinionId })).rejects.toThrow();
     }
     expect(opinionService.postFromGeneralChannel).not.toHaveBeenCalled();
     expect(chatVoteService.startVote).not.toHaveBeenCalled();
     expect(chatVoteService.getVote).not.toHaveBeenCalled();
+    expect(chatVoteService.restartVote).not.toHaveBeenCalled();
   });
 });

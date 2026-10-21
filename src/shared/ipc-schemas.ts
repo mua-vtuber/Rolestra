@@ -269,6 +269,7 @@ export const v3ChannelSchemas = {
   'opinion:listGeneralCards': opinionListGeneralCardsSchema,
   'opinion:toggleLightVote': opinionToggleLightVoteSchema,
   'opinion:startVote': z.object({ opinionId: z.string().min(1).max(128) }),
+  'opinion:restartVote': z.object({ opinionId: z.string().min(1).max(128) }),
   'opinion:getVote': z.object({ opinionId: z.string().min(1).max(128) }),
   'opinion:sendVoteResult': z.strictObject({ opinionId: z.string().min(1).max(128) }),
   'member:list': z.undefined(),

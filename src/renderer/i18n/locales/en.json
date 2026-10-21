@@ -275,6 +275,8 @@
               "pending": "Pending",
               "submitted": "Submitted"
             },
+            "restart": "Start again",
+            "restarting": "Starting again...",
             "sendError": "Could not send the vote result. Please try again.",
             "sending": "Sending…",
             "sendResult": "Send result",
@@ -290,16 +292,16 @@
           "cardCount": "{{count}} cards",
           "cardCount_one": "{{count}} card",
           "cardCount_other": "{{count}} cards",
-          "cardsAria": "Casual cards",
+          "cardsAria": "Opinion cards",
           "empty": "No cards registered.",
           "error": "Failed to load cards — {{message}}",
-          "heading": "General channel",
+          "heading": "Opinion cards",
           "kind": {
             "addition": "Addition",
             "block": "Objection",
             "revise": "Revision",
             "root": "Meeting opinion",
-            "self-raised": "Staff opinion",
+            "self-raised": "AI opinion",
             "user-raised": "My opinion"
           },
           "lightCounts": "Your votes: agree {{agree}}, oppose {{oppose}}",

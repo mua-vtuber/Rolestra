@@ -298,6 +298,10 @@ export type IpcChannelMap = {
     request: { opinionId: string };
     response: { result: ChatVote };
   };
+  'opinion:restartVote': {
+    request: { opinionId: string };
+    response: { result: ChatVote };
+  };
   'opinion:getVote': {
     request: { opinionId: string };
     response: { result: ChatVote | null };
@@ -402,6 +406,7 @@ export const LIVE_IPC_CHANNELS = [
   "opinion:listGeneralCards",
   "opinion:toggleLightVote",
   "opinion:startVote",
+  "opinion:restartVote",
   "opinion:getVote",
   "opinion:sendVoteResult",
   "member:list",

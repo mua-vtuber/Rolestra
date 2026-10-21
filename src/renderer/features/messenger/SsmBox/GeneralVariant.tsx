@@ -232,6 +232,15 @@ function GeneralCardItem({ card, readOnly, onVote }: GeneralCardItemProps): Reac
           <div data-testid="chat-vote-results" data-card-id={opinion.id} data-status={vote.status} className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[10px] text-fg-muted">{t(`messenger.ssmBox.variants.general.aiVote.status.${vote.status}`)}</p>
+              {vote.status === 'interrupted' && !readOnly ? (
+                <button type="button" data-testid="chat-vote-restart" data-card-id={opinion.id}
+                  disabled={aiVote.starting} onClick={() => { void aiVote.restart(); }}
+                  className="rounded border border-brand px-2 py-0.5 text-[11px] font-semibold text-brand-text disabled:opacity-50">
+                  {aiVote.starting
+                    ? t('messenger.ssmBox.variants.general.aiVote.restarting')
+                    : t('messenger.ssmBox.variants.general.aiVote.restart')}
+                </button>
+              ) : null}
               <button type="button" data-testid="chat-vote-send-result" data-card-id={opinion.id}
                 disabled={readOnly || vote.status !== 'completed' || aiVote.sending || vote.resultMessageId !== null}
                 onClick={() => { void aiVote.sendResult(); }}

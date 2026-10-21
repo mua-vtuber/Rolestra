@@ -3,6 +3,7 @@ import type { AbsolutePath } from '../../shared/absolute-path';
 import type { ChatVote, ChatVoteError, ChatVoteValue } from '../../shared/chat-vote-types';
 import type { Message as ProviderMessage } from '../../shared/provider-types';
 import type { Message, MessageViewer } from '../../shared/message-types';
+import type { Opinion } from '../../shared/opinion-types';
 import { CHAT_VOTE_RESULT_CODE, USER_AUTHOR_LITERAL } from '../../shared/message-types';
 import type { MessageService } from '../channels/message-service';
 import type { BaseProvider } from '../providers/provider-interface';
@@ -118,6 +119,27 @@ export class ChatVoteService {
   }
 
   startVote(opinionId: string): ChatVote {
+    const opinion = this.requireVotableOpinion(opinionId);
+    const existing = this.getVote(opinionId);
+    if (existing) return existing;
+    return this.launch(opinion, null);
+  }
+
+  /**
+   * Starts an interrupted vote over (spec 2026-10-21 §1): the interrupted
+   * record and its ballots are replaced by a fresh run with the current
+   * members and context. A running or completed vote comes back unchanged,
+   * so a double click starts one run.
+   */
+  restartVote(opinionId: string): ChatVote {
+    const opinion = this.requireVotableOpinion(opinionId);
+    const existing = this.getVote(opinionId);
+    if (!existing) throw new Error(`Chat vote not found: ${opinionId}`);
+    if (existing.status !== 'interrupted') return existing;
+    return this.launch(opinion, existing.id);
+  }
+
+  private requireVotableOpinion(opinionId: string): Opinion {
     if (this.shuttingDown) throw new Error('Chat vote service is shutting down');
     const opinion = this.opinions.get(opinionId);
     if (!opinion || opinion.meetingId !== null ||
@@ -127,8 +149,12 @@ export class ChatVoteService {
     const room = this.rooms.get(opinion.channelId);
     if (!room) throw new Error(`Chat room not found: ${opinion.channelId}`);
     if (room.archivedAt != null) throw new Error(`Chat room archived: ${opinion.channelId}`);
-    const existing = this.getVote(opinionId);
-    if (existing) return existing;
+    return opinion;
+  }
+
+  /** `replaceVoteId` names the interrupted vote a restart replaces; null on a first start. */
+  private launch(opinion: Opinion, replaceVoteId: string | null): ChatVote {
+    const opinionId = opinion.id;
     const snapshots: VoteParticipantSnapshot[] = this.rooms.listMembers(opinion.channelId)
       .sort((a, b) => a.sortOrder - b.sortOrder)
       .map((item) => ({ providerId: item.providerId,
@@ -165,11 +191,19 @@ export class ChatVoteService {
       messagesByProvider.set(part.providerId, [...history, prompt]);
     }
     const voteId = randomUUID();
-    try { this.repo.insert(voteId, opinionId, opinion.channelId, snapshots); }
-    catch (error) {
-      // A second click may race with the first insert; return the persisted row.
+    try {
+      if (replaceVoteId === null) this.repo.insert(voteId, opinionId, opinion.channelId, snapshots);
+      else if (!this.repo.replaceInterrupted(replaceVoteId, voteId, opinionId, opinion.channelId, snapshots)) {
+        // Another restart replaced the interrupted row first; return that run.
+        const raced = this.getVote(opinionId);
+        if (raced) return raced;
+        throw new Error(`Chat vote not found: ${opinionId}`);
+      }
+    } catch (error) {
+      // A second click may race with the first insert; return the persisted
+      // row. The interrupted row a failed restart left in place is not one.
       const raced = this.getVote(opinionId);
-      if (raced) return raced;
+      if (raced && raced.id !== replaceVoteId) return raced;
       throw error;
     }
     const vote = this.getVote(opinionId);

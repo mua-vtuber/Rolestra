@@ -273,6 +273,8 @@
               "pending": "대기",
               "submitted": "제출"
             },
+            "restart": "다시 시작",
+            "restarting": "다시 시작하는 중...",
             "sendError": "투표 결과를 전송하지 못했습니다. 다시 시도해 주세요.",
             "sending": "전송 중…",
             "sendResult": "결과 전송",
@@ -287,16 +289,16 @@
           },
           "cardCount": "{{count}} 건",
           "cardCount_other": "{{count}} 건",
-          "cardsAria": "잡담 카드 목록",
+          "cardsAria": "의견 카드 목록",
           "empty": "등록된 카드가 없습니다.",
           "error": "카드를 불러오지 못했습니다 — {{message}}",
-          "heading": "잡담 채널",
+          "heading": "의견 카드",
           "kind": {
             "addition": "보강안",
             "block": "반대안",
             "revise": "수정안",
             "root": "회의 의견",
-            "self-raised": "직원 의견",
+            "self-raised": "AI 의견",
             "user-raised": "내 의견"
           },
           "lightCounts": "내 투표: 찬성 {{agree}}, 반대 {{oppose}}",

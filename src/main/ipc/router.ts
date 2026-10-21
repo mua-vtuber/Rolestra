@@ -40,7 +40,7 @@ import { handleChatListActiveRounds } from './handlers/chat-round-handler';
 import {
   handleOpinionPostFromGeneral, handleOpinionListGeneralCards,
   handleOpinionToggleLightVote,
-  handleOpinionStartVote, handleOpinionGetVote, handleOpinionSendVoteResult,
+  handleOpinionStartVote, handleOpinionRestartVote, handleOpinionGetVote, handleOpinionSendVoteResult,
 } from './handlers/opinion-handler';
 import {
   handleMemberList, handleMemberGetProfile, handleMemberUpdateProfile,
@@ -257,6 +257,15 @@ export function registerIpcHandlers(
     }
     requireChatOpinionChannel(channels, opinion.channelId, rooms, true);
     return handleOpinionStartVote(data);
+  });
+  handle('opinion:restartVote', (data) => {
+    const opinion = opinions.get(data.opinionId);
+    if (!opinion || opinion.meetingId !== null ||
+      !['self-raised', 'user-raised'].includes(opinion.kind)) {
+      throw new Error(`Chat opinion not found: ${data.opinionId}`);
+    }
+    requireChatOpinionChannel(channels, opinion.channelId, rooms, true);
+    return handleOpinionRestartVote(data);
   });
   handle('opinion:getVote', (data) => {
     const opinion = opinions.get(data.opinionId);

@@ -77,6 +77,22 @@ export class ChatVoteRepository {
     })();
   }
 
+  /**
+   * Replaces an interrupted vote with a fresh running one in one transaction
+   * (spec 2026-10-21 §1). The old participants go with the old vote through
+   * ON DELETE CASCADE. Returns false, writing nothing, when the old vote is
+   * no longer interrupted; a failed insert rolls the delete back.
+   */
+  replaceInterrupted(oldId: string, id: string, opinionId: string, channelId: string,
+    participants: VoteParticipantSnapshot[]): boolean {
+    return this.db.transaction(() => {
+      const removed = this.db.prepare("DELETE FROM chat_votes WHERE id = ? AND status = 'interrupted'").run(oldId);
+      if (removed.changes === 0) return false;
+      this.insert(id, opinionId, channelId, participants);
+      return true;
+    })();
+  }
+
   /** Conditional update is the late-response gate, including room archive/delete. */
   settleParticipant(voteId: string, providerId: string, result: {
     status: 'submitted' | 'failed'; opinion: string | null;

@@ -368,3 +368,77 @@ describe('chat vote context per participant (spec 2026-10-20 §8)', () => {
     expect(service.getVote('op2')?.participants.map((p) => p.providerId)).toEqual(['p1', 'p2', 'late']);
   });
 });
+
+describe('restarting an interrupted vote (spec 2026-10-21 §1)', () => {
+  function interrupted(responses: Record<string, MockResponse> = {}) {
+    const ctx = setup(responses);
+    const first = ctx.service.startVote('op');
+    // The run is queued in a microtask; interrupting first leaves it without a call.
+    new ChatVoteRepository(ctx.db).interruptRunning();
+    return { ...ctx, first };
+  }
+
+  it('replaces the interrupted record with a fresh run over the current members', async () => {
+    const { service, db, calls, first } = interrupted();
+    await settle();
+    expect(calls).toHaveLength(0);
+    db.prepare("DELETE FROM chat_room_members WHERE channel_id = 'room' AND provider_id = 'c'").run();
+    const restarted = service.restartVote('op');
+    expect(restarted.id).not.toBe(first.id);
+    expect(restarted.status).toBe('running');
+    expect(restarted.participants.map((part) => [part.providerId, part.status])).toEqual([['a', 'pending'], ['b', 'pending']]);
+    await settle();
+    expect(calls.map((call) => call.id)).toEqual(['a', 'b']);
+    expect(service.getVote('op')).toMatchObject({ id: restarted.id, status: 'completed' });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM chat_votes').get()).toEqual({ n: 1 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM chat_vote_participants').get()).toEqual({ n: 2 });
+  });
+
+  it('reads the conversation again at restart, so rows after the interruption reach every participant', async () => {
+    const history: HistoryRow[] = [{ role: 'user', content: 'before the interruption', authorKind: 'user', authorId: 'user', meta: null }];
+    const { service, db, calls } = setup({}, 60_000, history);
+    service.startVote('op');
+    new ChatVoteRepository(db).interruptRunning();
+    await settle();
+    history.unshift({ role: 'user', content: 'after the interruption', authorKind: 'user', authorId: 'user', meta: null });
+    service.restartVote('op');
+    await settle();
+    expect(calls).toHaveLength(3);
+    for (const call of calls) expect(JSON.stringify(call.messages)).toContain('after the interruption');
+  });
+
+  it('starts one run for a double request and returns running or completed votes unchanged', async () => {
+    const { service, calls } = interrupted();
+    const restarted = service.restartVote('op');
+    expect(service.restartVote('op').id).toBe(restarted.id);
+    await settle();
+    expect(calls).toHaveLength(3);
+    const completed = service.getVote('op');
+    expect(completed?.status).toBe('completed');
+    expect(service.restartVote('op')).toEqual(completed);
+    await settle();
+    expect(calls).toHaveLength(3);
+  });
+
+  it('refuses a card without a vote and an archived room', () => {
+    const fresh = setup();
+    expect(() => fresh.service.restartVote('op')).toThrow(/vote not found/);
+    expect(fresh.service.getVote('op')).toBeNull();
+    const { service, roomService, first } = interrupted();
+    roomService.archive('room');
+    expect(() => service.restartVote('op')).toThrow(/archived/);
+    expect(service.getVote('op')).toMatchObject({ id: first.id, status: 'interrupted' });
+  });
+
+  it('keeps the interrupted record when another vote is running in the same room', async () => {
+    const stalled = new Promise<string>(() => undefined);
+    const { service, db, first } = interrupted({ a: stalled });
+    db.prepare(`INSERT INTO opinion(id,meeting_id,channel_id,kind,author_label,title,content,status,round,created_at,updated_at)
+      VALUES ('op2',NULL,'room','user-raised','user_2','Second','Body','pending',0,2,2)`).run();
+    service.startVote('op2');
+    expect(() => service.restartVote('op')).toThrow();
+    expect(service.getVote('op')).toMatchObject({ id: first.id, status: 'interrupted' });
+    expect(service.getVote('op')?.participants).toHaveLength(3);
+    await service.shutdown();
+  });
+});

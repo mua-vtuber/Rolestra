@@ -62,6 +62,12 @@ export function handleOpinionStartVote(
   return { result: getChatVoteService().startVote(data.opinionId) };
 }
 
+export function handleOpinionRestartVote(
+  data: IpcRequest<'opinion:restartVote'>,
+): IpcResponse<'opinion:restartVote'> {
+  return { result: getChatVoteService().restartVote(data.opinionId) };
+}
+
 export function handleOpinionGetVote(
   data: IpcRequest<'opinion:getVote'>,
 ): IpcResponse<'opinion:getVote'> {

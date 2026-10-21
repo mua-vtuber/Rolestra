@@ -19,6 +19,7 @@ function asError(reason: unknown): Error {
 
 export function useChatVote(opinionId: string): VoteState & {
   start: () => Promise<void>;
+  restart: () => Promise<void>;
   sendResult: () => Promise<void>;
 } {
   const [state, setState] = useState<VoteState>({
@@ -88,6 +89,28 @@ export function useChatVote(opinionId: string): VoteState & {
     }
   }, [opinionId, state.loading, state.opinionId, state.vote]);
 
+  // Restarting an interrupted vote shares the start flag: only one of the
+  // two buttons is ever on screen (spec 2026-10-21 §1).
+  const restart = useCallback(async (): Promise<void> => {
+    if (starting.current || state.opinionId !== opinionId || state.loading ||
+      state.vote?.status !== 'interrupted') return;
+    const current = generation.current;
+    starting.current = true;
+    setState((prev) => ({ ...prev, starting: true, error: null }));
+    try {
+      const { result } = await invoke('opinion:restartVote', { opinionId });
+      if (generation.current !== current) return;
+      setState((prev) => prev.opinionId === opinionId
+        ? { ...prev, vote: result, starting: false, error: null } : prev);
+    } catch (reason) {
+      if (generation.current !== current) return;
+      setState((prev) => prev.opinionId === opinionId
+        ? { ...prev, starting: false, error: asError(reason) } : prev);
+    } finally {
+      if (generation.current === current) starting.current = false;
+    }
+  }, [opinionId, state.loading, state.opinionId, state.vote]);
+
   const sendResult = useCallback(async (): Promise<void> => {
     if (sending.current || state.opinionId !== opinionId || state.loading ||
       state.vote?.status !== 'completed' || state.vote.resultMessageId !== null) return;
@@ -109,6 +132,6 @@ export function useChatVote(opinionId: string): VoteState & {
   }, [opinionId, state.loading, state.opinionId, state.vote]);
 
   return state.opinionId === opinionId
-    ? { ...state, start, sendResult }
-    : { opinionId, vote: null, loading: true, starting: false, sending: false, error: null, sendError: null, start, sendResult };
+    ? { ...state, start, restart, sendResult }
+    : { opinionId, vote: null, loading: true, starting: false, sending: false, error: null, sendError: null, start, restart, sendResult };
 }

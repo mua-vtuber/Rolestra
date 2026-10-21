@@ -141,6 +141,17 @@ describe('room prompts', () => {
     expect(persona).not.toContain('Whispers are visible only to their two AI participants and the human observer.');
   });
 
+  it('teaches the opinion card syntax on the regular room turn only (spec 2026-10-21 §2)', () => {
+    const cardLine = 'To raise a real proposal the user can review and put to a vote, write it inside [##proposal] in your public message; ' +
+      'do not use it for ordinary talk, never in a whisper, and never put "]" inside it.';
+    expect(roomTurnHint([{ id: 'bob', name: 'Bob' }])).toContain(cardLine);
+    expect(roomTurnHint([{ id: 'bob', name: 'Bob' }], 'pass')).toContain(cardLine);
+    for (const hint of [privateReplyHint('Alice'), whisperThreadReplyHint('Alice'), userWhisperReplyHint(),
+      directMessageTurnHint(), roomOutputPersona('Base persona')]) {
+      expect(hint).not.toContain('[##');
+    }
+  });
+
   it('starts the user whisper reply hint with a marker no other hint uses', () => {
     const hint = userWhisperReplyHint();
     expect(hint).toBe('User whisper reply: the user whispered to you privately. Return {"reply":"message"} to ' +

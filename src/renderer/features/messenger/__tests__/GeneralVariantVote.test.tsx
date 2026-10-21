@@ -46,6 +46,7 @@ function setup(overrides?: {
   listCards?: (channelId: string) => Promise<GeneralOpinionCard[]>;
   getVote?: (opinionId: string) => Promise<unknown>;
   startVote?: (opinionId: string) => Promise<unknown>;
+  restartVote?: (opinionId: string) => Promise<unknown>;
   sendVoteResult?: (opinionId: string) => Promise<unknown>;
 }) {
   const invoke = vi.fn(async (channel: string, data: { channelId?: string; opinionId?: string }) => {
@@ -55,6 +56,10 @@ function setup(overrides?: {
     }
     if (channel === 'opinion:getVote') return { result: await (overrides?.getVote?.(data.opinionId!) ?? Promise.resolve(null)) };
     if (channel === 'opinion:startVote') return { result: await (overrides?.startVote?.(data.opinionId!) ?? Promise.resolve(completedVote)) };
+    if (channel === 'opinion:restartVote') {
+      if (!overrides?.restartVote) throw new Error('Unexpected restart');
+      return { result: await overrides.restartVote(data.opinionId!) };
+    }
     if (channel === 'opinion:sendVoteResult') return { result: await (overrides?.sendVoteResult?.(data.opinionId!) ?? Promise.resolve({ ...completedVote, resultMessageId: 'result-a' })) };
     throw new Error(`Unexpected IPC ${channel}`);
   });
@@ -190,6 +195,48 @@ describe('chat opinion AI vote', () => {
     pending.resolve(completedVote);
     await screen.findByTestId('chat-vote-results');
     expect(screen.queryByTestId('chat-vote-start')).toBeNull();
+  });
+
+  it('offers a restart only for an interrupted vote and suppresses a duplicate click (spec 2026-10-21 §1)', async () => {
+    const interrupted = { ...completedVote, status: 'interrupted' } as const;
+    const pending = deferred<unknown>();
+    const invoke = setup({ getVote: async () => interrupted, restartVote: () => pending.promise });
+    show();
+    const button = await screen.findByRole('button', { name: 'Start again' });
+    expect(screen.queryByTestId('chat-vote-start')).toBeNull();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(invoke.mock.calls.filter(([name]) => name === 'opinion:restartVote'))
+      .toEqual([['opinion:restartVote', { opinionId: 'op-a' }]]);
+    expect(screen.getByTestId('chat-vote-restart').textContent).toBe('Starting again...');
+    await act(async () => {
+      pending.resolve({ ...completedVote, id: 'vote-b', status: 'running', completedAt: null });
+      await pending.promise;
+    });
+    expect(screen.getByTestId('chat-vote-results').getAttribute('data-status')).toBe('running');
+    expect(screen.queryByTestId('chat-vote-restart')).toBeNull();
+  });
+
+  it('keeps a failed restart on the interrupted vote with an error and the button back', async () => {
+    const interrupted = { ...completedVote, status: 'interrupted' } as const;
+    setup({ getVote: async () => interrupted, restartVote: async () => { throw new Error('busy'); } });
+    show();
+    fireEvent.click(await screen.findByTestId('chat-vote-restart'));
+    await screen.findByTestId('chat-vote-error');
+    expect(screen.getByTestId('chat-vote-results').getAttribute('data-status')).toBe('interrupted');
+    expect(screen.getByTestId('chat-vote-restart').textContent).toBe('Start again');
+  });
+
+  it('shows no restart for completed votes or archived rooms', async () => {
+    setup({ getVote: async () => completedVote });
+    const view = show();
+    await screen.findByTestId('chat-vote-results');
+    expect(screen.queryByTestId('chat-vote-restart')).toBeNull();
+    view.unmount();
+    setup({ getVote: async () => ({ ...completedVote, status: 'interrupted' }) });
+    show('room-a', true);
+    await screen.findByTestId('chat-vote-results');
+    expect(screen.queryByTestId('chat-vote-restart')).toBeNull();
   });
 
   it('shows AI identity, opinion, each vote and pending/failed counts apart from user lights', async () => {
