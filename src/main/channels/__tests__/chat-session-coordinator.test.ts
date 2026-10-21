@@ -107,6 +107,39 @@ describe('ChatSessionCoordinator', () => {
     };
   }
 
+  it('keeps two characters registered from the same CLI in separate sessions (spec 2026-10-21-multi-cli-characters)', async () => {
+    const twin = { ...provider, id: 'alice-2', displayName: 'Alice 2' } as unknown as BaseProvider;
+    const resumedBy: Record<string, Array<string | null>> = {};
+    const twinClone = (source: BaseProvider) => {
+      let session: string | null = null;
+      return {
+        streamCompletion: vi.fn(async function* (_messages: unknown[], _persona: string,
+          options: { chatSession: { resumeSessionId: string | null } }) {
+          (resumedBy[source.id] ??= []).push(options.chatSession.resumeSessionId);
+          session = `session-${source.id}`;
+          yield 'reply';
+        }),
+        getChatSessionId: () => session,
+        resetConversationContext: vi.fn(() => { session = null; }),
+        cooldown: vi.fn(async () => undefined),
+      } as never;
+    };
+    const twinCreate = vi.fn(twinClone);
+    const twins = new ChatSessionCoordinator(repo, INSTRUCTIONS_DIR, twinCreate);
+    const turnFor = (who: BaseProvider) => ({ ...turn('room-a'), provider: who,
+      appendReply: (content: string) => insert(`reply-${who.id}-${Math.random()}:${content}`, 'room-a', who.id, 'assistant') });
+    insert('first-user', 'room-a', 'user', 'user');
+    await twins.respond(turnFor(provider));
+    await twins.respond(turnFor(twin));
+    insert('next-user', 'room-a', 'user', 'user');
+    await twins.respond(turnFor(provider));
+    await twins.respond(turnFor(twin));
+    expect(twinCreate).toHaveBeenCalledTimes(2);
+    expect(repo.load('room-a', 'alice')?.sessionId).toBe('session-alice');
+    expect(repo.load('room-a', 'alice-2')?.sessionId).toBe('session-alice-2');
+    expect(resumedBy).toEqual({ alice: [null, 'session-alice'], 'alice-2': [null, 'session-alice-2'] });
+  });
+
   it('resumes with all unseen speakers and persists the last input cursor', async () => {
     insert('first-user', 'room-a', 'user', 'user');
     await coordinator.respond(turn('room-a'));

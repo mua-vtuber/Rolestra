@@ -449,6 +449,7 @@
     },
     "cli": {
       "add": "추가",
+      "addAnother": "하나 더 추가",
       "added": "추가됨",
       "detail": "CLI · 설치됨",
       "detailVersion": "CLI · 설치됨 · {{version}}",

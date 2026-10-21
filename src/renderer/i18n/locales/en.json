@@ -454,6 +454,7 @@
     },
     "cli": {
       "add": "Add",
+      "addAnother": "Add another",
       "added": "Added",
       "detail": "CLI · installed",
       "detailVersion": "CLI · installed · {{version}}",
