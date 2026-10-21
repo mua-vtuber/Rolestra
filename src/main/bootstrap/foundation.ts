@@ -3,6 +3,7 @@ import type { App } from 'electron';
 import { ArenaRootService } from '../arena/arena-root-service';
 import { getConfigService } from '../config/instance';
 import { initDatabaseRoot } from '../database/connection';
+import { applyMainLocale, readSavedLocale } from '../i18n/saved-locale';
 import { runMigrations } from '../database/migrator';
 import { createLogger, LOG_FILE_NAME } from '../log/structured-logger';
 import { releaseOrphanApiKeys } from '../providers/orphan-api-keys';
@@ -45,6 +46,7 @@ export async function initializeFoundation(app: App): Promise<{
     },
   });
 
+  applySavedLocale(config, logger);
   runMigrations();
   const restoreReport = restoreProvidersFromDb(logger);
 
@@ -68,6 +70,29 @@ export async function initializeFoundation(app: App): Promise<{
   releaseUnusedApiKeys(config, logger);
 
   return { arenaRoot, logger, chatCliInstructionsDir: instructionsDir, restoreReport };
+}
+
+/**
+ * Points main's dictionaries at the saved language so main speaks it from
+ * boot, not only after the user switches it in settings. An unsupported
+ * saved value is logged with its cause and main keeps its Korean start-up
+ * locale; the renderer reads the same value via `config:get-language` and
+ * shows the error to the user instead of starting the app.
+ */
+function applySavedLocale(
+  config: ReturnType<typeof getConfigService>,
+  logger: ReturnType<typeof createLogger>,
+): void {
+  try {
+    applyMainLocale(readSavedLocale(config));
+  } catch (error) {
+    logger.error({
+      component: 'foundation',
+      action: 'apply-saved-locale',
+      result: 'failure',
+      metadata: { cause: error instanceof Error ? error.message : String(error) },
+    });
+  }
 }
 
 /**

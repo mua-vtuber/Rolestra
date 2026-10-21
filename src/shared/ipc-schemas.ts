@@ -217,6 +217,7 @@ export const v3ChannelSchemas = {
     key: z.string().min(1).max(256),
     apiKeyRef: z.string().regex(safeKeyPattern).optional(),
   }),
+  'config:get-language': z.undefined(),
   'config:update-settings': z.object({
     // Language only: the Ollama address is not renderer-writable (QA Minor 1).
     patch: z.strictObject({

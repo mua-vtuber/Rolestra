@@ -15,11 +15,7 @@
 
 import type { IpcRequest, IpcResponse } from '../../../shared/ipc-types';
 import type { NotificationService } from '../../notifications/notification-service';
-import {
-  setNotificationLocale,
-  type NotificationLocale,
-} from '../../notifications/notification-labels';
-import { setMainLocale, type MainLocale } from '../../i18n/main-locale';
+import { applyMainLocale } from '../../i18n/saved-locale';
 import type {
   ChatNotificationKind,
   NotificationPrefs,
@@ -108,7 +104,6 @@ export function handleNotificationTest(
 export function handleNotificationSetLocale(
   data: IpcRequest<'notification:set-locale'>,
 ): IpcResponse<'notification:set-locale'> {
-  setNotificationLocale(data.locale as NotificationLocale);
-  setMainLocale(data.locale as MainLocale);
+  applyMainLocale(data.locale);
   return { locale: data.locale };
 }
