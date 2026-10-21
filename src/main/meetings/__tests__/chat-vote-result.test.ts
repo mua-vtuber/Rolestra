@@ -12,7 +12,6 @@ import { migrations } from '../../database/migrations';
 import { runMigrations } from '../../database/migrator';
 import { ChatVoteRepository } from '../chat-vote-repository';
 import { ChatVoteService } from '../chat-vote-service';
-import { OpinionRepository } from '../opinion-repository';
 
 const opened: Database.Database[] = [];
 const directories: string[] = [];
@@ -33,11 +32,11 @@ function serviceFor(db: Database.Database, append?: MessageService['append']) {
   const messages = new MessageService(new MessageRepository(db));
   const repo = new ChatVoteRepository(db);
   const service = new ChatVoteService(
-    repo, new OpinionRepository(db), {
+    repo, {
       get: (channelId) => {
-        const row = db.prepare('SELECT archived_at FROM chat_rooms WHERE channel_id = ?')
-          .get(channelId) as { archived_at: number | null } | undefined;
-        return row ? { archivedAt: row.archived_at } : null;
+        const row = db.prepare(`SELECT r.archived_at, c.read_only FROM chat_rooms r JOIN channels c ON c.id = r.channel_id
+          WHERE r.channel_id = ?`).get(channelId) as { archived_at: number | null; read_only: number } | undefined;
+        return row ? { archivedAt: row.archived_at, readOnly: row.read_only === 1 } : null;
       },
       listMembers: () => [],
     }, messages, { get: () => undefined }, () => { throw new Error('Unexpected provider call'); },
@@ -53,16 +52,23 @@ function serviceFor(db: Database.Database, append?: MessageService['append']) {
   return { service, repo, messages };
 }
 
-function setup(path?: string, channelKind: 'user' | 'system_general' = 'user') {
+/** `userBallot`: none (watched), or the user's settled seat with a private reason. */
+function setup(path?: string, channelKind: 'user' | 'system_general' = 'user',
+  userBallot: 'none' | 'oppose' | 'skipped' = 'none') {
   const db = open(path);
   insertChannel(db, 'room', null, channelKind);
   if (channelKind === 'user') db.prepare("INSERT INTO chat_rooms(channel_id, created_at) VALUES ('room', 1)").run();
-  db.prepare(`INSERT INTO opinion(id,channel_id,kind,author_label,title,content,status,created_at,updated_at)
-    VALUES ('op','room','user-raised','private-author','Proposal title','PRIVATE proposal body','pending',1,1)`).run();
   const context = serviceFor(db);
-  context.repo.insert('vote', 'op', 'room', ['agree', 'oppose', 'abstain', 'failed'].map((id) => ({
-    providerId: `private-${id}`, displayName: `PRIVATE name ${id}`, persona: `PRIVATE persona ${id}`,
-  })));
+  // Seated directly: this service has no AIs to run.
+  db.prepare(`INSERT INTO opinion(id,channel_id,kind,author_label,title,content,status,created_at,updated_at)
+    VALUES ('op','room','user-raised','vote-question','Proposal title',NULL,'pending',1,1)`).run();
+  db.prepare("INSERT INTO chat_votes(id,opinion_id,channel_id,status,created_at) VALUES ('vote','op','room','running',1)").run();
+  ['agree', 'oppose', 'abstain', 'failed'].forEach((id, i) => db.prepare(`INSERT INTO chat_vote_participants
+    (vote_id,provider_id,display_name,persona,sort_order,status) VALUES ('vote',?,?,?,?,'pending')`)
+    .run(`private-${id}`, `PRIVATE name ${id}`, `PRIVATE persona ${id}`, i));
+  if (userBallot !== 'none') {
+    db.prepare("INSERT INTO chat_vote_user_ballots (vote_id, status) VALUES ('vote', 'pending')").run();
+  }
   for (const vote of ['agree', 'oppose', 'abstain'] as const) {
     context.repo.settleParticipant('vote', `private-${vote}`, {
       status: 'submitted', opinion: `PRIVATE reason ${vote}`, vote, error: null, errorCause: null, errorDetail: null,
@@ -71,6 +77,11 @@ function setup(path?: string, channelKind: 'user' | 'system_general' = 'user') {
   context.repo.settleParticipant('vote', 'private-failed', {
     status: 'failed', opinion: null, vote: null, error: 'provider_error', errorCause: null, errorDetail: null,
   });
+  if (userBallot === 'oppose') {
+    context.repo.settleUserBallot('vote', { status: 'submitted', vote: 'oppose', reason: 'PRIVATE user reason' });
+  } else if (userBallot === 'skipped') {
+    context.repo.settleUserBallot('vote', { status: 'skipped' });
+  }
   context.repo.complete('vote');
   return { db, ...context };
 }
@@ -167,17 +178,16 @@ describe('sending a completed chat vote result', () => {
     expect(messages.listByChannel('room')).toEqual([]);
   });
 
-  it.each(['archived', 'read-only', 'deleted', 'non-chat', 'disallowed-opinion', 'missing-vote'] as const)(
+  it.each(['archived', 'read-only', 'deleted', 'non-chat', 'missing-vote'] as const)(
     'rejects %s state without a message', (state) => {
       const { db, service, messages } = setup();
       if (state === 'archived') db.prepare("UPDATE chat_rooms SET archived_at = 2 WHERE channel_id = 'room'").run();
       if (state === 'read-only') db.prepare("UPDATE channels SET read_only = 1 WHERE id = 'room'").run();
       if (state === 'deleted') db.prepare("DELETE FROM channels WHERE id = 'room'").run();
       if (state === 'non-chat') db.prepare("DELETE FROM chat_rooms WHERE channel_id = 'room'").run();
-      if (state === 'disallowed-opinion') db.prepare("UPDATE opinion SET kind = 'root' WHERE id = 'op'").run();
       if (state === 'missing-vote') db.prepare("DELETE FROM chat_votes WHERE id = 'vote'").run();
-      const expected = { archived: /archived/, 'read-only': /not writable/, deleted: /opinion not found/,
-        'non-chat': /room not found/, 'disallowed-opinion': /opinion not found/, 'missing-vote': /completed/ };
+      const expected = { archived: /archived/, 'read-only': /archived/, deleted: /vote not found/,
+        'non-chat': /room not found/, 'missing-vote': /vote not found/ };
       expect(() => service.sendResult('op')).toThrow(expected[state]);
       expect(messages.listByChannel('room')).toEqual([]);
     });
@@ -192,6 +202,34 @@ describe('sending a completed chat vote result', () => {
   it('refuses a completed vote in a system_general row without a message', () => {
     const { service, messages } = setup(undefined, 'system_general');
     expect(() => service.sendResult('op')).toThrow('Chat room not found: room');
+    expect(messages.listByChannel('room')).toEqual([]);
+  });
+
+  it('counts the user ballot in the public result, a skipped one as no answer (spec 5-6)', () => {
+    const joined = setup(undefined, 'user', 'oppose');
+    expect(joined.service.getVote('op')?.counts).toEqual({
+      agree: 1, oppose: 2, abstain: 1, pending: 0, failed: 1, skipped: 0, total: 5 });
+    const sent = joined.service.sendResult('op');
+    const row = joined.messages.listByChannel('room', {}, { kind: 'public' })[0];
+    expect(row?.id).toBe(sent.resultMessageId);
+    expect(row?.meta).toEqual({ chatVoteResult: {
+      voteId: 'vote', title: 'Proposal title', counts: { agree: 1, oppose: 2, abstain: 1, failed: 1 },
+    } });
+    expect(JSON.stringify(row)).not.toMatch(/PRIVATE|private-/);
+
+    const skipped = setup(undefined, 'user', 'skipped');
+    expect(skipped.service.getVote('op')?.counts).toMatchObject({ failed: 1, skipped: 1, total: 5 });
+    skipped.service.sendResult('op');
+    expect(skipped.messages.listByChannel('room', {}, { kind: 'public' })[0]?.meta).toEqual({ chatVoteResult: {
+      voteId: 'vote', title: 'Proposal title', counts: { agree: 1, oppose: 1, abstain: 1, failed: 2 },
+    } });
+  });
+
+  it('refuses a vote still waiting for the user without a message', () => {
+    const { db, service, messages } = setup();
+    db.prepare("UPDATE chat_votes SET status = 'running', completed_at = NULL").run();
+    db.prepare("INSERT INTO chat_vote_user_ballots (vote_id, status) VALUES ('vote', 'pending')").run();
+    expect(() => service.sendResult('op')).toThrow(/completed/);
     expect(messages.listByChannel('room')).toEqual([]);
   });
 });

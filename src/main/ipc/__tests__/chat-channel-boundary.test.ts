@@ -3,7 +3,7 @@ import type { Channel } from '../../../shared/channel-types';
 import type { ChatRoom } from '../../../shared/chat-room-types';
 import {
   requireChatChannel,
-  requireChatOpinionChannel,
+  requireChatVoteChannel,
   requireDeletableDm,
 } from '../chat-channel-boundary';
 
@@ -22,13 +22,13 @@ describe('live chat IPC channel boundary', () => {
   it('allows DMs and projectless chat rooms', () => {
     expect(requireChatChannel(lookup, 'dm').kind).toBe('dm');
     expect(requireChatChannel(lookup, 'room', rooms)).toMatchObject({ id: 'room', isChatRoom: true });
-    expect(() => requireChatOpinionChannel(lookup, 'room', rooms, true)).not.toThrow();
+    expect(() => requireChatVoteChannel(lookup, 'room', rooms, true)).not.toThrow();
   });
 
   it('rejects a system_general row as a chat conversation', () => {
     expect(() => requireChatChannel(lookup, 'general')).toThrow('Chat channel not found: general');
     expect(() => requireChatChannel(lookup, 'general', rooms)).toThrow('Chat channel not found: general');
-    expect(() => requireChatOpinionChannel(lookup, 'general', rooms)).toThrow('Chat channel not found: general');
+    expect(() => requireChatVoteChannel(lookup, 'general', rooms)).toThrow('Chat channel not found: general');
     expect(() => requireDeletableDm(lookup, 'general')).toThrow();
   });
 
@@ -36,7 +36,7 @@ describe('live chat IPC channel boundary', () => {
     expect(() => requireChatChannel(lookup, 'work')).toThrow();
     expect(() => requireChatChannel(lookup, 'room')).toThrow('Chat channel not found: room');
     expect(() => requireChatChannel(lookup, 'missing')).toThrow();
-    expect(() => requireChatOpinionChannel(lookup, 'dm', rooms)).toThrow('Chat channel not found: dm');
+    expect(() => requireChatVoteChannel(lookup, 'dm', rooms)).toThrow('Chat channel not found: dm');
   });
 
   it('lets channel:delete take a DM only', () => {

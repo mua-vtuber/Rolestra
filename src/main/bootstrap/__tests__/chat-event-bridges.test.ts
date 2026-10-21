@@ -75,7 +75,7 @@ function roomServices(messages: EventEmitter, append: ReturnType<typeof vi.fn>,
     memberProfileService: Object.assign(new EventEmitter(), {
       getProfile: () => ({ characterSheet: 'Role: friend\nPersonality: warm\nExpertise: chat' }),
     }),
-    opinionService: { postFromGeneralChannel: vi.fn() },
+    chatVoteProposalRepository: { insertOpen: vi.fn(() => 0) },
     chatVoteService: { interruptChannel: vi.fn() },
     chatUserWhisperReplyRepository: replies,
     arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
@@ -141,7 +141,7 @@ describe('active chat event wiring', () => {
       memberProfileService: Object.assign(new EventEmitter(), {
         getProfile: () => ({ characterSheet: 'Role: friend\nPersonality: warm\nExpertise: chat' }),
       }),
-      opinionService: { postFromGeneralChannel: vi.fn() },
+      chatVoteProposalRepository: { insertOpen: vi.fn(() => 0) },
       chatVoteService: { interruptChannel: vi.fn() },
       chatUserWhisperReplyRepository: noUserWhisperReplies(),
       arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
@@ -200,7 +200,7 @@ describe('active chat event wiring', () => {
       memberProfileService: Object.assign(new EventEmitter(), {
         getProfile: () => ({ characterSheet: 'Role: friend\nPersonality: warm\nExpertise: chat' }),
       }),
-      opinionService: { postFromGeneralChannel: vi.fn() },
+      chatVoteProposalRepository: { insertOpen: vi.fn(() => 0) },
       chatVoteService: { interruptChannel: vi.fn() },
       chatUserWhisperReplyRepository: noUserWhisperReplies(),
       arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
@@ -251,7 +251,7 @@ describe('active chat event wiring', () => {
       memberProfileService: Object.assign(new EventEmitter(), {
         getProfile: () => ({ characterSheet: 'Role: friend\nPersonality: warm\nExpertise: chat' }),
       }),
-      opinionService: { postFromGeneralChannel: vi.fn() },
+      chatVoteProposalRepository: { insertOpen: vi.fn(() => 0) },
       chatVoteService: { interruptChannel: vi.fn() },
       chatUserWhisperReplyRepository: noUserWhisperReplies(),
       arenaRoot: { consensusPath: () => 'C:/arena/consensus' },

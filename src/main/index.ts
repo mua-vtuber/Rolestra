@@ -44,7 +44,7 @@ app.whenReady().then(async () => {
     wireChatAccessors(services, logger, streamBridge, responder);
 
     // Register handlers after their chat accessors, before opening a window.
-    registerIpcHandlers(services.channelService, services.opinionRepository, services.chatRoomService);
+    registerIpcHandlers(services.channelService, services.chatVoteService, services.chatRoomService);
     configureApplicationMenu();
 
     createWindow();

@@ -47,8 +47,8 @@ function stubBridge(
       case 'channel:get-global-general': throw new Error('retired channel');
       case 'channel:list': return { channels: [] };
       case 'channel:list-members': return membersFor((data as { channelId: string }).channelId);
-      case 'opinion:listGeneralCards': return { result: { channelId: (data as { channelId: string }).channelId, cards: [] } };
-      case 'opinion:getVote': return { result: null };
+      case 'vote:list': return { result: [] };
+      case 'vote:listProposals': return { result: [] };
       case 'channel:mark-read': return { success: true };
       case 'message:list-by-channel': return { messages: (options.messages ?? []).filter(
         (message) => message.channelId === (data as { channelId: string }).channelId) };

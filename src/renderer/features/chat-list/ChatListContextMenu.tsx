@@ -2,11 +2,10 @@ import * as Popover from '@radix-ui/react-popover';
 import { useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { notifyOpinionCardsChanged } from '../../hooks/opinion-card-invalidation-bus';
-import { PostOpinionModal } from '../messenger/PostOpinionModal';
 import { RoomMenuContent, roomMenuItems } from '../messenger/RoomMenu';
 import { InviteMembers } from '../rooms/InviteMembers';
 import { RoomControls } from '../rooms/RoomControls';
+import { OpenVoteDialog } from '../votes/OpenVoteDialog';
 import type { Channel } from '../../../shared/channel-types';
 
 interface ChatListContextMenuProps {
@@ -18,7 +17,7 @@ interface ChatListContextMenuProps {
 /** Actions keep the clicked channel separate from the currently selected conversation. */
 export function ChatListContextMenu({ channel, target, onOpenChange }: ChatListContextMenuProps): ReactElement {
   const { t } = useTranslation();
-  const [action, setAction] = useState<'opinion' | 'invite' | 'archive' | 'delete' | null>(null);
+  const [action, setAction] = useState<'vote' | 'invite' | 'archive' | 'delete' | null>(null);
   const restoreFocusOnClose = useRef(false);
   const { x, y, trigger, open } = target;
   const anchor = useMemo(() => ({ current: {
@@ -34,12 +33,12 @@ export function ChatListContextMenu({ channel, target, onOpenChange }: ChatListC
     }
   };
   const items = roomMenuItems(t, channel, {
-    onPostOpinion: () => setAction('opinion'),
+    onOpenVote: () => setAction('vote'),
     onInvite: () => setAction('invite'),
     onArchiveRoom: () => setAction('archive'),
     onDeleteRoom: () => setAction('delete'),
   });
-  const canPostOpinion = channel.isChatRoom && !channel.readOnly;
+  const canOpenVote = channel.isChatRoom && !channel.readOnly;
   const canInvite = channel.isChatRoom && !channel.readOnly;
   const canConfirmRoomAction = channel.isChatRoom && (
     (action === 'archive' && !channel.readOnly) || (action === 'delete' && channel.readOnly)
@@ -59,9 +58,8 @@ export function ChatListContextMenu({ channel, target, onOpenChange }: ChatListC
             restoreFocusOnClose.current = false;
           }} />
       </Popover.Root>
-      {action === 'opinion' && canPostOpinion ? (
-        <PostOpinionModal open channelId={channel.id} onOpenChange={closeAction}
-          onPosted={(opinion) => notifyOpinionCardsChanged(opinion.channelId)} />
+      {action === 'vote' && canOpenVote ? (
+        <OpenVoteDialog open channelId={channel.id} onOpenChange={closeAction} />
       ) : null}
       {action === 'invite' && canInvite ? (
         <InviteMembers open channelId={channel.id} onOpenChange={closeAction} />

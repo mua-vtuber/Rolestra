@@ -60,7 +60,7 @@ export async function clickRoomMenuItem(page: Page, itemTestId: string): Promise
   await page.getByTestId(itemTestId).click();
 }
 
-/** Opens the room-info drawer (members and opinion cards) if it is closed. */
+/** Opens the room-info drawer (members and votes) if it is closed. */
 export async function openRoomInfo(page: Page): Promise<void> {
   const toggle = page.getByTestId('room-info-toggle');
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
@@ -115,4 +115,30 @@ export function whisperRows(page: Page): Locator {
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** One vote of the room-info vote panel (spec 2026-10-21 unified-vote 8-3). */
+export function voteItem(page: Page, questionId: string): Locator {
+  return page.locator(`[data-testid="vote-item"][data-question-id="${questionId}"]`);
+}
+
+/**
+ * Opens a vote in the open room through the room menu dialog, the way a user
+ * does, and returns the new vote's question id (the newest vote of the room).
+ */
+export async function openVoteFromMenu(
+  page: Page, channelId: string, question: string, participate: boolean,
+): Promise<string> {
+  await clickRoomMenuItem(page, 'chat-open-vote');
+  const dialog = page.getByTestId('open-vote-dialog');
+  await expect(dialog).toHaveAttribute('data-channel-id', channelId);
+  await expect(page.getByTestId('open-vote-participate')).not.toBeChecked();
+  await page.getByTestId('open-vote-question').fill(question);
+  if (participate) await page.getByTestId('open-vote-participate').check();
+  await page.getByTestId('open-vote-submit').click();
+  await expect(dialog).toBeHidden();
+  const { result } = await invokeInApp(page, 'vote:list', { channelId });
+  const vote = result.find((entry) => entry.question === question);
+  if (!vote) throw new Error(`Opened vote was not found: ${question}`);
+  return vote.questionId;
 }

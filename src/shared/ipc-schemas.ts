@@ -31,6 +31,9 @@ import { MEMBER_CHARACTER_SHEET_MAX_LENGTH } from './member-profile-types';
 import { APP_LOCALES } from './locale-types';
 import { CHAT_ROOM_MAX_PARTICIPANTS, ROOM_CUSTOM_PERSONA_MAX_CHARS } from './chat-room-types';
 import { CHAT_USER_MESSAGE_MAX_CHARS } from './chat-message-limits';
+import {
+  CHAT_VOTE_QUESTION_MAX_CHARS, CHAT_VOTE_USER_REASON_MAX_CHARS, CHAT_VOTE_VALUES,
+} from './chat-vote-types';
 
 export {
   dmChannelSchemas,
@@ -161,41 +164,34 @@ export const notificationSetLocaleSchema = z.object({
   locale: z.enum(['ko', 'en']),
 });
 
-export const opinionPostFromGeneralSchema = z.object({
-  channelId: z.string().min(1).max(128),
-  authorProviderId: z.string().min(1).max(128).nullable(),
-  parts: z
-    .array(
-      z.object({
-        title: z.string().min(1).max(400).nullable(),
-        content: z.string().min(1).max(100_000),
-      }),
-    )
-    .min(1)
-    .max(32),
-});
+const voteIdSchema = z.string().min(1).max(128);
 
 /**
- * opinion:listGeneralCards 입력 schema (R12-C2 P4 T21).
- *
- * 일반 채널의 카드 list + light vote 카운터 read. channelId 만 받고
- * service 가 해당 채널의 self-raised / user-raised opinion 통째 조회.
+ * Room vote payloads (spec 2026-10-21 unified-vote §9). The question limit
+ * is checked here on the raw text and again by main after trimming; a
+ * reason is either null or non-empty text (main rejects one that trims to
+ * nothing instead of turning it into null).
  */
-export const opinionListGeneralCardsSchema = z.object({
-  channelId: z.string().min(1).max(128),
-});
-
-/**
- * opinion:toggleLightVote 입력 schema (R12-C2 P4 T21).
- *
- * 사용자 1 인 voter (voter_provider_id NULL) 의 light vote 토글. UI 미노출
- * 인 'abstain' 은 schema 측에서 차단 — 'agree' / 'oppose' 만 허용. 같은
- * vote 재요청 시 service 가 DELETE (취소), 반대 vote 시 REPLACE 처리.
- */
-export const opinionToggleLightVoteSchema = z.object({
-  opinionId: z.string().min(1).max(128),
-  vote: z.enum(['agree', 'oppose']),
-});
+export const voteChannelSchemas = {
+  'vote:list': z.strictObject({ channelId: voteIdSchema }),
+  'vote:get': z.strictObject({ questionId: voteIdSchema }),
+  'vote:open': z.strictObject({
+    channelId: voteIdSchema,
+    question: z.string().min(1).max(CHAT_VOTE_QUESTION_MAX_CHARS),
+    participate: z.boolean(),
+    proposalId: voteIdSchema.nullable(),
+  }),
+  'vote:restart': z.strictObject({ questionId: voteIdSchema }),
+  'vote:submitBallot': z.strictObject({
+    questionId: voteIdSchema,
+    vote: z.enum(CHAT_VOTE_VALUES),
+    reason: z.string().min(1).max(CHAT_VOTE_USER_REASON_MAX_CHARS).nullable(),
+  }),
+  'vote:skipBallot': z.strictObject({ questionId: voteIdSchema }),
+  'vote:sendResult': z.strictObject({ questionId: voteIdSchema }),
+  'vote:listProposals': z.strictObject({ channelId: voteIdSchema }),
+  'vote:dismissProposal': z.strictObject({ proposalId: voteIdSchema }),
+} as const;
 
 /** Channel-keyed map of v3 schemas for router/handler wiring. */
 export const v3ChannelSchemas = {
@@ -265,13 +261,7 @@ export const v3ChannelSchemas = {
     content: z.string().max(CHAT_USER_MESSAGE_MAX_CHARS).refine((value) => value.trim().length > 0),
   }),
   'chat:list-active-rounds': z.undefined(),
-  'opinion:postFromGeneral': opinionPostFromGeneralSchema,
-  'opinion:listGeneralCards': opinionListGeneralCardsSchema,
-  'opinion:toggleLightVote': opinionToggleLightVoteSchema,
-  'opinion:startVote': z.object({ opinionId: z.string().min(1).max(128) }),
-  'opinion:restartVote': z.object({ opinionId: z.string().min(1).max(128) }),
-  'opinion:getVote': z.object({ opinionId: z.string().min(1).max(128) }),
-  'opinion:sendVoteResult': z.strictObject({ opinionId: z.string().min(1).max(128) }),
+  ...voteChannelSchemas,
   'member:list': z.undefined(),
   'member:get-profile': z.object({ providerId: z.string().min(1).max(128) }),
   'member:update-profile': z.object({

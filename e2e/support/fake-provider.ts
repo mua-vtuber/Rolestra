@@ -16,6 +16,9 @@
  *   fixed text, every other model (the `e2e-silent-*` ones included) answers
  *   `{"reply":null}`.
  * - `e2e-silent-*`: stays silent on every room turn (spec 2026-10-01 F3).
+ * - `e2e-propose`: on every regular room turn says {@link E2E_PROPOSAL_PUBLIC},
+ *   a public line holding the two vote proposals of {@link E2E_PROPOSALS}
+ *   (spec 2026-10-21 unified-vote 12-4 item 4); it votes agree.
  * - A pass-round hint (spec 2026-10-01 F1-4): a public line naming the model.
  * - `e2e-whisper-a` with the root marker: whispers to the configured name,
  *   picking that participant's opaque alias from the hint (spec 2026-09-29 §C).
@@ -89,6 +92,12 @@ export const E2E_USER_WHISPER_TEXT = {
   aiToUser: 'E2E_AI_TO_USER',
 } as const;
 
+/** Vote proposals `e2e-propose` makes on a room turn, in the order it writes them. */
+export const E2E_PROPOSALS = ['Should we adopt plan B?', 'Should we pause the launch?'] as const;
+/** Public line of `e2e-propose`: each proposal sits inside `[##...]`. */
+export const E2E_PROPOSAL_PUBLIC = `I think this is worth a vote. ${E2E_PROPOSALS.map((text) => `[##${text}]`).join(' ')}`;
+const E2E_PROPOSE_MODEL = 'e2e-propose';
+
 /** Model that always answers HTTP 503 (a busy service). */
 export const E2E_BUSY_MODEL = 'e2e-busy';
 
@@ -129,6 +138,7 @@ const VOTE_REPLIES: Record<string, string> = {
   'e2e-vote-invalid': 'This is not a vote JSON response.',
   'e2e-invite-a': JSON.stringify({ opinion: 'The default room agrees.', vote: 'agree' }),
   'e2e-invite-b': JSON.stringify({ opinion: 'The default room disagrees.', vote: 'oppose' }),
+  [E2E_PROPOSE_MODEL]: JSON.stringify({ opinion: 'Plan B is worth trying.', vote: 'agree' }),
 };
 
 /** Models that answer a user whisper with {@link E2E_USER_WHISPER_TEXT}.bReply. */
@@ -164,6 +174,7 @@ function decideReply(body: ChatRequest, whisperRecipientName: string | null): st
     return JSON.stringify({ reply: body.model === 'e2e-whisper-b' ? E2E_WHISPER_TEXT.firstReply : plainReply });
   }
   if (isGroup && body.model?.startsWith('e2e-silent-')) return JSON.stringify({ public: null, whispers: [] });
+  if (isGroup && body.model === E2E_PROPOSE_MODEL) return JSON.stringify({ public: E2E_PROPOSAL_PUBLIC, whispers: [] });
   if (isGroup && has(PASS_ROUND_MARKER)) {
     return JSON.stringify({ public: passPublicLine(body.model ?? 'unknown'), whispers: [] });
   }

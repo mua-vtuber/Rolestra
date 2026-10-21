@@ -1,9 +1,9 @@
 import { ipcMain } from 'electron';
 import type { ChannelService } from '../channels/channel-service';
 import type { ChatRoomService } from '../channels/chat-room-service';
-import type { OpinionRepository } from '../meetings/opinion-repository';
+import type { ChatVoteService } from '../meetings/chat-vote-service';
 import {
-  requireChatChannel, requireChatOpinionChannel, requireDeletableDm,
+  requireChatChannel, requireChatVoteChannel, requireDeletableDm,
 } from './chat-channel-boundary';
 import type { IpcMeta, IpcChannel, IpcChannelMap } from '../../shared/ipc-types';
 import { CURRENT_SCHEMA_VERSION } from '../../shared/ipc-types';
@@ -38,10 +38,9 @@ import { handleChatPassTurn } from './handlers/chat-pass-handler';
 import { handleChatSendWhisper } from './handlers/chat-user-whisper-handler';
 import { handleChatListActiveRounds } from './handlers/chat-round-handler';
 import {
-  handleOpinionPostFromGeneral, handleOpinionListGeneralCards,
-  handleOpinionToggleLightVote,
-  handleOpinionStartVote, handleOpinionRestartVote, handleOpinionGetVote, handleOpinionSendVoteResult,
-} from './handlers/opinion-handler';
+  handleVoteList, handleVoteGet, handleVoteOpen, handleVoteRestart, handleVoteSubmitBallot,
+  handleVoteSkipBallot, handleVoteSendResult, handleVoteListProposals, handleVoteDismissProposal,
+} from './handlers/vote-handler';
 import {
   handleMemberList, handleMemberGetProfile, handleMemberUpdateProfile,
   handleMemberRename,
@@ -137,10 +136,13 @@ function handle<C extends IpcChannel>(
   });
 }
 
+/** Finds the room a vote request names, for the room boundary (spec 2026-10-21 unified-vote §9). */
+export type VoteRoomLookup = Pick<ChatVoteService, 'channelOfQuestion' | 'channelOfProposal'>;
+
 /** Register only chat and ordinary settings IPC. */
 export function registerIpcHandlers(
   channels: Pick<ChannelService, 'get'>,
-  opinions: Pick<OpinionRepository, 'get'>,
+  votes: VoteRoomLookup,
   rooms?: Pick<ChatRoomService, 'get'>,
 ): void {
   if (registered) {
@@ -232,58 +234,50 @@ export function registerIpcHandlers(
   });
   handle('chat:list-active-rounds', () => handleChatListActiveRounds());
 
-  handle('opinion:postFromGeneral', (data) => {
-    requireChatOpinionChannel(channels, data.channelId, rooms, true);
-    if (data.authorProviderId !== null) throw new Error('User opinion author must be null');
-    return handleOpinionPostFromGeneral(data);
+  // A vote is named by its question id and a proposal by its own id; both
+  // resolve to their room here, so a request can only reach that room.
+  const questionRoom = (questionId: string): string => {
+    const channelId = votes.channelOfQuestion(questionId);
+    if (channelId === null) throw new Error(`Chat vote not found: ${questionId}`);
+    return channelId;
+  };
+  handle('vote:list', (data) => {
+    requireChatVoteChannel(channels, data.channelId, rooms, false);
+    return handleVoteList(data);
   });
-  handle('opinion:listGeneralCards', (data) => {
-    requireChatOpinionChannel(channels, data.channelId, rooms, false);
-    return handleOpinionListGeneralCards(data);
+  handle('vote:get', (data) => {
+    requireChatVoteChannel(channels, questionRoom(data.questionId), rooms, false);
+    return handleVoteGet(data);
   });
-  handle('opinion:toggleLightVote', (data) => {
-    const opinion = opinions.get(data.opinionId);
-    if (!opinion || opinion.meetingId !== null) {
-      throw new Error(`Chat opinion not found: ${data.opinionId}`);
-    }
-    requireChatOpinionChannel(channels, opinion.channelId, rooms, true);
-    return handleOpinionToggleLightVote(data);
+  handle('vote:open', (data) => {
+    requireChatVoteChannel(channels, data.channelId, rooms, true);
+    return handleVoteOpen(data);
   });
-  handle('opinion:startVote', (data) => {
-    const opinion = opinions.get(data.opinionId);
-    if (!opinion || opinion.meetingId !== null ||
-      !['self-raised', 'user-raised'].includes(opinion.kind)) {
-      throw new Error(`Chat opinion not found: ${data.opinionId}`);
-    }
-    requireChatOpinionChannel(channels, opinion.channelId, rooms, true);
-    return handleOpinionStartVote(data);
+  handle('vote:restart', (data) => {
+    requireChatVoteChannel(channels, questionRoom(data.questionId), rooms, true);
+    return handleVoteRestart(data);
   });
-  handle('opinion:restartVote', (data) => {
-    const opinion = opinions.get(data.opinionId);
-    if (!opinion || opinion.meetingId !== null ||
-      !['self-raised', 'user-raised'].includes(opinion.kind)) {
-      throw new Error(`Chat opinion not found: ${data.opinionId}`);
-    }
-    requireChatOpinionChannel(channels, opinion.channelId, rooms, true);
-    return handleOpinionRestartVote(data);
+  handle('vote:submitBallot', (data) => {
+    requireChatVoteChannel(channels, questionRoom(data.questionId), rooms, true);
+    return handleVoteSubmitBallot(data);
   });
-  handle('opinion:getVote', (data) => {
-    const opinion = opinions.get(data.opinionId);
-    if (!opinion || opinion.meetingId !== null ||
-      !['self-raised', 'user-raised'].includes(opinion.kind)) {
-      throw new Error(`Chat opinion not found: ${data.opinionId}`);
-    }
-    requireChatOpinionChannel(channels, opinion.channelId, rooms, false);
-    return handleOpinionGetVote(data);
+  handle('vote:skipBallot', (data) => {
+    requireChatVoteChannel(channels, questionRoom(data.questionId), rooms, true);
+    return handleVoteSkipBallot(data);
   });
-  handle('opinion:sendVoteResult', (data) => {
-    const opinion = opinions.get(data.opinionId);
-    if (!opinion || opinion.meetingId !== null ||
-      !['self-raised', 'user-raised'].includes(opinion.kind)) {
-      throw new Error(`Chat opinion not found: ${data.opinionId}`);
-    }
-    requireChatOpinionChannel(channels, opinion.channelId, rooms, true);
-    return handleOpinionSendVoteResult(data);
+  handle('vote:sendResult', (data) => {
+    requireChatVoteChannel(channels, questionRoom(data.questionId), rooms, true);
+    return handleVoteSendResult(data);
+  });
+  handle('vote:listProposals', (data) => {
+    requireChatVoteChannel(channels, data.channelId, rooms, false);
+    return handleVoteListProposals(data);
+  });
+  handle('vote:dismissProposal', (data) => {
+    const channelId = votes.channelOfProposal(data.proposalId);
+    if (channelId === null) throw new Error(`Vote proposal not found: ${data.proposalId}`);
+    requireChatVoteChannel(channels, channelId, rooms, true);
+    return handleVoteDismissProposal(data);
   });
 
   handle('member:list', () => handleMemberList());

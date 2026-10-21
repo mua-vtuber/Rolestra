@@ -12,16 +12,12 @@ import type {
 } from './chat-room-types';
 import type { AppLocale } from './locale-types';
 import type { Message } from './message-types';
-import type { ChatVote } from './chat-vote-types';
+import type { ChatVote, ChatVoteProposal, ChatVoteValue } from './chat-vote-types';
 import type {
   AvatarUploadRequest, AvatarUploadResponse, MemberProfile, MemberView, WorkStatus,
 } from './member-profile-types';
 import type { NotificationPrefs, ChatNotificationKind } from './notification-types';
 import type { MessageSearchResponse } from './message-search-types';
-import type {
-  ListGeneralCardsResult, PostFromGeneralChannelInput,
-  PostFromGeneralChannelResult, ToggleLightVoteResult,
-} from './opinion-types';
 import type { DmIpcChannelMap } from './ipc/domains/dm-types';
 
 export interface IpcMeta {
@@ -282,33 +278,49 @@ export type IpcChannelMap = {
     request: undefined;
     response: { channelIds: string[] };
   };
-  'opinion:postFromGeneral': {
-    request: PostFromGeneralChannelInput;
-    response: { result: PostFromGeneralChannelResult };
-  };
-  'opinion:listGeneralCards': {
+  /**
+   * Room votes (spec 2026-10-21 unified-vote §9). A vote is named by its
+   * `questionId`, which survives a restart. Reads work in an archived room;
+   * writes need an open one. Refusals carry `vote_open_rejected:<code>` /
+   * `vote_ballot_rejected:<code>` (`chat-vote-types.ts`).
+   */
+  'vote:list': {
     request: { channelId: string };
-    response: { result: ListGeneralCardsResult };
+    /** Newest first. */
+    response: { result: ChatVote[] };
   };
-  'opinion:toggleLightVote': {
-    request: { opinionId: string; vote: 'agree' | 'oppose' };
-    response: { result: ToggleLightVoteResult };
-  };
-  'opinion:startVote': {
-    request: { opinionId: string };
-    response: { result: ChatVote };
-  };
-  'opinion:restartVote': {
-    request: { opinionId: string };
-    response: { result: ChatVote };
-  };
-  'opinion:getVote': {
-    request: { opinionId: string };
+  'vote:get': {
+    request: { questionId: string };
     response: { result: ChatVote | null };
   };
-  'opinion:sendVoteResult': {
-    request: { opinionId: string };
+  'vote:open': {
+    request: { channelId: string; question: string; participate: boolean; proposalId: string | null };
     response: { result: ChatVote };
+  };
+  'vote:restart': {
+    request: { questionId: string };
+    response: { result: ChatVote };
+  };
+  'vote:submitBallot': {
+    request: { questionId: string; vote: ChatVoteValue; reason: string | null };
+    response: { result: ChatVote };
+  };
+  'vote:skipBallot': {
+    request: { questionId: string };
+    response: { result: ChatVote };
+  };
+  'vote:sendResult': {
+    request: { questionId: string };
+    response: { result: ChatVote };
+  };
+  'vote:listProposals': {
+    request: { channelId: string };
+    /** Open proposals, newest first. */
+    response: { result: ChatVoteProposal[] };
+  };
+  'vote:dismissProposal': {
+    request: { proposalId: string };
+    response: { result: { proposalId: string } };
   };
   'member:list': {
     request: undefined;
@@ -402,13 +414,15 @@ export const LIVE_IPC_CHANNELS = [
   "chat:pass-turn",
   "chat:send-whisper",
   "chat:list-active-rounds",
-  "opinion:postFromGeneral",
-  "opinion:listGeneralCards",
-  "opinion:toggleLightVote",
-  "opinion:startVote",
-  "opinion:restartVote",
-  "opinion:getVote",
-  "opinion:sendVoteResult",
+  "vote:list",
+  "vote:get",
+  "vote:open",
+  "vote:restart",
+  "vote:submitBallot",
+  "vote:skipBallot",
+  "vote:sendResult",
+  "vote:listProposals",
+  "vote:dismissProposal",
   "member:list",
   "member:get-profile",
   "member:update-profile",

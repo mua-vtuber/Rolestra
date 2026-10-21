@@ -240,13 +240,14 @@ export function roomOutputPersona(persona: string): string {
 const NO_FENCE_LINE = 'Output only the raw JSON object: no code fence and no text before or after it.';
 
 /**
- * How a room participant raises an opinion card (spec 2026-10-21 §2). Only
- * the regular room turn carries it: `general-channel-opinion-flow.ts` makes
- * cards from public room messages only, so DMs, whisper replies and votes
- * never hear about it.
+ * How a room participant suggests a vote (spec 2026-10-21 unified-vote §7).
+ * Only the regular room turn carries it: `chat-vote-proposal-flow.ts` makes
+ * proposals from public AI room messages only, so DMs, whisper replies,
+ * user whisper replies and vote calls never hear about it. It joins the
+ * per-turn hint, not the persona, so CLI session fingerprints stay the same.
  */
-const OPINION_CARD_LINE = 'To raise a real proposal the user can review and put to a vote, write it inside [##proposal] in your public message; ' +
-  'do not use it for ordinary talk, never in a whisper, and never put "]" inside it.';
+const VOTE_PROPOSAL_LINE = 'To suggest that the user hold a vote, put a yes-or-no question inside [##question] in your public message; ' +
+  'the user decides whether to open it. Do not use it for ordinary talk, never in a whisper, and never put "]" inside it.';
 
 /**
  * Every regular turn lists every other live participant, whatever happened
@@ -257,7 +258,7 @@ const OPINION_CARD_LINE = 'To raise a real proposal the user can review and put 
 export function roomTurnHint(recipients: ReadonlyArray<{ id: string; name: string }>,
   source: ChatRoundSourceKind = 'message'): string {
   const silence = source === 'pass' ? PASS_ROUND_LINE : 'Stay silent unless you have something new to add.';
-  return `Room turn: reply with {"public":"message"|null,"whispers":[{"recipientId":"ID","content":"message"}]}. You may whisper to any of these participants, at most once each: ${JSON.stringify(recipients)}. {"public":null,"whispers":[]} stays silent this turn. ${silence} Never publish private content. ${OPINION_CARD_LINE} ${NO_FENCE_LINE}`;
+  return `Room turn: reply with {"public":"message"|null,"whispers":[{"recipientId":"ID","content":"message"}]}. You may whisper to any of these participants, at most once each: ${JSON.stringify(recipients)}. {"public":null,"whispers":[]} stays silent this turn. ${silence} Never publish private content. ${VOTE_PROPOSAL_LINE} ${NO_FENCE_LINE}`;
 }
 
 /** What started a round: a user message, or the pass button (spec 2026-10-01 F1). */

@@ -13,7 +13,6 @@ import type { BaseProvider } from '../../providers/provider-interface';
 import { ChatCliSessionMissingError } from '../../providers/cli/cli-provider';
 import { ChatVoteRepository } from '../../meetings/chat-vote-repository';
 import { ChatVoteService } from '../../meetings/chat-vote-service';
-import { OpinionRepository } from '../../meetings/opinion-repository';
 import { CHAT_HISTORY_LIMIT } from '../chat-limits';
 import { participantAlias } from '../participant-alias';
 import {
@@ -185,12 +184,9 @@ describe('user whispers stay out of the other AI input', () => {
     const voteInputs = async (userWhispers: boolean): Promise<string[][]> => {
       const c = await converse('api', userWhispers);
       const { rt, room } = c;
-      rt.db.prepare(`INSERT INTO opinion(id, meeting_id, channel_id, kind, author_label, title, content, status,
-        round, created_at, updated_at) VALUES ('op', NULL, ?, 'user-raised', 'user_1', 'Proposal', 'Body',
-        'pending', 0, 1, 1)`).run(room.id);
       const seen: Array<{ providerId: string; messages: string[] }> = [];
       const votes = new ChatVoteService(
-        new ChatVoteRepository(rt.db), new OpinionRepository(rt.db), rt.rooms, rt.messages,
+        new ChatVoteRepository(rt.db), rt.rooms, rt.messages,
         { get: (id: string) => rt.providers.get(id) },
         (provider: BaseProvider) => ({
           async *streamCompletion(messages: Array<{ content: string }>) {
@@ -201,8 +197,8 @@ describe('user whispers stay out of the other AI input', () => {
         }) as never,
         () => 'C:/chat-consensus', asAbsolutePath('C:/chat-cli-instructions', 'user-whisper-secrecy'),
       );
-      votes.startVote('op');
-      await settleUntil(() => votes.getVote('op')?.status === 'completed');
+      const vote = votes.openVote({ channelId: room.id, question: 'Proposal', participate: false, proposalId: null });
+      await settleUntil(() => votes.getVote(vote.questionId)?.status === 'completed');
       expect(rt.messages.listByChannel(room.id, { limit: CHAT_HISTORY_LIMIT }, { kind: 'public' })
         .filter((m) => m.visibility === 'whisper')).toEqual([]);
       expect(seen.map((item) => item.providerId)).toEqual(['x', 'y']);

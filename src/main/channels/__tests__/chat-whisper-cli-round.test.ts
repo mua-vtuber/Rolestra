@@ -4,7 +4,6 @@ import type { Message as ProviderMessage } from '../../../shared/provider-types'
 import { asAbsolutePath } from '../../../shared/absolute-path';
 import { ChatVoteRepository } from '../../meetings/chat-vote-repository';
 import { ChatVoteService } from '../../meetings/chat-vote-service';
-import { OpinionRepository } from '../../meetings/opinion-repository';
 import { CliPromptBuilder } from '../../providers/cli/cli-prompt-builder';
 import { directMessageTurnHint } from '../chat-whisper-output';
 import {
@@ -121,9 +120,7 @@ describe('chat failure notices stay out of model input (A4)', () => {
     expect(daveHistory!.messages.filter((m) => m.role === 'system')).toHaveLength(1);
 
     const voteCalls: ProviderMessage[][] = [];
-    rt.db.prepare(`INSERT INTO opinion(id,meeting_id,channel_id,kind,author_label,title,content,status,round,created_at,updated_at)
-      VALUES ('op',NULL,?,'user-raised','user_1','Proposal','Body','pending',0,1,1)`).run(room.id);
-    const votes = new ChatVoteService(new ChatVoteRepository(rt.db), new OpinionRepository(rt.db),
+    const votes = new ChatVoteService(new ChatVoteRepository(rt.db),
       rt.rooms, rt.messages, { get: (id: string) => rt.providers.get(id) },
       (_provider: BaseProvider) => ({
         async *streamCompletion(messages: ProviderMessage[]) {
@@ -132,8 +129,8 @@ describe('chat failure notices stay out of model input (A4)', () => {
         },
         cooldown: vi.fn(async () => undefined),
       }) as never, () => 'C:/chat-consensus', asAbsolutePath('C:/chat-cli-instructions', 'vote test'));
-    votes.startVote('op');
-    await vi.waitFor(() => expect(votes.getVote('op')?.status).toBe('completed'));
+    const vote = votes.openVote({ channelId: room.id, question: 'Proposal', participate: false, proposalId: null });
+    await vi.waitFor(() => expect(votes.getVote(vote.questionId)?.status).toBe('completed'));
     expect(voteCalls).toHaveLength(4);
     const voteContext = text(voteCalls[0] as Array<{ content: string }>);
     expect(voteContext).toContain('bob in public');

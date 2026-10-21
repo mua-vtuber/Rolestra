@@ -3,7 +3,7 @@
  * Spec 2026-10-01 rounds (pass button, all-silent notice, writing indicator)
  * live in `chat-rounds.spec.ts`; both share `support/`.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -15,8 +15,15 @@ import {
 import { addLocalAi } from './support/local-ai';
 import {
   chatListFilter, chatListRow, clickRoomMenuItem, createRoom, expectDefaultRoomOpened, navButton,
-  openRoomInfo, withoutDefaultRoom,
+  openRoomInfo, openVoteFromMenu, voteItem, withoutDefaultRoom,
 } from './support/messenger-ui';
+
+/** Marker in the user's ballot reason; no model request may ever carry it (spec 2026-10-21 5-7). */
+const USER_BALLOT_SECRET = 'USER-BALLOT-SECRET-7f3a';
+
+function publicReplies(page: Page) {
+  return page.getByTestId('thread-message-list').getByText('CF4_REPLY_OTHER', { exact: true });
+}
 
 test('rooms freeze personas and remain readable after archive and restart', async ({}, testInfo) => {
   test.setTimeout(120_000);
@@ -111,7 +118,7 @@ test('a background room context menu keeps the active room selected and targets 
     await page.getByTestId('room-menu-open').click();
     await expect(menu).toBeVisible();
     const headerItems = await menuItems();
-    expect(headerItems.map((item) => item.testId)).toEqual(['chat-post-opinion', 'room-invite-open', 'room-archive-open']);
+    expect(headerItems.map((item) => item.testId)).toEqual(['chat-open-vote', 'room-invite-open', 'room-archive-open']);
     await page.keyboard.press('Escape');
     await chatListRow(page, activeRoomId).click();
     await chatListRow(page, targetRoomId).click({ button: 'right' });
@@ -122,17 +129,16 @@ test('a background room context menu keeps the active room selected and targets 
     await expect(chatListRow(page, targetRoomId)).toHaveAttribute('data-active', 'false');
     await page.screenshot({ path: testInfo.outputPath('background-room-context-menu.png'), fullPage: true });
 
-    // Opinion posting uses the clicked room while the current thread stays open.
-    await page.getByTestId('chat-post-opinion').click();
-    await expect(page.getByTestId('post-opinion-modal')).toHaveAttribute('data-channel-id', targetRoomId);
-    await page.getByTestId('post-opinion-title').fill('Background room proposal');
-    await page.getByTestId('post-opinion-content').fill('Only the background room receives this proposal.');
-    await page.getByTestId('post-opinion-submit').click();
-    await expect(page.getByTestId('post-opinion-modal')).toBeHidden();
-    const targetCards = await invokeInApp(page, 'opinion:listGeneralCards', { channelId: targetRoomId });
-    const activeCards = await invokeInApp(page, 'opinion:listGeneralCards', { channelId: activeRoomId });
-    expect(targetCards.result.cards.map((card) => card.opinion.title)).toEqual(['Background room proposal']);
-    expect(activeCards.result.cards).toEqual([]);
+    // Opening a vote uses the clicked room while the current thread stays open.
+    await page.getByTestId('chat-open-vote').click();
+    await expect(page.getByTestId('open-vote-dialog')).toHaveAttribute('data-channel-id', targetRoomId);
+    await page.getByTestId('open-vote-question').fill('Only the background room votes on this?');
+    await page.getByTestId('open-vote-submit').click();
+    await expect(page.getByTestId('open-vote-dialog')).toBeHidden();
+    const targetVotes = await invokeInApp(page, 'vote:list', { channelId: targetRoomId });
+    const activeVotes = await invokeInApp(page, 'vote:list', { channelId: activeRoomId });
+    expect(targetVotes.result.map((vote) => vote.question)).toEqual(['Only the background room votes on this?']);
+    expect(activeVotes.result).toEqual([]);
     await expect(page.getByTestId('thread')).toHaveAttribute('data-channel-id', activeRoomId);
 
     // Dismissing the archive confirmation must leave the target writable.
@@ -315,13 +321,17 @@ test('AI whisper and private reply remain observer-visible without reaching a th
   }
 });
 
-test('room opinion voting starts explicitly and retains distinct results after restart', async ({}, testInfo) => {
-  test.setTimeout(120_000);
+test('a joined vote keeps my ballot from every AI, a watched vote ends on its own, both survive restart and archive', async ({}, testInfo) => {
+  test.setTimeout(150_000);
   const fake = await startFakeProvider();
   let isolated: IsolatedApp | null = null;
   const voteRequestCount = (): number => fake.requests.filter(
     (request) => request.messages.some((message) => message.content.includes('Respond with only JSON {"opinion"')),
   ).length;
+  const expectBallotSecret = (): void => {
+    expect(fake.requests.length).toBeGreaterThan(0);
+    for (const request of fake.requests) expect(request.rawBody).not.toContain(USER_BALLOT_SECRET);
+  };
   try {
     isolated = await launchIsolatedApp({ ollamaHost: fake.baseUrl });
     let page = await isolated.app.firstWindow();
@@ -335,146 +345,114 @@ test('room opinion voting starts explicitly and retains distinct results after r
 
     await page.reload();
     await expectDefaultRoomOpened(page);
-    await page.getByTestId('room-create-open').click();
-    await page.getByTestId('room-create-name').fill('Vote room');
-    for (const participant of participants) {
-      await page.getByTestId(`room-participant-${participant.id}`).check();
-    }
-    await page.getByTestId('room-create-submit').click();
-    await expect(page.getByTestId('room-create-dialog')).toBeHidden();
-    const { rooms } = await invokeInApp(page, 'room:list', undefined);
-    const room = rooms.find((entry) => entry.name === 'Vote room');
-    expect(room).toBeDefined();
-    if (!room) throw new Error('Vote room was not created');
-    await expect(page.getByTestId('thread')).toHaveAttribute('data-channel-id', room.id);
-
-    await clickRoomMenuItem(page, 'chat-post-opinion');
-    await page.getByTestId('post-opinion-title').fill('Adopt the proposal');
-    await page.getByTestId('post-opinion-content').fill('Should the room adopt this proposal?');
-    await page.getByTestId('post-opinion-submit').click();
-    await expect(page.getByTestId('post-opinion-modal')).toBeHidden();
-    const { result: cardList } = await invokeInApp(page, 'opinion:listGeneralCards', { channelId: room.id });
-    const opinion = cardList.cards.find((card) => card.opinion.title === 'Adopt the proposal')?.opinion;
-    expect(opinion).toBeDefined();
-    if (!opinion) throw new Error('Posted opinion was not found');
+    const roomId = await createRoom(page, 'Vote room', participants.map((participant) => participant.id));
     await openRoomInfo(page);
-    await expect(page.locator(`[data-testid="ssm-box-general-card"][data-card-id="${opinion.id}"]`)).toBeVisible();
-    expect(cardList.cards.find((entry) => entry.opinion.id === opinion.id)?.userVote).toBeNull();
-    await page.reload();
-    await expect(page.getByTestId('thread')).toHaveAttribute('data-channel-id', room.id);
-    await openRoomInfo(page);
-    await expect(page.locator(`[data-testid="chat-vote-start"][data-card-id="${opinion.id}"]`)).toBeVisible();
-    expect((await invokeInApp(page, 'opinion:getVote', { opinionId: opinion.id })).result).toBeNull();
+    await expect(page.getByTestId('vote-panel-empty')).toBeVisible();
     expect(voteRequestCount()).toBe(0);
 
-    await page.locator(`[data-testid="chat-vote-start"][data-card-id="${opinion.id}"]`).click();
-    await expect.poll(async () =>
-      (await invokeInApp(page, 'opinion:getVote', { opinionId: opinion.id })).result?.status,
-    ).toBe('completed');
-    const { result: vote } = await invokeInApp(page, 'opinion:getVote', { opinionId: opinion.id });
-    expect(vote).not.toBeNull();
-    if (!vote) throw new Error('Completed vote disappeared');
-    expect(vote.counts).toEqual({
-      agree: 1, oppose: 1, abstain: 1, pending: 0, failed: 1, total: 4,
-    });
-    expect(vote.participants.map(({ providerId, status, vote: choice, error }) => ({
-      providerId, status, choice, error,
-    }))).toEqual([
-      { providerId: participants[0]!.id, status: 'submitted', choice: 'agree', error: null },
-      { providerId: participants[1]!.id, status: 'submitted', choice: 'oppose', error: null },
-      { providerId: participants[2]!.id, status: 'submitted', choice: 'abstain', error: null },
-      { providerId: participants[3]!.id, status: 'failed', choice: null, error: 'invalid_response' },
-    ]);
-    expect(vote.participants.slice(0, 3).map(({ opinion: text }) => text)).toEqual([
-      'The plan is practical.', 'The cost is too high.', 'More evidence is needed.',
-    ]);
+    // 2. A vote I join: the AIs finish, then it waits for my ballot with their choices hidden.
+    const joinedId = await openVoteFromMenu(page, roomId, 'Adopt the proposal?', true);
+    const joined = voteItem(page, joinedId);
+    await expect(joined).toHaveAttribute('data-phase', 'awaiting_user', { timeout: 20_000 });
+    await expect(joined).toHaveAttribute('data-hidden', 'true');
+    await expect(joined.getByTestId('vote-participant-choice'))
+      .toHaveText([/제출함|Submitted/, /제출함|Submitted/, /제출함|Submitted/, /실패|Failed/]);
+    await expect(joined.getByText('The plan is practical.')).toHaveCount(0);
+    await expect(joined.getByTestId('vote-counts').locator('span'))
+      .toHaveText([/^(제출|Submitted) 3$/, /^(대기|Pending) 1$/, /^(실패|Failed) 1$/]);
     expect(voteRequestCount()).toBe(4);
-    const resultPanel = page.locator(`[data-testid="chat-vote-results"][data-card-id="${opinion.id}"]`);
-    await expect(resultPanel).toHaveAttribute('data-status', 'completed');
-    const renderedCounts = resultPanel.getByTestId('chat-vote-counts').locator('span');
-    await expect(renderedCounts).toHaveText([
-      /^(찬성|Agree) 1$/, /^(반대|Oppose) 1$/, /^(보류|Abstain) 1$/,
-      /^(대기|Pending) 0$/, /^(실패|Failed) 1$/,
+    await page.screenshot({ path: testInfo.outputPath('vote-awaiting-user.png'), fullPage: true });
+
+    const form = joined.getByTestId('vote-ballot-form');
+    await form.getByTestId('vote-ballot-choice-oppose').click();
+    await form.getByTestId('vote-ballot-reason').fill(`My reason ${USER_BALLOT_SECRET}`);
+    await form.getByTestId('vote-ballot-submit').click();
+    await expect(joined).toHaveAttribute('data-phase', 'completed');
+    await expect(joined).toHaveAttribute('data-hidden', 'false');
+    await expect(joined.getByTestId('vote-ballot-form')).toHaveCount(0);
+    await expect(joined.getByTestId('vote-user-row')).toContainText(/반대|Oppose/);
+    await expect(joined.getByTestId('vote-user-row')).toContainText(USER_BALLOT_SECRET);
+    await expect(joined.getByTestId('vote-counts').locator('span')).toHaveText([
+      /^(찬성|Agree) 1$/, /^(반대|Oppose) 2$/, /^(보류|Abstain) 1$/, /^(대기|Pending) 0$/, /^(실패|Failed) 1$/,
     ]);
-    const renderedParticipants = resultPanel.getByTestId('chat-vote-participant');
-    await expect(renderedParticipants).toHaveCount(4);
-    await expect(renderedParticipants.nth(0)).toContainText('The plan is practical.');
-    await expect(renderedParticipants.nth(1)).toContainText('The cost is too high.');
-    await expect(renderedParticipants.nth(2)).toContainText('More evidence is needed.');
-    await expect(renderedParticipants.nth(3)).toContainText(/잘못된 응답|Invalid response/);
+    await expect(joined.getByTestId('vote-participant')).toHaveCount(4);
+    await expect(joined.getByTestId('vote-participant').nth(0)).toContainText('The plan is practical.');
+    await expect(joined.getByTestId('vote-participant').nth(3)).toContainText(/잘못된 응답|Invalid response/);
+    const { result: vote } = await invokeInApp(page, 'vote:get', { questionId: joinedId });
+    if (!vote) throw new Error('Joined vote disappeared');
+    expect(vote.counts).toEqual({ agree: 1, oppose: 2, abstain: 1, pending: 0, failed: 1, skipped: 0, total: 5 });
+    expect(vote.userBallot).toEqual({ status: 'submitted', vote: 'oppose', reason: `My reason ${USER_BALLOT_SECRET}` });
+    expect(vote.participants.map(({ providerId, status, vote: choice, error }) => ({ providerId, status, choice, error })))
+      .toEqual([
+        { providerId: participants[0]!.id, status: 'submitted', choice: 'agree', error: null },
+        { providerId: participants[1]!.id, status: 'submitted', choice: 'oppose', error: null },
+        { providerId: participants[2]!.id, status: 'submitted', choice: 'abstain', error: null },
+        { providerId: participants[3]!.id, status: 'failed', choice: null, error: 'invalid_response' },
+      ]);
     await page.screenshot({ path: testInfo.outputPath('vote-result.png'), fullPage: true });
 
-    const duplicate = await invokeInApp(page, 'opinion:startVote', { opinionId: opinion.id });
-    expect(duplicate.result.id).toBe(vote.id);
-    expect(voteRequestCount()).toBe(4);
-
-    const sendResult = resultPanel.getByTestId('chat-vote-send-result');
-    await expect(sendResult).toBeEnabled();
+    const sendResult = joined.getByTestId('vote-send-result');
     await sendResult.click();
     await expect(sendResult).toBeDisabled();
-    await expect(sendResult).toHaveText(/전송 완료|Sent/);
-    await expect(page.getByTestId('thread-message-list').getByText('CF4_REPLY_OTHER', { exact: true })).toHaveCount(4);
-    const { result: sentVote } = await invokeInApp(page, 'opinion:getVote', { opinionId: opinion.id });
-    expect(sentVote?.resultMessageId).toBeTruthy();
-    const history = await invokeInApp(page, 'message:list-by-channel', { channelId: room.id });
+    await expect(sendResult).toHaveText(/보냄|Sent/);
+    await expect(publicReplies(page)).toHaveCount(4, { timeout: 20_000 });
+    const { result: sentVote } = await invokeInApp(page, 'vote:get', { questionId: joinedId });
+    const history = await invokeInApp(page, 'message:list-by-channel', { channelId: roomId });
     const notice = history.messages.find((message) => message.id === sentVote?.resultMessageId);
-    expect(notice?.meta?.chatVoteResult).toEqual({ voteId: vote.id, title: 'Adopt the proposal',
-      counts: { agree: 1, oppose: 1, abstain: 1, failed: 1 } });
-    const noticeLine = page.getByTestId('system-message-body').filter({ hasText: 'Adopt the proposal' });
-    await expect(noticeLine).toContainText(/찬성 1|Agree 1/);
-    await expect(noticeLine).toContainText(/미응답 1|Unanswered 1/);
+    expect(notice?.meta?.chatVoteResult).toEqual({ voteId: vote.id, title: 'Adopt the proposal?',
+      counts: { agree: 1, oppose: 2, abstain: 1, failed: 1 } });
     const reactions = fake.requests.filter((request) => request.messages.some((message) =>
       message.content.includes('The user shared the final vote result')));
     expect(reactions).toHaveLength(4);
     for (const request of reactions) {
-      const context = JSON.stringify(request.messages);
-      expect(context).toContain('agree: 1');
-      expect(context).toContain('unanswered: 1');
-      for (const reason of ['The plan is practical.', 'The cost is too high.', 'More evidence is needed.']) {
-        expect(context).not.toContain(reason);
-      }
+      expect(request.rawBody).toContain('oppose: 2');
+      expect(request.rawBody).toContain('unanswered: 1');
+      expect(request.rawBody).not.toContain('The plan is practical.');
     }
-    const repeat = await invokeInApp(page, 'opinion:sendVoteResult', { opinionId: opinion.id });
+    const repeat = await invokeInApp(page, 'vote:sendResult', { questionId: joinedId });
     expect(repeat.result.resultMessageId).toBe(sentVote?.resultMessageId);
-    expect((await invokeInApp(page, 'message:list-by-channel', { channelId: room.id })).messages
-      .filter((message) => message.meta?.chatVoteResult)).toHaveLength(1);
-    await page.screenshot({ path: testInfo.outputPath('vote-result-sent.png'), fullPage: true });
 
+    // A later round after the result still never carries my ballot.
+    await sendMessage(page, 'AFTER_VOTE_ROUND');
+    await expect(publicReplies(page)).toHaveCount(8, { timeout: 20_000 });
+
+    // 3. A vote I only watch completes as soon as the AIs finish, with no row of mine.
+    const watchedId = await openVoteFromMenu(page, roomId, 'Watch only?', false);
+    const watched = voteItem(page, watchedId);
+    await expect(watched).toHaveAttribute('data-phase', 'completed', { timeout: 20_000 });
+    await expect(watched).toHaveAttribute('data-hidden', 'false');
+    await expect(watched.getByTestId('vote-user-row')).toHaveCount(0);
+    await expect(watched.getByTestId('vote-ballot-form')).toHaveCount(0);
+    const { result: watchedVote } = await invokeInApp(page, 'vote:get', { questionId: watchedId });
+    expect(watchedVote?.userBallot).toBeNull();
+    expect(watchedVote?.counts).toEqual({ agree: 1, oppose: 1, abstain: 1, pending: 0, failed: 1, skipped: 0, total: 4 });
+    expect(voteRequestCount()).toBe(8);
+    expectBallotSecret();
+
+    // Both votes and the sent state survive a restart; archiving leaves the record only.
     page = await restartIsolatedApp(isolated);
+    await expect(page.getByTestId('thread')).toHaveAttribute('data-channel-id', roomId);
     await openRoomInfo(page);
-    const persistedSend = page.getByTestId('chat-vote-send-result');
-    await expect(persistedSend).toBeDisabled();
-    await expect(persistedSend).toHaveText(/전송 완료|Sent/);
-    await expect(page.getByTestId('thread-message-list').getByText('CF4_REPLY_OTHER', { exact: true })).toHaveCount(4);
+    await expect(page.getByTestId('vote-item')).toHaveCount(2);
+    await expect(voteItem(page, joinedId).getByTestId('vote-send-result')).toHaveText(/보냄|Sent/);
     await clickRoomMenuItem(page, 'room-archive-open');
     await page.getByTestId('room-action-confirm').click();
     await expect(page.getByTestId('room-archived-notice')).toBeVisible();
-    // The archived room's menu offers deletion, never opinion posting.
     await page.getByTestId('room-menu-open').click();
     await expect(page.getByTestId('room-delete-open')).toBeVisible();
-    await expect(page.getByTestId('chat-post-opinion')).toHaveCount(0);
+    await expect(page.getByTestId('chat-open-vote')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await openRoomInfo(page);
-    await expect(page.locator(`[data-testid="chat-vote-results"][data-card-id="${opinion.id}"]`)).toBeVisible();
-    await expect(page.getByTestId('chat-vote-start')).toHaveCount(0);
-    await expect(page.getByTestId('ssm-box-general-vote-agree')).toHaveCount(0);
-    await expect(page.getByTestId('ssm-box-general-vote-oppose')).toHaveCount(0);
-    await expect(invokeInApp(page, 'opinion:startVote', { opinionId: opinion.id })).rejects.toThrow();
-    await expect(invokeInApp(page, 'opinion:postFromGeneral', {
-      channelId: room.id, authorProviderId: null,
-      parts: [{ title: 'Forbidden', content: 'Archived room write' }],
+    await expect(voteItem(page, joinedId)).toHaveAttribute('data-phase', 'completed');
+    await expect(page.getByTestId('vote-send-result')).toHaveCount(0);
+    await expect(page.getByTestId('vote-restart')).toHaveCount(0);
+    await expect(page.getByTestId('vote-proposals')).toHaveCount(0);
+    await expect(invokeInApp(page, 'vote:open', {
+      channelId: roomId, question: 'Archived room vote?', participate: false, proposalId: null,
     })).rejects.toThrow();
-    await expect(invokeInApp(page, 'opinion:toggleLightVote', {
-      opinionId: opinion.id, vote: 'agree',
-    })).rejects.toThrow();
-
-    page = await restartIsolatedApp(isolated);
-    await expect(page.getByTestId('thread')).toHaveAttribute('data-channel-id', room.id);
-    await openRoomInfo(page);
-    await expect(page.locator(`[data-testid="chat-vote-results"][data-card-id="${opinion.id}"]`)).toBeVisible();
-    const persisted = await invokeInApp(page, 'opinion:getVote', { opinionId: opinion.id });
-    expect(persisted.result).toEqual(sentVote);
-    expect(voteRequestCount()).toBe(4);
+    expect((await invokeInApp(page, 'vote:list', { channelId: roomId })).result).toHaveLength(2);
+    expect(voteRequestCount()).toBe(8);
+    expectBallotSecret();
     await page.screenshot({ path: testInfo.outputPath('vote-archived.png'), fullPage: true });
   } finally {
     if (isolated) await isolated.app.close().catch(() => {});

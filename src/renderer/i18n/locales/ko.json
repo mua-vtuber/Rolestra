@@ -125,7 +125,7 @@
     },
     "channelHeader": {
       "delete": "삭제",
-      "postOpinion": "의견 게시"
+      "openVote": "투표 열기"
     },
     "composer": {
       "errorSend": "메시지 전송 실패: {{reason}}",
@@ -203,98 +203,110 @@
       },
       "row": "넘김"
     },
-    "postOpinion": {
-      "cancel": "취소",
-      "contentLabel": "본문",
-      "contentPlaceholder": "어떤 의견인지 자유롭게 작성하세요…",
-      "description": "이 대화방의 의견 카드로 등록됩니다. 회의·합의·인계 없이 가벼운 동의/반대 카운터만 모입니다.",
-      "errors": {
-        "contentRequired": "본문을 입력하세요.",
-        "contentTooLong": "본문은 {{max}}자 이하여야 합니다.",
-        "generic": "의견을 등록하지 못했습니다.",
-        "titleTooLong": "제목은 {{max}}자 이하여야 합니다.",
-        "validation": "입력이 올바르지 않습니다."
-      },
-      "submit": "게시",
-      "title": "의견 게시",
-      "titleHint": "비워 두면 본문 첫 줄로 자동 생성됩니다.",
-      "titleLabel": "제목 (선택)",
-      "titlePlaceholder": "의견 제목"
-    },
     "silence": {
       "replyPassed": "{{name}}은(는) 답장하지 않았습니다",
       "roundAllSilent": "모두 조용해졌습니다",
       "turnPassed": "{{name}}은(는) 이번에 말하지 않았습니다",
       "userWhisperPassed": "{{name}}님이 답하지 않았어요"
     },
-    "ssmBox": {
-      "variants": {
-        "general": {
-          "agreeButton_other": "동의 {{count}}",
-          "agreeButtonAria_other": "동의 ({{count}} 표). 클릭하면 토글됩니다.",
-          "aiVote": {
-            "choice": {
-              "abstain": "보류",
-              "agree": "찬성",
-              "oppose": "반대"
-            },
-            "count": {
-              "abstain": "보류 {{count}}",
-              "agree": "찬성 {{count}}",
-              "failed": "실패 {{count}}",
-              "oppose": "반대 {{count}}",
-              "pending": "대기 {{count}}"
-            },
-            "error": "AI 투표를 불러오거나 시작하지 못했습니다.",
-            "failure": {
-              "interrupted": "중단됨",
-              "invalid_response": "잘못된 응답",
-              "provider_error": "제공자 오류",
-              "provider_unavailable": "제공자 없음",
-              "timeout": "시간 초과"
-            },
-            "heading": "AI 투표",
-            "participantStatus": {
-              "failed": "실패",
-              "pending": "대기",
-              "submitted": "제출"
-            },
-            "restart": "다시 시작",
-            "restarting": "다시 시작하는 중...",
-            "sendError": "투표 결과를 전송하지 못했습니다. 다시 시도해 주세요.",
-            "sending": "전송 중…",
-            "sendResult": "결과 전송",
-            "sent": "전송 완료",
-            "start": "AI 투표 시작",
-            "starting": "AI 투표 시작 중...",
-            "status": {
-              "completed": "투표 완료",
-              "interrupted": "투표 중단",
-              "running": "투표 진행 중"
-            }
-          },
-          "cardCount_other": "{{count}} 건",
-          "cardsAria": "의견 카드 목록",
-          "empty": "등록된 카드가 없습니다.",
-          "error": "카드를 불러오지 못했습니다 — {{message}}",
-          "heading": "의견 카드",
-          "kind": {
-            "self-raised": "AI 의견",
-            "user-raised": "내 의견"
-          },
-          "lightCounts": "내 투표: 찬성 {{agree}}, 반대 {{oppose}}",
-          "loading": "카드를 불러오는 중...",
-          "opposeButton_other": "반대 {{count}}",
-          "opposeButtonAria_other": "반대 ({{count}} 표). 클릭하면 토글됩니다.",
-          "untitled": "(제목 없음)",
-          "voteGroupAria": "동의 / 반대 버튼"
-        }
-      }
-    },
     "thread": {
       "empty": "아직 메시지가 없습니다",
       "error": "메시지를 불러오지 못했습니다. 다시 시도해 주세요.",
       "loading": "메시지를 불러오는 중…"
+    },
+    "vote": {
+      "ballot": {
+        "choiceAria": "내 선택",
+        "heading": "내 표",
+        "reasonCount": "{{length}} / {{max}}",
+        "reasonLabel": "이유 (선택)",
+        "reasonPlaceholder": "왜 이렇게 골랐는지 적어 주세요",
+        "skip": "내 표 없이 마치기",
+        "skipping": "마치는 중...",
+        "submit": "내 표 내기",
+        "submitting": "내는 중..."
+      },
+      "ballotError": "표를 내지 못했어요. 다시 시도해 주세요.",
+      "ballotRejected": {
+        "already_answered": "이미 표를 냈어요.",
+        "not_participating": "이 투표에 참여하지 않았어요.",
+        "vote_not_running": "이 투표는 이미 끝났거나 중단됐어요."
+      },
+      "choice": {
+        "abstain": "보류",
+        "agree": "찬성",
+        "oppose": "반대"
+      },
+      "count": {
+        "abstain": "보류 {{count}}",
+        "agree": "찬성 {{count}}",
+        "failed": "실패 {{count}}",
+        "oppose": "반대 {{count}}",
+        "pending": "대기 {{count}}",
+        "submitted": "제출 {{count}}"
+      },
+      "empty": "아직 투표가 없어요. 방 메뉴의 '투표 열기'로 시작할 수 있어요.",
+      "emptyArchived": "투표 기록이 없어요",
+      "error": "투표를 불러오지 못했습니다 — {{message}}",
+      "failure": {
+        "interrupted": "중단됨",
+        "invalid_response": "잘못된 응답",
+        "provider_error": "제공자 오류",
+        "provider_unavailable": "제공자 없음",
+        "timeout": "시간 초과"
+      },
+      "heading": "투표",
+      "hiddenUntilMyBallot": "내 표를 내면 AI 들의 선택과 이유가 보여요",
+      "loading": "투표를 불러오는 중...",
+      "me": "나",
+      "meNotYet": "아직 안 냄",
+      "open": {
+        "cancel": "취소",
+        "fromProposal": "{{name}}의 제안",
+        "generic": "투표를 열지 못했어요",
+        "participate": "나도 투표에 참여하기",
+        "participateHelp": "참여하지 않으면 AI 들의 투표를 지켜봅니다. 내 표와 이유는 결과를 보내기 전까지 어떤 AI 에게도 보이지 않습니다.",
+        "questionCount": "{{length}} / {{max}}",
+        "questionLabel": "질문",
+        "questionPlaceholder": "AI 들이 찬성·반대·보류로 답할 수 있는 질문",
+        "questionTooLong": "질문은 {{max}}자까지 쓸 수 있어요. 줄여 주세요.",
+        "submit": "투표 시작",
+        "submitting": "시작하는 중...",
+        "title": "투표 열기"
+      },
+      "openRejected": {
+        "no_participants": "이 방에 AI 가 없어요",
+        "proposal_closed": "이 제안은 이미 처리됐어요",
+        "vote_running": "이 방에서 진행 중인 투표가 끝나야 새 투표를 열 수 있어요"
+      },
+      "participantStatus": {
+        "failed": "실패",
+        "pending": "대기",
+        "submitted": "제출함"
+      },
+      "phase": {
+        "ai_running": "진행 중",
+        "awaiting_user": "내 표를 기다리는 중",
+        "completed": "완료",
+        "interrupted": "중단됨"
+      },
+      "proposals": {
+        "dismiss": "닫기",
+        "dismissError": "제안을 닫지 못했어요. 다시 시도해 주세요.",
+        "from": "{{name}}의 제안",
+        "heading": "AI 제안",
+        "open": "투표로 열기"
+      },
+      "restart": "다시 시작",
+      "restartError": "투표를 다시 시작하지 못했어요. 다시 시도해 주세요.",
+      "restarting": "다시 시작하는 중...",
+      "sendError": "투표 결과를 보내지 못했어요. 다시 시도해 주세요.",
+      "sending": "보내는 중…",
+      "sendResult": "결과 보내기",
+      "sent": "보냄",
+      "skippedLine": "내 표 없음",
+      "untitled": "(제목 없음)",
+      "voteCount_other": "{{count}}개"
     },
     "voteResult": {
       "row": "투표 결과 · {{title}}: 찬성 {{agree}} · 반대 {{oppose}} · 보류 {{abstain}}",
@@ -312,6 +324,7 @@
         "reply_interrupted": "앱이 다시 시작되어 귓속말 답장이 중단되었습니다.",
         "timeout": "AI 응답 시간이 초과되었습니다.",
         "usage_limit": "{{name}}: 지쳐서 응답할 수 없습니다. 사용량 한도에 도달했습니다.",
+        "vote_proposal_failed": "AI 투표 제안을 저장하지 못했습니다.",
         "whisper_limit": "응답이 너무 길어 저장할 수 없습니다."
       },
       "errorWithDetail": "{{message}} (원인: {{detail}})",

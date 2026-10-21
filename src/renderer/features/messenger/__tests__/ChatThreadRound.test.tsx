@@ -39,7 +39,8 @@ function stubBridge(options: {
       case 'room:list': return { rooms: options.rooms ?? [room] };
       case 'channel:get-global-general': throw new Error('retired channel');
       case 'channel:list-members': return { members: MEMBERS };
-      case 'opinion:listGeneralCards': return { result: { channelId: (data as { channelId: string }).channelId, cards: [] } };
+      case 'vote:list': return { result: [] };
+      case 'vote:listProposals': return { result: [] };
       case 'message:list-by-channel': return { messages: options.history ?? [] };
       case 'channel:mark-read': return { success: true };
       case 'chat:pass-turn': {
