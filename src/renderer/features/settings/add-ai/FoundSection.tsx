@@ -1,7 +1,8 @@
 /**
  * "이 컴퓨터에서 찾은 AI" (spec 2026-10-01-messenger-redesign.md R6-1..R6-3):
- * detected chat CLIs with "추가" / "추가됨", the local Ollama card, and
- * "다시 찾기", which runs both checks again.
+ * detected chat CLIs with "추가" (or "추가됨" + "하나 더 추가" once
+ * registered), the local Ollama card, and "다시 찾기", which runs both
+ * checks again.
  */
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -49,12 +50,12 @@ function CliRow({ cli, registered, canAdd, onAdd }: {
         <span data-testid={`provider-connect-cli-added-${cli.command}`} className="shrink-0 text-xs text-fg-muted">
           {t('providerConnect.cli.added')}
         </span>
-      ) : (
-        <Button type="button" tone="secondary" size="sm" data-testid={`provider-connect-cli-${cli.command}`}
-          disabled={!canAdd} onClick={onAdd}>
-          {t('providerConnect.cli.add')}
-        </Button>
-      )}
+      ) : null}
+      {/* A registered CLI can be added again as another character (spec 2026-10-21-multi-cli-characters). */}
+      <Button type="button" tone="secondary" size="sm" data-testid={`provider-connect-cli-${cli.command}`}
+        data-registered={registered ? 'true' : 'false'} disabled={!canAdd} onClick={onAdd}>
+        {registered ? t('providerConnect.cli.addAnother') : t('providerConnect.cli.add')}
+      </Button>
     </div>
   );
 }

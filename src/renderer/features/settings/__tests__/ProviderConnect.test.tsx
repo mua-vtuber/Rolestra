@@ -191,6 +191,51 @@ describe('found on this computer — CLIs', () => {
     expect(invoke.mock.calls.some(([channel]) => channel.startsWith('project:') || channel.startsWith('onboarding:'))).toBe(false);
   });
 
+  it('adds a registered CLI again as another character under the next free name (spec 2026-10-21-multi-cli-characters)', async () => {
+    const invoke = stubBridge({
+      detected: [{ command: 'claude', displayName: 'Claude Code', path: 'C:\\Tools\\Claude.CMD' }],
+      providers: [{ id: 'old', type: 'cli', displayName: 'Claude Code', config: {
+        type: 'cli', command: 'claude', args: [], inputFormat: 'stdin-json', outputFormat: 'stream-json',
+        sessionStrategy: 'persistent', hangTimeout: { first: 1, subsequent: 1 }, model: 'unknown',
+      } }],
+    });
+    renderDialog();
+    expect((await screen.findByTestId('provider-connect-cli-added-claude')).textContent).toBe('추가됨');
+    const again = await enabled('provider-connect-cli-claude');
+    expect(again.textContent).toBe('하나 더 추가');
+    fireEvent.click(again);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('provider:add', expect.objectContaining({
+      displayName: 'Claude Code 2',
+      config: expect.objectContaining({ type: 'cli', command: 'claude' }),
+    })));
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'provider:add')).toHaveLength(1);
+  });
+
+  it('disables "하나 더 추가" while a registration is in flight, so one click adds one character', async () => {
+    const invoke = stubBridge({
+      detected: [{ command: 'claude', displayName: 'Claude Code', path: '/usr/bin/claude' }],
+      providers: [{ id: 'old', type: 'cli', displayName: 'Claude Code', config: {
+        type: 'cli', command: 'claude', args: [], inputFormat: 'stdin-json', outputFormat: 'stream-json',
+        sessionStrategy: 'persistent', hangTimeout: { first: 1, subsequent: 1 }, model: 'unknown',
+      } }],
+    });
+    const listed = invoke.getMockImplementation()!;
+    let settle!: () => void;
+    const held = new Promise<void>((resolve) => { settle = resolve; });
+    invoke.mockImplementation(async (channel: string, data?: unknown) => {
+      if (channel === 'provider:add') await held;
+      return listed(channel, data);
+    });
+    renderDialog();
+    const again = await enabled('provider-connect-cli-claude');
+    fireEvent.click(again);
+    await waitFor(() => expect(again.disabled).toBe(true));
+    fireEvent.click(again);
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'provider:add')).toHaveLength(1);
+    settle();
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('provider:add', expect.objectContaining({ displayName: 'Claude Code 2' })));
+  });
+
   it('shows "추가됨" for a CLI already registered under the same command name', async () => {
     const invoke = stubBridge({
       detected: [
@@ -205,8 +250,10 @@ describe('found on this computer — CLIs', () => {
     renderDialog();
     const added = await screen.findByTestId('provider-connect-cli-added-claude');
     expect(added.textContent).toBe('추가됨');
-    expect(screen.queryByTestId('provider-connect-cli-claude')).toBeNull();
+    expect(screen.getByTestId('provider-connect-cli-claude').getAttribute('data-registered')).toBe('true');
     expect(await enabled('provider-connect-cli-codex')).toBeTruthy();
+    expect(screen.getByTestId('provider-connect-cli-codex').textContent).toBe('추가');
+    expect(screen.queryByTestId('provider-connect-cli-added-codex')).toBeNull();
     expect(invoke.mock.calls.some(([channel]) => channel === 'provider:add')).toBe(false);
   });
 
