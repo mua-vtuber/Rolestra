@@ -3,7 +3,7 @@
  * 문장이 아니라 이 코드를 오류 메시지에 담아 던지고, 화면은 번역 문구로 보인다.
  * `chat-pass-types.ts` 와 같은 모양이다.
  *
- * - `not_room`: 채팅방이 아닌 대화(DM·옛 일반 채널 행·그 밖).
+ * - `not_room`: 채팅방이 아닌 대화(옛 일반 채널 행·그 밖).
  * - `room_archived`: 보관됐거나 읽기 전용인 방.
  * - `recipient_not_in_room`: 받는 사람이 그 방 참가자가 아님.
  * - `recipient_unavailable`: 받는 사람의 AI 등록이 지워짐.

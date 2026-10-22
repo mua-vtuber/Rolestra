@@ -44,12 +44,6 @@ export default {
     // called `t('app.startupDiagnostics.settingsCorruption.noBackup')`
     // and needs no anchor.
     /^translation:app\.startupDiagnostics\.settingsCorruption(\..+)?$/,
-    // messenger.channelDelete.errors.* — ChannelDeleteConfirm.tsx's
-    // `mapErrorToI18nKey(err)` returns a key *variable* (name-checked
-    // against SystemChannelProtectedError / ChannelNotFoundError), which
-    // the parser cannot statically resolve. The literal return values are
-    // real keys so keeping them in sync here is safe.
-    /^translation:messenger\.channelDelete\.errors(\..+)?$/,
     // R8-Task9/Task11 meeting.turnSkipped — interpolation key consumed
     // by SystemMessage.tsx when meta.turnSkipped is present (still a live
     // chat-room codepath: a member offline for their room turn).
@@ -66,10 +60,6 @@ export default {
     // against partial-extraction prunes (some keys are referenced from
     // disabled-button text branches the parser may skip).
     /^translation:member\.avatarPicker(\..+)?$/,
-    // R8-Task11 profile.popover.* — actions/errors/fields are accessed
-    // via static keys but the parser sees aggregate `t('profile.popover.actions.X')`
-    // patterns that vary by branch. Anchored so the full subtree survives.
-    /^translation:profile\.popover(\..+)?$/,
     // R9-Task11 settings.notifications.kind.<NotificationKind> — the
     // kind → i18n-key map in NotificationPrefsView is a lookup table
     // (`KIND_LABEL_KEY[kind]`), so the parser sees a variable rather than

@@ -72,9 +72,8 @@ describe('pass turn (F1)', () => {
       .toEqual([`[Speaker: "User"]\n${CHAT_PASS_MODEL_LINE}`]);
   });
 
-  it('rejects a DM, an archived room and a room with a running or queued round, storing nothing', async () => {
+  it('rejects an archived room and a room with a running or queued round, storing nothing', async () => {
     const rt = runtime = createChatRuntime({ api: ['alice', 'bob'] });
-    const dm = rt.channels.createDm('bob');
     const room = rt.createRoom('Room', ['alice']);
     const archived = rt.createRoom('Old room', ['alice']);
     rt.rooms.archive(archived.id);
@@ -85,7 +84,6 @@ describe('pass turn (F1)', () => {
       yield* publicReply('slow answer')(call);
     }, publicReply('queued answer'), publicReply('after pass'));
 
-    expect(rejection(() => rt.passTurn(dm))).toBe('dm_channel');
     expect(rejection(() => rt.passTurn(archived))).toBe('room_archived');
     const running = rt.sendUser(room, 'U1');
     await vi.waitFor(() => expect(rt.callsFor('alice')).toHaveLength(1));
@@ -97,9 +95,7 @@ describe('pass turn (F1)', () => {
     await queued;
     await rt.passTurn(room);
 
-    for (const channel of [dm, archived]) {
-      expect(rt.observer(channel.id).some((m) => m.meta?.chatPass !== undefined)).toBe(false);
-    }
+    expect(rt.observer(archived.id).some((m) => m.meta?.chatPass !== undefined)).toBe(false);
     expect(rt.observer(room.id).filter((m) => m.meta?.chatPass !== undefined)).toHaveLength(1);
     expect(rt.publicReplies(room.id, 'alice')).toEqual(['slow answer', 'queued answer', 'after pass']);
   });

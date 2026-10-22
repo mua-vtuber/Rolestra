@@ -129,9 +129,8 @@ const config: Config = {
       spacing: {
         // settings menu row height
         'tab-row': '42px',
-        // log-layout chat row preview indent: past `[방] ` / `[1:1] `
+        // log-layout chat row preview indent: past `[방] `
         'log-indent-room': '36px',
-        'log-indent-dm': '46px',
       },
       width: {
         // Approved Add AI dialog width, with a viewport gutter on small windows.

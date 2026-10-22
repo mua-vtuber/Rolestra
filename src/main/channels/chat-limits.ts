@@ -1,5 +1,5 @@
 /**
- * Chat runtime limits — the single definition shared by room and DM replies,
+ * Chat runtime limits — the single definition shared by room replies,
  * AI whispers, CLI session recovery and chat votes. Every chat path imports
  * these names; no module keeps a local copy of the numbers.
  */
@@ -32,9 +32,6 @@ export { CHAT_WHISPER_THREAD_MAX_MESSAGES } from '../../shared/chat-thread-limit
  * because the IPC schema checks it too.
  */
 export { CHAT_ROOM_MAX_PARTICIPANTS } from '../../shared/chat-room-types';
-
-/** A DM failure notice may carry at most this many characters of masked cause. */
-export const DM_ERROR_DETAIL_MAX_CHARS = 160;
 
 /** A failure log entry may carry at most this many characters of masked cause text. */
 export const LOG_ERROR_CAUSE_MAX_CHARS = 500;

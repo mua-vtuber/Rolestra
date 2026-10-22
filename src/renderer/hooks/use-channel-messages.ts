@@ -209,15 +209,15 @@ export function useChannelMessages(
   );
 
   // R12-C2 P1.5 follow-up — stream:channel-message 구독으로 AI 응답이
-  // 다른 surface (예: dm-auto-responder) 에서 append 될 때 자동 표시.
+  // 다른 surface (예: room-auto-responder) 에서 append 될 때 자동 표시.
   // 이전에는 useChannelMessages 가 invalidation/stream 모두 X — 사용자가
   // 다른 탭 다녀와야 응답 메시지가 보였다 (dogfooding round 1 보고 #2).
   // 공개 user 메시지는 send() 의 optimistic + invoke resolve reconcile 에
   // 맡기고 본 stream 에서는 skip — server 가 meta.clientId 를 echo 안 하므로
   // stream payload 만으로는 임시 row 와 매칭할 키가 없어 중복 노출 위험.
   // 사용자 귓속말·넘김·투표 결과 row 는 임시 row 가 없으므로 id 로 하나만 넣는다.
-  // P4 본격 일반 채널 흐름 land 시 토큰 단위 stream (typing indicator)
-  // surface 정의 — 그 전까지는 *완성 메시지 단위* 자동 표시가 minimal.
+  // 토큰 단위 stream 은 없다: 작성 중 표시는 `stream:chat-activity` 가 맡고,
+  // 여기서는 *완성 메시지 단위* 로만 자동 표시한다.
   useEffect(() => {
     if (channelId === null) return;
     const bridge = typeof window !== 'undefined' ? window.arena : undefined;

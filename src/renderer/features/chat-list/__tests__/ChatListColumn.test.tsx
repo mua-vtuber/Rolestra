@@ -34,8 +34,6 @@ const SUMMARIES: ChannelSummary[] = [
   summary({ channelId: 'lobby-1', kind: 'room', name: '로비', participants: [LUNA, HAERANG, SORA], lastActivityAt: NOW - 3000 }),
   summary({ channelId: 'room-1', kind: 'room', name: '새벽 감성 토크', participants: [LUNA, HAERANG, SORA],
     lastActivityAt: NOW - 1000, unreadCount: 150 }),
-  summary({ channelId: 'dm-1', kind: 'dm', name: 'dm:ai-luna', participants: [LUNA],
-    lastActivityAt: NOW - 2000, unreadCount: 2 }),
   summary({ channelId: 'room-old', kind: 'room', name: '마피아 연습방', participants: [LUNA],
     archivedAt: NOW - 10_000, lastActivityAt: NOW - 500 }),
 ];
@@ -83,18 +81,17 @@ afterEach(() => {
 });
 
 describe('ChatListColumn — list and filters', () => {
-  it('orders rooms by activity and keeps DMs and archived rooms out of 전체', () => {
+  it('orders rooms by activity and keeps archived rooms out of 전체', () => {
     renderColumn('tactical');
     expect(rowIds()).toEqual(['room-1', 'lobby-1']);
   });
 
-  it('switches between 채팅방 and 보관함 without offering a DM filter', () => {
+  it('switches between 채팅방 and 보관함', () => {
     renderColumn('tactical');
     const filter = (id: string) => document.querySelector(`[data-testid="chat-list-filter"][data-filter="${id}"]`) as HTMLElement;
     fireEvent.click(filter('rooms'));
     expect(rowIds()).toEqual(['room-1', 'lobby-1']);
     expect(filter('rooms').getAttribute('aria-selected')).toBe('true');
-    expect(document.querySelector('[data-filter="dms"]')).toBeNull();
     fireEvent.click(filter('archive'));
     expect(rowIds()).toEqual(['room-old']);
   });

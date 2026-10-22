@@ -1,7 +1,7 @@
 /**
  * ChatListColumn — the chat navigation column (spec
  * 2026-10-01-messenger-redesign.md R2-2), replacing the old sidebar (general
- * entry, room list, archive toggle, DM list).
+ * entry, room list, archive toggle).
  *
  * Title with the "새 채팅방" button (asks the host to open the room create
  * dialog, which `MessengerPage` owns — spec 2026-10-08 F1), a search
@@ -17,12 +17,10 @@ import type { TFunction } from 'i18next';
 
 import { LineIcon } from '../../components/shell/LineIcon';
 import { reloadChannelSummaries } from '../../hooks/use-channel-summaries-sync';
-import { useMembers } from '../../hooks/use-members';
 import { useMinuteClock } from '../../hooks/use-minute-clock';
 import { useChannelSummaryStore } from '../../stores/channel-summary-store';
 import { useTheme } from '../../theme/use-theme';
 import type { Channel } from '../../../shared/channel-types';
-import type { MemberView } from '../../../shared/member-profile-types';
 import {
   CHAT_LIST_FILTERS,
   conversationLabel,
@@ -61,7 +59,6 @@ export function ChatListColumn({
   const { token } = useTheme();
   const summaries = useChannelSummaryStore((state) => state.summaries);
   const error = useChannelSummaryStore((state) => state.error);
-  const { members } = useMembers();
   const [filter, setFilter] = useState<ChatListFilter>('all');
   const [query, setQuery] = useState('');
   const [contextTarget, setContextTarget] = useState<{
@@ -71,8 +68,6 @@ export function ChatListColumn({
   const channelById = useMemo(() => new Map(channels.map((channel) => [channel.id, channel])), [channels]);
   const contextChannel = contextTarget ? channelById.get(contextTarget.channelId) : undefined;
 
-  const memberById = useMemo(() => new Map<string, MemberView>(
-    (members ?? []).map((member) => [member.providerId, member])), [members]);
   const rows = useMemo(() => (summaries === null ? [] : visibleRows(t, summaries, filter, query)),
     [summaries, filter, query, t]);
   const now = useMinuteClock();
@@ -147,11 +142,11 @@ export function ChatListColumn({
           <ul aria-label={t('chatList.aria')}>
             {rows.map((summary) => (
               <li key={summary.channelId}>
-                <ChatListRow summary={summary} label={conversationLabel(t, summary)}
+                <ChatListRow summary={summary} label={conversationLabel(summary)}
                   preview={previewText(t, summary)}
                   time={listTimeLabel(t, summary.lastActivityAt, now, i18n.language)}
                   unread={unreadLabel(summary.unreadCount)} active={summary.channelId === activeChannelId}
-                  memberById={memberById} onSelect={onSelectChannel}
+                  onSelect={onSelectChannel}
                   onOpenMenu={channelById.has(summary.channelId) ? (channelId, position, trigger) => {
                     setContextTarget({ channelId, ...position, trigger, open: true });
                   } : undefined} />

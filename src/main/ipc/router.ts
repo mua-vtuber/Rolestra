@@ -2,9 +2,7 @@ import { ipcMain } from 'electron';
 import type { ChannelService } from '../channels/channel-service';
 import type { ChatRoomService } from '../channels/chat-room-service';
 import type { ChatVoteService } from '../meetings/chat-vote-service';
-import {
-  requireChatChannel, requireChatVoteChannel, requireDeletableDm,
-} from './chat-channel-boundary';
+import { requireChatChannel, requireChatVoteChannel } from './chat-channel-boundary';
 import type { IpcMeta, IpcChannel, IpcChannelMap } from '../../shared/ipc-types';
 import { CURRENT_SCHEMA_VERSION } from '../../shared/ipc-types';
 import { validateCriticalPayload, v3ChannelSchemas } from '../../shared/ipc-schemas';
@@ -23,10 +21,7 @@ import {
   handleConfigTakeStartupDiagnostics,
 } from './handlers/config-handler';
 import { handleUserGetNickname, handleUserSetNickname } from './handlers/user-profile-handler';
-import {
-  handleChannelList, handleChannelDelete,
-  handleChannelListMembers, handleDmList, handleDmCreate,
-} from './handlers/channel-handler';
+import { handleChannelListMembers } from './handlers/channel-handler';
 import { handleChannelListSummaries, handleChannelMarkRead } from './handlers/channel-summary-handler';
 import {
   handleRoomCreate, handleRoomList, handleRoomArchive,
@@ -177,14 +172,6 @@ export function registerIpcHandlers(
   handle('user:get-nickname', () => handleUserGetNickname());
   handle('user:set-nickname', (data) => handleUserSetNickname(data));
 
-  handle('channel:list', (data) => {
-    if (data.projectId !== null) throw new Error('Project channels are archived');
-    return handleChannelList(data);
-  });
-  handle('channel:delete', (data) => {
-    requireDeletableDm(channels, data.id);
-    return handleChannelDelete(data);
-  });
   handle('channel:list-members', (data) => {
     requireChatChannel(channels, data.channelId, rooms);
     return handleChannelListMembers(data);
@@ -204,8 +191,6 @@ export function registerIpcHandlers(
     return handleRoomInvite(data);
   });
   handle('room:ensure-default', (data) => handleRoomEnsureDefault(data));
-  handle('dm:list', () => handleDmList());
-  handle('dm:create', (data) => handleDmCreate(data));
 
   handle('message:append', (data) => {
     requireChatChannel(channels, data.channelId, rooms);

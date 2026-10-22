@@ -1,7 +1,7 @@
 /**
  * The user's name for one chat call (spec 2026-10-22 user-nickname 6-1, 6-3,
  * 6-4). Every place that builds a call — a regular room turn, a whisper
- * reply, a user-whisper reply, a DM turn — reads the name once here and uses
+ * reply, a user-whisper reply — reads the name once here and uses
  * that value for the recipient list, the hint line, the history labels and
  * the CLI session input, so one call never mixes two names.
  */
@@ -11,17 +11,15 @@ import { assertUserNameFree } from './user-name-collision';
 
 /**
  * Reads the user's model name and checks it against the AI names of the
- * conversation: every room snapshot name in a room, the AI's registered name
- * in a DM (an unregistered DM AI has no name to collide with; its call fails
- * as `provider_unavailable`). Throws `InvalidUserNicknameSettingError` or
- * `UserNameInUseError`; the caller stores the turn's failure notice.
+ * conversation: every room snapshot name. Only chat rooms take turns (spec
+ * 2026-10-22 dm-removal), so a call without room members is a wiring error.
+ * Throws `InvalidUserNicknameSettingError` or `UserNameInUseError`; the
+ * caller stores the turn's failure notice.
  */
-export function readTurnUserName(readUserName: () => string, roomMembers: readonly ChatRoomMember[] | null,
-  dmProviderName: string | undefined): string {
-  const aiNames = roomMembers !== null
-    ? roomMembers.map((member) => member.displayName)
-    : dmProviderName !== undefined ? [dmProviderName] : [];
-  return assertUserNameFree(readUserName(), aiNames);
+export function readTurnUserName(readUserName: () => string,
+  roomMembers: readonly ChatRoomMember[] | null): string {
+  if (roomMembers === null) throw new Error('Chat room members missing for the user name check');
+  return assertUserNameFree(readUserName(), roomMembers.map((member) => member.displayName));
 }
 
 /**

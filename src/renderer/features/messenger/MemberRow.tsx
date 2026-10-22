@@ -31,7 +31,7 @@ export interface MemberRowProps {
   className?: string;
   /**
    * 옵셔널 — 정의되면 행 우측에 × 버튼을 그린다. 채널 멤버 관리 UI 가
-   * 사용. DM / 일반 채널처럼 멤버 변경이 의미 없는 surface 는 prop 미전달.
+   * 사용. 멤버 변경이 의미 없는 surface 는 prop 미전달.
    */
   onRemove?: (providerId: string) => void;
 }

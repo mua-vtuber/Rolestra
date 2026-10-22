@@ -30,7 +30,8 @@ function room(id: string, name: string, members: Array<[string, string]>, archiv
   });
 }
 
-function dm(id: string, providerId: string): void {
+/** A leftover DM row as an old install had it (migration 045 deletes these). */
+function leftoverDm(id: string, providerId: string): void {
   channel(id, 'dm', `dm:${providerId}`);
   db.prepare('INSERT INTO channel_members (channel_id, project_id, provider_id) VALUES (?, NULL, ?)').run(id, providerId);
 }
@@ -75,7 +76,7 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe('ChannelSummaryRepository.listSummaries — which channels', () => {
-  it('lists every chat room (archived flagged) and every DM, and leaves a system_general row out', () => {
+  it('lists every chat room (archived flagged), and leaves a system_general row and a leftover DM row out', () => {
     // Only the rooms below: drop the shared lobby room from beforeEach.
     for (const table of ['chat_room_members', 'chat_rooms']) {
       db.prepare(`DELETE FROM ${table} WHERE channel_id = 'lobby'`).run();
@@ -84,7 +85,7 @@ describe('ChannelSummaryRepository.listSummaries — which channels', () => {
     channel('general', 'system_general', 'general');
     room('room-1', 'Night talk', [['ai-b', 'Bob in room'], ['ai-a', 'Alice in room']]);
     room('room-old', 'Old room', [['ai-a', 'Alice']], 500);
-    dm('dm-a', 'ai-a');
+    leftoverDm('dm-a', 'ai-a');
     db.prepare("INSERT INTO projects (id, slug, name, kind, permission_mode, created_at) VALUES ('p', 'p', 'P', 'new', 'auto', 1)").run();
     channel('legacy-project', 'user', 'legacy', 'p');
     channel('stray-user-channel', 'user', 'not a room');
@@ -92,22 +93,13 @@ describe('ChannelSummaryRepository.listSummaries — which channels', () => {
     const repo = new ChannelSummaryRepository(db);
     const list = repo.listSummaries();
 
-    expect(repo.listSummaries().map((s) => s.kind).sort()).toEqual(['dm', 'room', 'room']);
-    expect(list.map((item) => item.channelId).sort()).toEqual(['dm-a', 'room-1', 'room-old']);
+    expect(repo.listSummaries().map((s) => s.kind).sort()).toEqual(['room', 'room']);
+    expect(list.map((item) => item.channelId).sort()).toEqual(['room-1', 'room-old']);
     expect(byId(list, 'room-1')).toMatchObject({
       kind: 'room', name: 'Night talk', archivedAt: null,
       participants: [{ providerId: 'ai-b', displayName: 'Bob in room' }, { providerId: 'ai-a', displayName: 'Alice in room' }],
     });
     expect(byId(list, 'room-old').archivedAt).toBe(500);
-    expect(byId(list, 'dm-a')).toMatchObject({ kind: 'dm', participants: [{ providerId: 'ai-a', displayName: 'Alice' }] });
-  });
-
-  it('keeps a DM whose AI was deleted, with no participant left', () => {
-    provider('ai-gone', 'Gone');
-    dm('dm-gone', 'ai-gone');
-    db.prepare("DELETE FROM providers WHERE id = 'ai-gone'").run();
-    const list = new ChannelSummaryRepository(db).listSummaries();
-    expect(byId(list, 'dm-gone').participants).toEqual([]);
   });
 });
 

@@ -88,28 +88,6 @@ describe('useChannelMembers', () => {
     });
   });
 
-  it('DM 1:1 channel returns just the AI member (사용자 참여는 암묵적)', async () => {
-    // R12-C dogfooding round 1: DM channel_members 에는 AI 1명만 (migration
-    // 003-channels.ts:42 주석). new IPC 가 그대로 1명 반환 → UI 가 "참여자 1"
-    // 로 정확히 표시. 이전 useMembers wrap 이 project-wide 3명을 잘못
-    // 표시하던 회귀의 회피 검증.
-    const roster = [makeMember('claude')];
-    const invoke = vi.fn().mockImplementation(async (ch: string) => {
-      if (ch === 'channel:list-members') return { members: roster };
-      throw new Error(`unexpected ipc ${ch}`);
-    });
-    vi.stubGlobal('arena', { platform: 'linux', invoke });
-
-    const dmChannel = { ...makeChannel('c-dm', null), kind: 'dm' as const };
-    const { result } = renderHook(() =>
-      useChannelMembers('c-dm', [dmChannel]),
-    );
-
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.members).toHaveLength(1);
-    expect(result.current.members?.[0]?.providerId).toBe('claude');
-  });
-
   it('channelId that does not match any channel surfaces ChannelNotFoundError', async () => {
     const invoke = vi.fn().mockResolvedValue({ members: [makeMember('alice')] });
     vi.stubGlobal('arena', { platform: 'linux', invoke });

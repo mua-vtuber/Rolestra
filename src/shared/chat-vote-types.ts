@@ -109,8 +109,12 @@ export interface ChatVoteProposal {
 /**
  * `user_name_in_use`: the user's name equals an AI name of the room, so the
  * vote is not opened (spec 2026-10-22 user-nickname 6-4).
+ * `user_name_invalid`: the stored nickname breaks the nickname rule (a
+ * hand-edited settings file); the user saves a new name in Settings › General.
  */
-export const CHAT_VOTE_OPEN_REJECTIONS = ['vote_running', 'no_participants', 'proposal_closed', 'user_name_in_use'] as const;
+export const CHAT_VOTE_OPEN_REJECTIONS = [
+  'vote_running', 'no_participants', 'proposal_closed', 'user_name_in_use', 'user_name_invalid',
+] as const;
 export type ChatVoteOpenRejection = (typeof CHAT_VOTE_OPEN_REJECTIONS)[number];
 export const CHAT_VOTE_BALLOT_REJECTIONS = ['not_participating', 'already_answered', 'vote_not_running'] as const;
 export type ChatVoteBallotRejection = (typeof CHAT_VOTE_BALLOT_REJECTIONS)[number];

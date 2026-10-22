@@ -68,6 +68,18 @@ function toProviderMessages(messages: ChannelMessage[], speakerName: (id: string
   return messages.map((message) => toModelInputMessage(message, speakerName, userName));
 }
 
+/**
+ * Cools every clone down even when one fails: a clone whose process tree
+ * could not be killed must not leave the others running. Failures are
+ * collected and thrown together after all clones were tried.
+ */
+async function cooldownAll(clones: readonly ScopedCliProvider[]): Promise<void> {
+  const results = await Promise.allSettled(clones.map((clone) => clone.cooldown()));
+  const failures = results.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []));
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, `${failures.length} CLI clones failed to cool down`);
+}
+
 /** Room-scoped CLI clones and crash-safe durable continuation checkpoints. */
 export class ChatSessionCoordinator {
   private readonly clones = new Map<string, ScopedCliProvider>();
@@ -186,19 +198,21 @@ export class ChatSessionCoordinator {
       this.clones.set(key, cached);
       return cached;
     }
+    const retired: ScopedCliProvider[] = [];
     for (const [oldKey, oldClone] of this.clones) {
       if (oldKey.startsWith(prefix)) {
         this.clones.delete(oldKey);
-        await oldClone.cooldown();
+        retired.push(oldClone);
       }
     }
     if (this.clones.size >= MAX_IDLE_CLI_SESSIONS) {
       const oldest = this.clones.entries().next().value as [string, ScopedCliProvider] | undefined;
       if (oldest) {
         this.clones.delete(oldest[0]);
-        await oldest[1].cooldown();
+        retired.push(oldest[1]);
       }
     }
+    await cooldownAll(retired);
     const clone = this.createClone(source);
     this.clones.set(key, clone);
     return clone;
@@ -207,12 +221,14 @@ export class ChatSessionCoordinator {
   async closeRoom(channelId: string): Promise<void> {
     this.repository.invalidateRoom(channelId);
     await this.queue;
+    const closing: ScopedCliProvider[] = [];
     for (const [key, clone] of this.clones) {
       if (key.startsWith(`${channelId}:`)) {
         this.clones.delete(key);
-        await clone.cooldown();
+        closing.push(clone);
       }
     }
+    await cooldownAll(closing);
   }
 
   async shutdown(): Promise<void> {

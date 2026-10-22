@@ -18,7 +18,7 @@
  * `MessageService.appendUserWhisper` builds them.
  */
 import { USER_AUTHOR_LITERAL, type Message } from '../../shared/message-types';
-import type { AppendWhisperInput } from './message-service';
+import type { AppendWhisperInput } from './message-service-types';
 import {
   WHISPER_THREAD_FIRST_REPLY_SEQ, WHISPER_THREAD_ROOT_SEQ, isWhisperThreadReplySeq, whisperThreadStep,
 } from './whisper-thread';

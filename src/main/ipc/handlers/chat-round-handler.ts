@@ -4,9 +4,9 @@
  * responder's current state here so the pass button starts correct.
  */
 import type { IpcResponse } from '../../../shared/ipc-types';
-import type { DmAutoResponder } from '../../channels/dm-auto-responder';
+import type { RoomAutoResponder } from '../../channels/room-auto-responder';
 
-type RoundState = Pick<DmAutoResponder, 'activeRoundChannelIds'>;
+type RoundState = Pick<RoomAutoResponder, 'activeRoundChannelIds'>;
 
 let roundAccessor: (() => RoundState) | null = null;
 

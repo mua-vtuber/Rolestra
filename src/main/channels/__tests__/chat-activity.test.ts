@@ -105,15 +105,4 @@ describe('chat activity events (F5)', () => {
       ['bob:turn:queued', 'bob:turn:writing', 'bob:turn:idle'],
     ]);
   });
-
-  it('reports a DM reply as a turn', async () => {
-    const rt = runtime = createChatRuntime({ api: ['bob'] });
-    const dm = rt.channels.createDm('bob');
-    rt.script('bob', reply('plain answer'));
-
-    await rt.sendUser(dm, 'hello');
-
-    expect(steps(rt)).toEqual(['bob:turn:writing', 'bob:turn:idle']);
-    expect(rt.activity.every((event) => event.channelId === dm.id)).toBe(true);
-  });
 });

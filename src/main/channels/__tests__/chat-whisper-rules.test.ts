@@ -206,24 +206,3 @@ describe('free whispers (2026-09-28 rules)', () => {
     expect(whispers.some((m) => m.whisper?.recipientId === 'bob' || m.authorId === 'bob')).toBe(false);
   });
 });
-
-describe('DM stays plain text (W7)', () => {
-  it('stores a DM reply verbatim even when it looks like the room contract, and never passes in silence', async () => {
-    const rt = runtime = createChatRuntime({ api: ['bob'], cli: ['carol'] });
-    const apiDm = rt.channels.createDm('bob');
-    const cliDm = rt.channels.createDm('carol');
-    rt.script('bob', silentTurn());
-    rt.script('carol', reply('plain CLI answer'));
-
-    await rt.sendUser(apiDm, 'hello');
-    await rt.sendUser(cliDm, 'hello');
-
-    expect(rt.publicReplies(apiDm.id, 'bob')).toEqual(['{"public":null,"whispers":[]}']);
-    expect(rt.publicReplies(cliDm.id, 'carol')).toEqual(['plain CLI answer']);
-    expect(rt.silences(apiDm.id)).toEqual([]);
-    expect(rt.silences(cliDm.id)).toEqual([]);
-    expect(rt.callsFor('carol')[0]?.hint).not.toContain('whispers');
-    expect(rt.callsFor('bob')[0]?.messages.some((m) => m.content.includes('whispers'))).toBe(false);
-    for (const id of ['bob', 'carol']) expect(rt.callsFor(id)[0]?.persona).not.toContain('whispers');
-  });
-});

@@ -4,13 +4,9 @@ import type { Message as ProviderMessage } from '../../../shared/provider-types'
 import { asAbsolutePath } from '../../../shared/absolute-path';
 import { ChatVoteRepository } from '../../meetings/chat-vote-repository';
 import { ChatVoteService } from '../../meetings/chat-vote-service';
-import { CliPromptBuilder } from '../../providers/cli/cli-prompt-builder';
-import { directMessageTurnHint } from '../chat-whisper-output';
 import {
   createChatRuntime, privateReply, publicReply, reply, whisperTo, type ChatRuntime,
 } from './chat-runtime-harness';
-import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
-import { withUserNameHint } from '../../user-profile/turn-user-name';
 
 let runtime: ChatRuntime | null = null;
 afterEach(() => {
@@ -64,33 +60,6 @@ describe('CLI recipient keeps its public turn after a private reply (A3)', () =>
     expect(secondCall!.resumed).toBe(`session:${room.id}:bob`);
     expect(secondCall!.messages).toEqual([]);
     expect(rt.notices(room.id)).toEqual([]);
-  });
-});
-
-describe('DM turn hint through the real responder path (D2)', () => {
-  it('sends the DM hint (not the room hint) on both calls, and the resumed empty-input prompt stays neutral', async () => {
-    const rt = runtime = createChatRuntime({ cli: ['bob'] });
-    const dm = rt.channels.createDm('bob');
-    rt.script('bob', publicReply('first answer'), publicReply('second answer'));
-    const u1 = rt.messages.append({ channelId: dm.id, meetingId: null,
-      authorId: 'user', authorKind: 'user', role: 'user', content: 'U1' });
-    const u2 = rt.messages.append({ channelId: dm.id, meetingId: null,
-      authorId: 'user', authorKind: 'user', role: 'user', content: 'U2' });
-
-    await rt.responder.handle(u1, dm);
-    await rt.responder.handle(u2, dm);
-
-    // The DM hint plus the user-name line (spec 2026-10-22 6-3).
-    const hint = withUserNameHint(directMessageTurnHint(), MODEL_USER_DEFAULT_NAME);
-    const [firstCall, secondCall] = rt.callsFor('bob');
-    expect(firstCall!.hint).toBe(hint);
-    expect(secondCall!.hint).toBe(hint);
-    expect(secondCall!.resumed).not.toBeNull();
-    expect(secondCall!.messages).toEqual([]);
-
-    const prompt = new CliPromptBuilder().buildChatDeltaPrompt([], hint);
-    expect(prompt).not.toContain('room');
-    expect(prompt).not.toContain('new visible activity');
   });
 });
 

@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { ChildProcess } from 'node:child_process';
 import { CliProcessManager } from '../cli-process';
 import { buildCmdCommandLine } from '../windows-command';
+import { killProcessTree } from '../kill-process-tree';
+import type { CliRuntimeConfig } from '../cli-runtime-config';
 import {
   asAbsolutePath,
   unsafeMarkAbsolute,
@@ -11,16 +15,32 @@ import {
 } from '../../../../shared/absolute-path';
 
 // ---------------------------------------------------------------------------
-// Mock child_process.execFile for ping tests
+// Mock child_process.spawn and the tree kill (its own tests live in
+// kill-process-tree.test.ts)
 // ---------------------------------------------------------------------------
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return {
     ...actual,
-    execFile: vi.fn(),
+    spawn: vi.fn(),
   };
 });
+vi.mock('../kill-process-tree', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../kill-process-tree')>();
+  return { ...actual, killProcessTree: vi.fn(async () => undefined) };
+});
+
+/** A spawned child that has not exited yet. */
+function fakeChild(): ChildProcess & EventEmitter {
+  const proc = new EventEmitter();
+  return Object.assign(proc, {
+    exitCode: null, signalCode: null, pid: 1234,
+    stdout: Object.assign(new EventEmitter(), { setEncoding: vi.fn() }),
+    stderr: Object.assign(new EventEmitter(), { setEncoding: vi.fn() }),
+    kill: vi.fn(() => true),
+  }) as unknown as ChildProcess & EventEmitter;
+}
 
 // resolveWindowsCommand itself is covered in `windows-command.test.ts`; here we
 // only assert that CliProcessManager routes its spawns through it.
@@ -39,9 +59,9 @@ describe('CliProcessManager Windows resolution wiring', () => {
   it('per-turn spawn goes through resolveWindowsCommand (cmd.exe on Windows)', async () => {
     Object.defineProperty(process, 'platform', { value: 'win32' });
     const cp = await import('node:child_process');
-    const mockExecFile = cp.execFile as unknown as ReturnType<typeof vi.fn>;
-    mockExecFile.mockReset();
-    mockExecFile.mockReturnValue({ on: vi.fn() });
+    const mockSpawn = cp.spawn as unknown as ReturnType<typeof vi.fn>;
+    mockSpawn.mockReset();
+    mockSpawn.mockReturnValue({ on: vi.fn() });
 
     const manager = new CliProcessManager();
     const cwd = asAbsolutePath(
@@ -62,12 +82,13 @@ describe('CliProcessManager Windows resolution wiring', () => {
         ['--add-dir', 'C:\\some dir'],
       );
 
-      expect(mockExecFile).toHaveBeenCalledWith(
+      expect(mockSpawn).toHaveBeenCalledWith(
         'cmd.exe',
         [buildCmdCommandLine('claude.cmd', ['--add-dir', 'C:\\some dir'])],
         // The verbatim flag must travel with the pre-built command line; if it
         // is dropped, libuv quotes the line a second time and F01 returns.
-        expect.objectContaining({ shell: false, windowsVerbatimArguments: true }),
+        // No `detached` on Windows: it would open a console window.
+        expect.objectContaining({ shell: false, windowsVerbatimArguments: true, detached: false }),
       );
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -84,255 +105,175 @@ describe('CliProcessManager.kill', () => {
 
   beforeEach(() => {
     manager = new CliProcessManager();
+    vi.mocked(killProcessTree).mockClear();
   });
 
-  it('sends SIGTERM to a live process', () => {
-    const proc = {
-      killed: false,
-      kill: vi.fn(),
-      on: vi.fn((_event: string, cb: () => void) => {
-        // Simulate immediate exit
-        cb();
-      }),
-    };
-    manager.process = proc as any;
+  it('stops a live process as a whole tree and never calls child.kill()', async () => {
+    const proc = fakeChild();
+    manager.process = proc;
 
-    manager.kill();
+    await manager.kill();
 
-    expect(proc.kill).toHaveBeenCalledWith('SIGTERM');
-  });
-
-  it('sets up SIGKILL timer after SIGTERM', () => {
-    vi.useFakeTimers();
-
-    const exitCallbacks: Array<() => void> = [];
-    const proc = {
-      killed: false,
-      kill: vi.fn(),
-      on: vi.fn((_event: string, cb: () => void) => {
-        exitCallbacks.push(cb);
-      }),
-    };
-    manager.process = proc as any;
-
-    manager.kill();
-
-    expect(proc.kill).toHaveBeenCalledWith('SIGTERM');
-    expect(proc.kill).not.toHaveBeenCalledWith('SIGKILL');
-
-    // Advance time but don't trigger exit
-    vi.advanceTimersByTime(3000);
-
-    // SIGKILL should be attempted (but proc.killed is still false from our mock)
-    expect(proc.kill).toHaveBeenCalledWith('SIGKILL');
-
-    vi.useRealTimers();
-  });
-
-  it('cancels SIGKILL timer when process exits promptly', () => {
-    vi.useFakeTimers();
-
-    let exitCallback: (() => void) | null = null;
-    const proc = {
-      killed: false,
-      kill: vi.fn(),
-      on: vi.fn((_event: string, cb: () => void) => {
-        exitCallback = cb;
-      }),
-    };
-    manager.process = proc as any;
-
-    manager.kill();
-
-    // Simulate process exit before SIGKILL timer
-    exitCallback!();
-
-    // Advance past the force-kill timer
-    vi.advanceTimersByTime(5000);
-
-    // Should only have SIGTERM, not SIGKILL
-    expect(proc.kill).toHaveBeenCalledTimes(1);
-    expect(proc.kill).toHaveBeenCalledWith('SIGTERM');
-
-    vi.useRealTimers();
-  });
-
-  it('does nothing when no process is assigned', () => {
-    // manager.process is null by default — should not throw
-    expect(() => manager.kill()).not.toThrow();
-  });
-
-  it('does nothing for already killed process', () => {
-    const proc = {
-      killed: true,
-      kill: vi.fn(),
-      on: vi.fn(),
-    };
-    manager.process = proc as any;
-
-    manager.kill();
-
+    expect(killProcessTree).toHaveBeenCalledWith(proc);
     expect(proc.kill).not.toHaveBeenCalled();
+    expect(manager.process).toBeNull();
+  });
+
+  it('propagates a failed tree kill instead of hiding it', async () => {
+    const proc = fakeChild();
+    manager.process = proc;
+    vi.mocked(killProcessTree).mockRejectedValueOnce(new Error('taskkill failed for PID 1234'));
+
+    await expect(manager.kill()).rejects.toThrow('taskkill failed for PID 1234');
+  });
+
+  it('does nothing when no process is assigned', async () => {
+    await expect(manager.kill()).resolves.toBeUndefined();
+    expect(killProcessTree).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a process that already exited', async () => {
+    const proc = fakeChild();
+    Object.assign(proc, { exitCode: 0 });
+    manager.process = proc;
+
+    await manager.kill();
+
+    expect(killProcessTree).not.toHaveBeenCalled();
   });
 });
 
 // ===========================================================================
-// CliProcessManager.ping
+// CliProcessManager.ping / check (`--version` through execWithTreeTimeout)
 // ===========================================================================
+
+type ProbeOutcome =
+  | { spawnError: string }
+  | { exitCode: number | null; signal?: NodeJS.Signals | null }
+  | 'hang';
+
+/** Makes every `--version` spawn end the given way on the next tick. */
+function probeEndsWith(mockSpawn: ReturnType<typeof vi.fn>, outcome: ProbeOutcome): void {
+  mockSpawn.mockImplementation(() => {
+    const proc = fakeChild();
+    setTimeout(() => {
+      if (outcome === 'hang') return;
+      if ('spawnError' in outcome) {
+        proc.emit('error', Object.assign(new Error(`spawn ${outcome.spawnError}`), { code: outcome.spawnError }));
+        return;
+      }
+      proc.emit('close', outcome.exitCode, outcome.signal ?? null);
+    }, 0);
+    return proc;
+  });
+}
+
+const PROBE_CONFIG: CliRuntimeConfig = {
+  command: 'claude', args: [], inputFormat: 'stdin-json', outputFormat: 'stream-json',
+  sessionStrategy: 'persistent', hangTimeout: { first: 30000, subsequent: 15000 },
+};
 
 describe('CliProcessManager.ping', () => {
   let manager: CliProcessManager;
-  let mockExecFile: ReturnType<typeof vi.fn>;
-
-  function makeConfig(overrides: Partial<import('../cli-provider').CliRuntimeConfig> = {}): import('../cli-provider').CliRuntimeConfig {
-    return {
-      command: 'claude',
-      args: [],
-      inputFormat: 'stdin-json',
-      outputFormat: 'stream-json',
-      sessionStrategy: 'persistent',
-      hangTimeout: { first: 30000, subsequent: 15000 },
-      ...overrides,
-    };
-  }
+  let mockSpawn: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
-    vi.resetModules();
     const cp = await import('node:child_process');
-    mockExecFile = cp.execFile as unknown as ReturnType<typeof vi.fn>;
-    mockExecFile.mockReset();
+    mockSpawn = cp.spawn as unknown as ReturnType<typeof vi.fn>;
+    mockSpawn.mockReset();
     manager = new CliProcessManager();
   });
 
   it('resolves true on successful exit', async () => {
-    mockExecFile.mockImplementation(
-      (_cmd: string, _args: string[], _opts: unknown, cb: (err: null, stdout: string, stderr: string) => void) => {
-        cb(null, 'v1.0.0', '');
-      },
-    );
-
-    const result = await manager.ping(makeConfig({ command: 'claude' }));
-    expect(result).toBe(true);
+    probeEndsWith(mockSpawn, { exitCode: 0 });
+    expect(await manager.ping(PROBE_CONFIG)).toBe(true);
   });
 
   it('resolves false on ENOENT (command not found)', async () => {
-    mockExecFile.mockImplementation(
-      (_cmd: string, _args: string[], _opts: unknown, cb: (err: Error) => void) => {
-        const err = Object.assign(new Error('spawn ENOENT'), {
-          code: 'ENOENT',
-          killed: false,
-          signal: null,
-        });
-        cb(err);
-      },
-    );
-
-    const result = await manager.ping(makeConfig({ command: 'nonexistent-command' }));
-    expect(result).toBe(false);
+    probeEndsWith(mockSpawn, { spawnError: 'ENOENT' });
+    expect(await manager.ping({ ...PROBE_CONFIG, command: 'nonexistent-command' })).toBe(false);
   });
 
   it('resolves false on EACCES (permission denied)', async () => {
-    mockExecFile.mockImplementation(
-      (_cmd: string, _args: string[], _opts: unknown, cb: (err: Error) => void) => {
-        const err = Object.assign(new Error('permission denied'), {
-          code: 'EACCES',
-          killed: false,
-          signal: null,
-        });
-        cb(err);
-      },
-    );
-
-    const result = await manager.ping(makeConfig({ command: 'protected-command' }));
-    expect(result).toBe(false);
-  });
-
-  it('resolves false when process is killed (timeout)', async () => {
-    mockExecFile.mockImplementation(
-      (_cmd: string, _args: string[], _opts: unknown, cb: (err: Error) => void) => {
-        const err = Object.assign(new Error('process killed'), {
-          killed: true,
-          signal: 'SIGTERM' as const,
-        });
-        cb(err);
-      },
-    );
-
-    const result = await manager.ping(makeConfig({ command: 'slow-command' }));
-    expect(result).toBe(false);
+    probeEndsWith(mockSpawn, { spawnError: 'EACCES' });
+    expect(await manager.ping({ ...PROBE_CONFIG, command: 'protected-command' })).toBe(false);
   });
 
   it('resolves false on a non-zero exit code', async () => {
-    mockExecFile.mockImplementation(
-      (_cmd: string, _args: string[], _opts: unknown, cb: (err: Error) => void) => {
-        const err = Object.assign(new Error('exit code 1'), {
-          code: 1,
-          killed: false,
-          signal: null,
-        });
-        cb(err);
-      },
-    );
-
-    const result = await manager.ping(makeConfig({ command: 'quirky-cli' }));
-    expect(result).toBe(false);
+    probeEndsWith(mockSpawn, { exitCode: 1 });
+    expect(await manager.ping({ ...PROBE_CONFIG, command: 'quirky-cli' })).toBe(false);
   });
 });
 
 // QA Medium-1: the same probe, naming why it failed.
 describe('CliProcessManager.check', () => {
   let manager: CliProcessManager;
-  let mockExecFile: ReturnType<typeof vi.fn>;
-  const config = {
-    command: 'claude', args: [], inputFormat: 'stdin-json', outputFormat: 'stream-json',
-    sessionStrategy: 'persistent', hangTimeout: { first: 30000, subsequent: 15000 },
-  } as import('../cli-provider').CliRuntimeConfig;
-
-  function failWith(fields: Record<string, unknown>): void {
-    mockExecFile.mockImplementation(
-      (_cmd: string, _args: string[], _opts: unknown, cb: (err: Error) => void) => {
-        cb(Object.assign(new Error('failed'), { killed: false, signal: null, ...fields }));
-      },
-    );
-  }
+  let mockSpawn: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
-    vi.resetModules();
     const cp = await import('node:child_process');
-    mockExecFile = cp.execFile as unknown as ReturnType<typeof vi.fn>;
-    mockExecFile.mockReset();
+    mockSpawn = cp.spawn as unknown as ReturnType<typeof vi.fn>;
+    mockSpawn.mockReset();
+    vi.mocked(killProcessTree).mockClear();
     manager = new CliProcessManager();
   });
 
+  afterEach(() => { vi.useRealTimers(); });
+
   it('reports a non-zero exit rather than treating a failed wrapper as a working CLI', async () => {
-    failWith({ code: 1 });
-    expect(await manager.check(config)).toEqual({ code: 'cli-failed', detail: 'exit=1' });
+    probeEndsWith(mockSpawn, { exitCode: 1 });
+    expect(await manager.check(PROBE_CONFIG)).toEqual({ code: 'cli-failed', detail: 'exit=1' });
   });
 
   it('reports signal termination and unclassified execution failures', async () => {
-    failWith({ signal: 'SIGTERM' });
-    expect(await manager.check(config)).toEqual({ code: 'cli-failed', detail: 'signal=SIGTERM' });
-    failWith({});
-    expect(await manager.check(config)).toEqual({ code: 'cli-failed', detail: null });
+    probeEndsWith(mockSpawn, { exitCode: null, signal: 'SIGTERM' });
+    expect(await manager.check(PROBE_CONFIG)).toEqual({ code: 'cli-failed', detail: 'signal=SIGTERM' });
+    probeEndsWith(mockSpawn, { exitCode: null });
+    expect(await manager.check(PROBE_CONFIG)).toEqual({ code: 'cli-failed', detail: null });
   });
 
   it.runIf(process.platform === 'win32')('rejects a missing Windows command through the real cmd.exe wrapper', async () => {
     const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process');
-    mockExecFile.mockImplementation(actual.execFile);
+    mockSpawn.mockImplementation(actual.spawn);
 
-    const failure = await manager.check({ ...config, command: 'rolestra-missing-cli-935812' });
+    const failure = await manager.check({ ...PROBE_CONFIG, command: 'rolestra-missing-cli-935812' });
 
-    expect(mockExecFile).toHaveBeenCalledWith('cmd.exe', expect.any(Array), expect.any(Object), expect.any(Function));
+    expect(mockSpawn).toHaveBeenCalledWith('cmd.exe', expect.any(Array), expect.any(Object));
     expect(failure).toEqual({ code: 'cli-failed', detail: 'exit=1' });
   });
 
-  it('says the command was not found, could not run, or timed out', async () => {
-    failWith({ code: 'ENOENT' });
-    expect(await manager.check(config)).toEqual({ code: 'cli-not-found', detail: 'ENOENT' });
-    failWith({ code: 'EACCES' });
-    expect(await manager.check(config)).toEqual({ code: 'cli-failed', detail: 'EACCES' });
-    failWith({ killed: true, signal: 'SIGTERM' });
-    expect(await manager.check(config)).toEqual({ code: 'timeout', detail: null });
+  it('says the command was not found or could not run', async () => {
+    probeEndsWith(mockSpawn, { spawnError: 'ENOENT' });
+    expect(await manager.check(PROBE_CONFIG)).toEqual({ code: 'cli-not-found', detail: 'ENOENT' });
+    probeEndsWith(mockSpawn, { spawnError: 'EACCES' });
+    expect(await manager.check(PROBE_CONFIG)).toEqual({ code: 'cli-failed', detail: 'EACCES' });
+  });
+
+  it('on timeout stops the whole process tree and reports a timeout', async () => {
+    vi.useFakeTimers();
+    probeEndsWith(mockSpawn, 'hang');
+    vi.mocked(killProcessTree).mockImplementationOnce(async (proc) => {
+      (proc as unknown as EventEmitter).emit('close', null, 'SIGTERM');
+    });
+
+    const pending = manager.check(PROBE_CONFIG);
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(await pending).toEqual({ code: 'timeout', detail: null });
+    expect(killProcessTree).toHaveBeenCalledTimes(1);
+    const spawned = mockSpawn.mock.results[0]?.value as ChildProcess;
+    expect(spawned.kill).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the timed-out tree could not be killed', async () => {
+    vi.useFakeTimers();
+    probeEndsWith(mockSpawn, 'hang');
+    vi.mocked(killProcessTree).mockRejectedValueOnce(new Error('taskkill failed for PID 1234'));
+
+    const pending = manager.check(PROBE_CONFIG);
+    const assertion = expect(pending).rejects.toThrow('taskkill failed for PID 1234');
+    await vi.advanceTimersByTimeAsync(15_000);
+    await assertion;
   });
 });
 
@@ -342,11 +283,11 @@ describe('CliProcessManager.check', () => {
 
 describe('CliProcessManager cwd enforcement', () => {
   let manager: CliProcessManager;
-  let mockExecFile: ReturnType<typeof vi.fn>;
+  let mockSpawn: ReturnType<typeof vi.fn>;
   let cwd: AbsolutePath;
   let filePath: AbsolutePath;
 
-  function makeConfig(overrides: Partial<import('../cli-provider').CliRuntimeConfig> = {}): import('../cli-provider').CliRuntimeConfig {
+  function makeConfig(overrides: Partial<CliRuntimeConfig> = {}): CliRuntimeConfig {
     return {
       command: 'echo',
       args: [],
@@ -361,8 +302,8 @@ describe('CliProcessManager cwd enforcement', () => {
 
   beforeEach(async () => {
     const cp = await import('node:child_process');
-    mockExecFile = cp.execFile as unknown as ReturnType<typeof vi.fn>;
-    mockExecFile.mockReset();
+    mockSpawn = cp.spawn as unknown as ReturnType<typeof vi.fn>;
+    mockSpawn.mockReset();
     manager = new CliProcessManager();
     cwd = asAbsolutePath(
       mkdtempSync(path.join(tmpdir(), 'rolestra-cli-cwd-')),
@@ -370,7 +311,7 @@ describe('CliProcessManager cwd enforcement', () => {
     );
     filePath = asAbsolutePath(path.join(cwd, 'not-a-dir.txt'), 'test.filePath');
     writeFileSync(filePath, 'file');
-    mockExecFile.mockReturnValue({
+    mockSpawn.mockReturnValue({
       on: vi.fn(),
     });
   });
@@ -379,16 +320,17 @@ describe('CliProcessManager cwd enforcement', () => {
     rmSync(cwd, { recursive: true, force: true });
   });
 
-  it('passes resolved cwd to per-turn execFile', () => {
+  it('passes resolved cwd to per-turn spawn', () => {
     manager.spawnPerTurn(makeConfig(), ['hello']);
 
-    expect(mockExecFile).toHaveBeenCalledWith(
+    expect(mockSpawn).toHaveBeenCalledWith(
       expect.any(String),
       expect.any(Array),
       expect.objectContaining({
         cwd: path.resolve(cwd),
         shell: false,
         windowsHide: true,
+        detached: process.platform !== 'win32',
       }),
     );
   });
@@ -401,13 +343,13 @@ describe('CliProcessManager cwd enforcement', () => {
     expect(() => manager.spawnPerTurn(makeConfig({ cwd: emptyCwd }), [])).toThrow(
       /cwd required/,
     );
-    expect(mockExecFile).not.toHaveBeenCalled();
+    expect(mockSpawn).not.toHaveBeenCalled();
   });
 
   it('rejects file cwd before spawning', () => {
     expect(() => manager.spawnPerTurn(makeConfig({ cwd: filePath }), [])).toThrow(
       /not a directory/,
     );
-    expect(mockExecFile).not.toHaveBeenCalled();
+    expect(mockSpawn).not.toHaveBeenCalled();
   });
 });

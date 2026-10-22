@@ -6,7 +6,7 @@
  * 표현이고, SQLite 의 `channels` 테이블은 underscore 5컬럼 (`file_read` 등)
  * 으로 저장된다. PromptComposer 합성, ChannelService 조회, IPC round-trip
  * 모두가 이 두 표현 사이를 무손실로 오가야 한다. 본 모듈은 그 변환을 단일
- * source 로 묶고, 카탈로그 default 도 helper 한 군데로 모은다 — 직원-수준
+ * source 로 묶고, 카탈로그 default 도 helper 한 군데로 모은다 — AI-수준
  * 권한이 코드 여러 곳에서 재발명되지 않도록.
  *
  * 변환 계약:
@@ -18,7 +18,7 @@
  *   - `catalogDefaultFor(roleId)` 는 SKILL_CATALOG 단일 source 를 통해 부서
  *     default 권한을 반환 — 채널 생성 시 권한 5컬럼 backfill 의 정본.
  *   - `catalogDefaultForNullRole()` 은 D2 (미설정 시 읽기 허용) 의 코드
- *     표현 — system 채널 / DM / role=NULL row 가 잡을 안전 기본값. 회의
+ *     표현 — system 채널 / 채팅방 / role=NULL row 가 잡을 안전 기본값. 회의
  *     컨텍스트에서는 PromptComposer 가 채널 권한을 읽지 않으므로 실제
  *     사용은 schema 일관성 차원.
  */
@@ -101,7 +101,7 @@ export function catalogDefaultFor(roleId: RoleId): PermissionSet {
 }
 
 /**
- * `role IS NULL` row (system 채널 / DM) 의 안전 기본값. D2 결재 —
+ * `role IS NULL` row (system 채널 / 채팅방) 의 안전 기본값. D2 결재 —
  * "최소 읽기 허용". 실제 회의 발화 합성에서는 PromptComposer 가
  * channelRole=null 분기에서 권한 단락을 생략하므로 이 값은 schema
  * 일관성 및 비-회의 경로 (예: 향후 사용자 채널 권한 미지정 보호) 의 기준.

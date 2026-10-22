@@ -140,8 +140,8 @@ export function App() {
 
   const channelLabel = useCallback((channelId: string): string | null => {
     const summary = summaries?.find((item) => item.channelId === channelId);
-    return summary ? conversationLabel(t, summary) : null;
-  }, [summaries, t]);
+    return summary ? conversationLabel(summary) : null;
+  }, [summaries]);
 
   return (
     <Shell nav={<NavRail items={navItems} activeId={railActive}

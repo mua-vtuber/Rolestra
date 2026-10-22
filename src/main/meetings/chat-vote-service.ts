@@ -15,6 +15,7 @@ import {
   type ChatVoteMessageLookup, type ChatVoteProviderLookup, type IsolatedVoteProviderFactory,
 } from './chat-vote-runner';
 import { assertUserNameFree, UserNameInUseError } from '../user-profile/user-name-collision';
+import { InvalidUserNicknameSettingError } from '../user-profile/model-user-name';
 
 export type { ChatVoteMessageLookup, ChatVoteProviderLookup, IsolatedVoteProviderFactory } from './chat-vote-runner';
 
@@ -251,6 +252,11 @@ export class ChatVoteService {
       return assertUserNameFree(this.readUserName(), snapshots.map((item) => item.displayName));
     } catch (error) {
       if (error instanceof UserNameInUseError) throw new ChatVoteOpenRejectedError('user_name_in_use', channelId);
+      // A broken stored nickname refuses with its own code, so the dialog can say
+      // where to fix it instead of a generic failure (spec 2026-10-22 user-nickname 4-2).
+      if (error instanceof InvalidUserNicknameSettingError) {
+        throw new ChatVoteOpenRejectedError('user_name_invalid', channelId);
+      }
       throw error;
     }
   }

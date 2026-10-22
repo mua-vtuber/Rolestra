@@ -56,7 +56,7 @@ describe('user nickname in model input (spec 2026-10-22 6-1, 6-3)', () => {
     expect(rt.callsFor('bob')[1]!.resumed).not.toBeNull();
   });
 
-  it('labels whisper replies, user whisper replies and DMs with the nickname, the line once each (#9)', async () => {
+  it('labels whisper replies and user whisper replies with the nickname, the line once each (#9)', async () => {
     const rt = runtime({ api: ['ann'], cli: ['bob'] });
     const room = rt.createRoom('Room', ['ann', 'bob']);
     rt.setUserNickname('Mina');
@@ -73,14 +73,6 @@ describe('user nickname in model input (spec 2026-10-22 6-1, 6-3)', () => {
     expect(hintOf(annReply)).toContain('User whisper reply');
     expectNameLineOnce(annReply, 'Mina');
     expect(modelFacingText(annReply!)).toContain('[Private "Mina" → "ANN"]\nsecret');
-
-    const dm = rt.channels.createDm('ann');
-    rt.script('ann', async function* () { yield 'dm answer'; });
-    await rt.sendUser(dm, 'hey');
-    const dmCall = rt.callsFor('ann').at(-1)!;
-    expect(dmCall.messages[0]?.content).toBe('[Speaker: "Mina"]\nhey');
-    expect(dmCall.messages.at(-1)).toEqual({ role: 'system', content: expect.stringContaining('direct conversation') });
-    expectNameLineOnce(dmCall, 'Mina');
     for (const call of rt.calls) expect(modelFacingText(call)).not.toContain('"User"');
   });
 
@@ -130,15 +122,6 @@ describe('turn-time user name problems (spec 2026-10-22 6-4, #14)', () => {
     await rt.sendUser(room, 'again');
     expect(rt.publicReplies(room.id, 'bob')).toEqual(['bob talks']);
     expect(rt.publicReplies(room.id, 'ann')).toEqual(['ann talks']);
-  });
-
-  it('refuses a DM whose AI is named like the user', async () => {
-    const rt = runtime({ api: ['bob'], names: { bob: 'Mina' } });
-    rt.setUserNickname('mina');
-    const dm = rt.channels.createDm('bob');
-    await rt.sendUser(dm, 'hey');
-    expect(rt.calls).toEqual([]);
-    expect(rt.notices(dm.id)).toEqual(['user_name_in_use']);
   });
 
   it('skips turns with user_name_invalid while the stored name is broken', async () => {

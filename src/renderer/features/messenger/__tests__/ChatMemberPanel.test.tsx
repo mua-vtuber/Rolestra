@@ -31,7 +31,6 @@ describe('chat member panel', () => {
       switch (channel) {
         case 'room:list': return { rooms: [] };
         case 'channel:get-global-general': throw new Error('retired channel');
-        case 'channel:list': return { channels: [] };
         case 'channel:list-members': return { members: [] };
         case 'vote:list': return { result: [] };
         case 'vote:listProposals': return { result: [] };
@@ -56,7 +55,6 @@ describe('chat member panel', () => {
           isChatRoom: true, archivedAt: null, readOnly: false, createdAt: 1,
         }] };
         case 'channel:get-global-general': throw new Error('retired channel');
-        case 'channel:list': return { channels: [] };
         case 'channel:list-members': return { members: [] };
         case 'vote:list': return { result: [] };
         case 'vote:listProposals': return { result: [] };

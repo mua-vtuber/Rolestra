@@ -5,17 +5,44 @@ import { CreateRoom } from '../CreateRoom';
 import { i18next } from '../../../i18n';
 import { ROOM_CUSTOM_PERSONA_MAX_CHARS } from '../../../../shared/chat-room-types';
 
-vi.mock('../../../hooks/use-members', () => ({ useMembers: () => ({ members: [
+const MEMBERS = [
   { providerId: 'ai-a', displayName: 'Alice', characterSheet: 'Role: Detective\nPersonality: Calm' },
   { providerId: 'ai-b', displayName: 'Bob', characterSheet: 'Role: Writer\nPersonality: Curious' },
   // A character sheet may hold up to 20000 chars, twice the room-only limit.
   { providerId: 'ai-long', displayName: 'Long', characterSheet: 'y'.repeat(20000) },
-] }) }));
+];
+const membersHook = vi.hoisted(() => ({
+  result: null as null | { members: unknown; error: Error | null; refresh: () => Promise<void> },
+}));
+vi.mock('../../../hooks/use-members', () => ({
+  useMembers: () => membersHook.result ?? { members: MEMBERS, error: null, refresh: async () => {} },
+}));
 vi.mock('../../../hooks/channel-invalidation-bus', () => ({ notifyChannelsChanged: vi.fn(async () => {}) }));
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); membersHook.result = null; });
 
 describe('CreateRoom', () => {
+  it('shows a failed AI list read with its cause and a retry instead of loading forever', async () => {
+    await i18next.changeLanguage('ko');
+    const refresh = vi.fn(async () => {});
+    membersHook.result = { members: null, error: new Error('member list broke'), refresh };
+    render(<CreateRoom open onOpenChange={() => {}} onCreated={() => {}} />);
+    const failure = screen.getByTestId('room-create-load-failed');
+    expect(failure.getAttribute('role')).toBe('alert');
+    expect(failure.textContent).toContain(i18next.t('rooms.membersLoadFailed', { message: 'member list broke' }));
+    expect(screen.queryByText(i18next.t('rooms.loading'))).toBeNull();
+    fireEvent.click(screen.getByTestId('room-create-load-retry'));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the last list but says a later refresh failed', async () => {
+    await i18next.changeLanguage('ko');
+    membersHook.result = { members: MEMBERS, error: new Error('refresh broke'), refresh: async () => {} };
+    render(<CreateRoom open onOpenChange={() => {}} onCreated={() => {}} />);
+    expect(screen.getByTestId('room-create-load-failed').textContent).toContain('refresh broke');
+    expect(screen.getByTestId('room-participant-ai-a')).toBeTruthy();
+  });
+
   it('creates a project-free room with default and custom personas together', async () => {
     await i18next.changeLanguage('ko');
     const invoke = vi.fn(async () => ({ room: { id: 'room-1' } }));

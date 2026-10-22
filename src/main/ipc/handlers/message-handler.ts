@@ -4,9 +4,8 @@
  * User-originated messages go through `message:append` with the literal
  * `author_id='user'` / `author_kind='user'` pair — the FTS search +
  * DB trigger both rely on this contract (spec §7.5). `mentions[]` from
- * the renderer lands in `meta.mentions` so downstream consumers
- * (notifications, SSM facilitator) can pick them up without re-parsing
- * content.
+ * the renderer lands in `meta.mentions` so downstream consumers can pick
+ * them up without re-parsing content.
  */
 
 import type { IpcRequest, IpcResponse } from '../../../shared/ipc-types';

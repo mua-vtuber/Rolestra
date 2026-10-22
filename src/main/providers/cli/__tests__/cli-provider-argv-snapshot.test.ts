@@ -6,7 +6,7 @@
  * (`permission-flag-filter.test.ts`) 은 순수 함수만 보므로, 그 결과가
  * spawn 까지 이어지는지는 여기서만 확인된다.
  *
- * `node:child_process.execFile` 을 mock 해서 실제 CLI 를 띄우지 않고
+ * `node:child_process.spawn` 을 mock 해서 실제 CLI 를 띄우지 않고
  * argv 만 관찰한다 — 권한 배선은 프로세스가 실제로 떠야 검증되는 것이
  * 아니라 "무엇을 들려 보냈는가" 로 검증된다.
  *
@@ -22,7 +22,11 @@ import * as path from 'node:path';
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
-  return { ...actual, execFile: vi.fn() };
+  return { ...actual, spawn: vi.fn() };
+});
+vi.mock('../kill-process-tree', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../kill-process-tree')>();
+  return { ...actual, killProcessTree: vi.fn() };
 });
 
 import {
@@ -31,6 +35,7 @@ import {
   type CliProviderInit,
 } from '../cli-provider';
 import { UnknownCliKindError } from '../cli-channel-permissions';
+import { killProcessTree } from '../kill-process-tree';
 import { CODEX_CLI_CONFIG } from '../codex-config';
 import {
   ClaudePermissionAdapter,
@@ -53,10 +58,11 @@ interface FakeChild {
   };
   stdout: EventEmitter & { setEncoding: ReturnType<typeof vi.fn> };
   stderr: EventEmitter & { setEncoding: ReturnType<typeof vi.fn> };
-  killed: boolean;
+  exitCode: number | null;
+  signalCode: NodeJS.Signals | null;
   pid: number;
-  kill: ReturnType<typeof vi.fn>;
   on: (event: string, cb: (...args: unknown[]) => void) => FakeChild;
+  once: (event: string, cb: (...args: unknown[]) => void) => FakeChild;
   removeListener: (
     event: string,
     cb: (...args: unknown[]) => void,
@@ -78,15 +84,15 @@ function createFakeChild(): FakeChild {
     stdin,
     stdout,
     stderr,
-    killed: false,
+    exitCode: null,
+    signalCode: null,
     pid: 4242,
-    kill: vi.fn().mockImplementation(() => {
-      child.killed = true;
-      events.emit('exit', 0, null);
-      return true;
-    }),
     on(event, cb) {
       events.on(event, cb);
+      return this;
+    },
+    once(event, cb) {
+      events.once(event, cb);
       return this;
     },
     removeListener(event, cb) {
@@ -95,6 +101,11 @@ function createFakeChild(): FakeChild {
     },
     _events: events,
   };
+  // Like a real ChildProcess: the exit state is set before listeners run.
+  events.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
+    child.exitCode = code;
+    child.signalCode = signal;
+  });
   return child;
 }
 
@@ -114,7 +125,7 @@ function makeCliConfig(over: Partial<CliRuntimeConfig> = {}): CliRuntimeConfig {
     // 실패해 cmd.exe 경유로 argv 가 문자열 하나로 합쳐진다 (windows-command
     // 의 cmd 갈래). 그러면 여기서 보고 싶은 argv 배열 자체가 사라진다.
     // `node` 는 실제 `.exe` 로 분류되어 두 platform 모두 argv 를 그대로
-    // 넘긴다. 실제로 실행되지는 않는다 — execFile 이 mock 이다.
+    // 넘긴다. 실제로 실행되지는 않는다 — spawn 이 mock 이다.
     command: 'node',
     args: [],
     inputFormat: 'pipe',
@@ -197,7 +208,7 @@ function valueOf(argv: string[], flag: string): string | null {
 }
 
 describe('CLI spawn argv — 채널 권한 filter (R12-W T12)', () => {
-  let mockExecFile: ReturnType<typeof vi.fn>;
+  let mockSpawn: ReturnType<typeof vi.fn>;
   let spawned: FakeChild[];
   let spawnArgv: string[][];
   let dir: AbsolutePath;
@@ -211,18 +222,20 @@ describe('CLI spawn argv — 채널 권한 filter (R12-W T12)', () => {
 
   beforeEach(async () => {
     const cp = await import('node:child_process');
-    mockExecFile = cp.execFile as unknown as ReturnType<typeof vi.fn>;
-    mockExecFile.mockReset();
+    mockSpawn = cp.spawn as unknown as ReturnType<typeof vi.fn>;
+    mockSpawn.mockReset();
     spawned = [];
     spawnArgv = [];
-    mockExecFile.mockImplementation((...args: unknown[]) => {
+    mockSpawn.mockImplementation((...args: unknown[]) => {
       const child = createFakeChild();
-      const last = args[args.length - 1];
-      if (typeof last !== 'function') {
-        spawned.push(child);
-        spawnArgv.push(args[1] as string[]);
-      }
+      spawned.push(child);
+      spawnArgv.push(args[1] as string[]);
       return child as unknown as ChildProcess;
+    });
+    // The tree kill ends the fake process the way taskkill / a group signal would.
+    vi.mocked(killProcessTree).mockReset();
+    vi.mocked(killProcessTree).mockImplementation(async (proc) => {
+      (proc as unknown as FakeChild)._events.emit('exit', null, 'SIGTERM');
     });
     dir = createTmpDir('rolestra-argv-');
     instructionsDir = createTmpDir('rolestra-instructions-');
@@ -379,7 +392,7 @@ describe('CLI spawn argv — 채널 권한 filter (R12-W T12)', () => {
 
     await runPersistentTurn(provider, projectWorkspace(dir, ALL_OFF), 1);
 
-    expect(firstChild.kill).toHaveBeenCalled();
+    expect(killProcessTree).toHaveBeenCalledWith(firstChild);
     expect(spawned.length).toBe(2);
     const firstArgv = spawnArgv[0] ?? [];
     const secondArgv = spawnArgv[1] ?? [];
@@ -537,6 +550,6 @@ describe('CLI spawn argv — 채널 권한 filter (R12-W T12)', () => {
     await runPersistentTurn(provider, projectWorkspace(dir, permissions), 0);
 
     expect(spawned.length).toBe(1);
-    expect(spawned[0]?.kill).not.toHaveBeenCalled();
+    expect(killProcessTree).not.toHaveBeenCalled();
   });
 });

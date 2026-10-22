@@ -1,9 +1,8 @@
 import { BrowserWindow } from 'electron';
-import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, DmAutoResponder } from '../channels/dm-auto-responder';
+import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, RoomAutoResponder } from '../channels/room-auto-responder';
 import { ChatSessionCoordinator } from '../channels/chat-session-coordinator';
 import { ChatSessionRepository } from '../channels/chat-session-repository';
 import { ChatWhisperRoundRepository } from '../channels/chat-whisper-round-repository';
-import type { DmClosedEvent } from '../channels/dm-channel-service';
 import { getDatabase } from '../database/connection';
 import { ChatVoteProposalFlow } from '../channels/chat-vote-proposal-flow';
 import { reportInterruptedUserWhisperReplies } from '../channels/user-whisper-recovery';
@@ -13,7 +12,7 @@ import { StreamBridge } from '../streams/stream-bridge';
 import type { ChatServices } from './chat-services';
 
 /** Subscribe only free chat channels. Archived project messages cannot start work. */
-export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
+export function wireChatMessageFlows(services: ChatServices): RoomAutoResponder {
   const chatRoomService = services.chatRoomService;
   const roundRepository = new ChatWhisperRoundRepository(getDatabase());
   roundRepository.interruptRunning();
@@ -21,11 +20,10 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
   reportInterruptedUserWhisperReplies({
     replies: services.chatUserWhisperReplyRepository, messages: services.messageService,
   });
-  const responder = new DmAutoResponder({
+  const responder = new RoomAutoResponder({
     channelService: services.channelService,
     messageService: services.messageService,
     providerLookup: providerRegistry,
-    memberProfileLookup: services.memberProfileService,
     // Chat CLIs run in the fixed `<ArenaRoot>/consensus` folder, never in the
     // ArenaRoot itself (db/, logs/ and avatars/ stay out of their cwd).
     consensusPath: () => services.arenaRoot.consensusPath(),
@@ -38,8 +36,6 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
       : undefined,
   });
   chatRoomService?.on('closed', ({ channelId }: { channelId: string }) => responder.closeRoom(channelId));
-  // A deleted DM takes the same close path as an archived or deleted room.
-  services.dmChannelService.on('closed', ({ channelId }: DmClosedEvent) => responder.closeRoom(channelId));
   const proposalFlow = new ChatVoteProposalFlow({
     channelService: services.channelService,
     roomService: chatRoomService,
@@ -73,7 +69,7 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
         message.visibility === 'public' &&
         message.authorKind === 'user' &&
         message.role === 'user' &&
-        (channel.kind === 'dm' || chatRoomService?.get(channel.id)?.archivedAt === null)
+        chatRoomService?.get(channel.id)?.archivedAt === null
       ) {
         void responder.handle(message, channel).catch((err: unknown) => {
           tryGetLogger()?.error({
@@ -106,7 +102,7 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
   return responder;
 }
 
-export function createChatStreamBridge(services: ChatServices, responder: DmAutoResponder): StreamBridge {
+export function createChatStreamBridge(services: ChatServices, responder: RoomAutoResponder): StreamBridge {
   const bridge = new StreamBridge();
   bridge.connect({
     messages: services.messageService,

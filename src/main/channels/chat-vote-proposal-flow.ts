@@ -21,7 +21,7 @@ export interface ChatVoteProposalFlowDeps {
  * AI vote proposals (spec 2026-10-21 unified-vote 6-1): every `[##question]`
  * in a public AI message of an open chat room becomes one proposal the user
  * may open as a vote. Nothing else makes proposals: user messages, whispers
- * and whisper replies, DMs and system rows are skipped, and vote calls store
+ * and whisper replies and system rows are skipped, and vote calls store
  * no messages. Proposals are never part of any model input (6-2).
  *
  * Runs inside the message listener registered before the stream bridge

@@ -1,8 +1,4 @@
-import {
-  setChannelMemberServiceAccessor,
-  setChannelServiceAccessor,
-  setDmChannelServiceAccessor,
-} from '../ipc/handlers/channel-handler';
+import { setChannelMemberServiceAccessor } from '../ipc/handlers/channel-handler';
 import { setArenaRootServiceAccessor } from '../ipc/handlers/arena-root-handler';
 import { setChannelSummaryRepositoryAccessor } from '../ipc/handlers/channel-summary-handler';
 import { setLoggerAccessor } from '../log/logger-accessor';
@@ -17,7 +13,7 @@ import { setUserWhisperServiceAccessor } from '../ipc/handlers/chat-user-whisper
 import { ChatPassService } from '../channels/chat-pass-service';
 import { UserWhisperService } from '../channels/user-whisper-service';
 import { providerRegistry } from '../providers/registry';
-import type { DmAutoResponder } from '../channels/dm-auto-responder';
+import type { RoomAutoResponder } from '../channels/room-auto-responder';
 import {
   setChatRoomInviteServiceAccessor, setChatRoomServiceAccessor, setDefaultRoomServiceAccessor,
 } from '../ipc/handlers/room-handler';
@@ -34,7 +30,7 @@ export function wireChatAccessors(
   services: ChatServices,
   logger: ReturnType<typeof createLogger>,
   streamBridge: StreamBridge,
-  responder: Pick<DmAutoResponder, 'hasActiveRound' | 'activeRoundChannelIds' | 'replyToUserWhisper'>,
+  responder: Pick<RoomAutoResponder, 'hasActiveRound' | 'activeRoundChannelIds' | 'replyToUserWhisper'>,
 ): void {
   const userWhisperService = new UserWhisperService({
     channels: services.channelService, rooms: services.chatRoomService,
@@ -47,9 +43,7 @@ export function wireChatAccessors(
   });
   setLoggerAccessor(() => logger);
   setArenaRootServiceAccessor(() => services.arenaRoot);
-  setChannelServiceAccessor(() => services.channelService);
   setChannelSummaryRepositoryAccessor(() => services.channelSummaryRepository);
-  setDmChannelServiceAccessor(() => services.dmChannelService);
   setChannelMemberServiceAccessor(() => services.memberProfileService);
   setMessageServiceAccessor(() => services.messageService);
   setChatPassServiceAccessor(() => chatPassService);

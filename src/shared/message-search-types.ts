@@ -22,7 +22,7 @@ import type { MessageSearchResult } from './message-types';
  */
 export interface MessageSearchHit extends MessageSearchResult {
   channelName: string;
-  /** 채널이 project 에 속하면 그 project 이름, DM 이면 null. */
+  /** 채널이 project 에 속하면 그 project 이름, 채팅방처럼 project 가 없으면 null. */
   projectName: string | null;
   /** FTS5 `snippet()` 출력 — `<mark>` HTML 태그가 섞인 원문 조각. */
   snippet: string;
@@ -34,7 +34,7 @@ export interface MessageSearchResponse {
 }
 
 /**
- * 입력의 `limit` 생략 시 서버가 적용하는 기본값. SSM 이 아닌 단순 검색
+ * 입력의 `limit` 생략 시 서버가 적용하는 기본값. 사람이 보는 단순 검색
  * 이므로 상대적으로 후하게 잡는다(최대 500).
  */
 export const DEFAULT_MESSAGE_SEARCH_LIMIT = 50;

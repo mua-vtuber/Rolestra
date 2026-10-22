@@ -38,7 +38,6 @@ const channelRows = new Map<string, Channel>([
   ['room', channel('room', 'user')],
   ['archived', channel('archived', 'user')],
   ['readonly', channel('readonly', 'user', null, true)],
-  ['dm', channel('dm', 'dm')],
   ['project', channel('project', 'user', 'old-project')],
 ]);
 const channels = { get: (id: string) => channelRows.get(id) ?? null };
@@ -134,7 +133,7 @@ describe('room vote IPC boundary (spec 2026-10-21 unified-vote 12-3)', () => {
     }
   });
 
-  it.each(['general', 'dm', 'project', 'missing'])('rejects every vote request for %s', async (room) => {
+  it.each(['general', 'project', 'missing'])('rejects every vote request for %s', async (room) => {
     for (const [name, data] of [...writes(room), ...reads(room)]) {
       await expect(call(name, data)).rejects.toThrow();
     }

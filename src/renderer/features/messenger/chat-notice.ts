@@ -4,7 +4,7 @@
  * sentences: failure notices (`meta.chatError`, `chat-whisper-output.ts`) and
  * silence notices (`meta.chatSilence`: one AI's silence from `chat-room-turns.ts`
  * or its declined reply to a user whisper, spec 2026-10-18 10-4,
- * the all-silent round from `dm-auto-responder.ts`), and the user's pass row
+ * the all-silent round from `room-chat-notices.ts`), and the user's pass row
  * (`meta.chatPass`, spec 2026-10-01 F1), plus user-shared vote results and
  * the invite notice (`meta.chatMemberInvited`, spec 2026-10-20 7-9).
  * Every surface
@@ -33,8 +33,7 @@ export function isQuietChatNotice(message: NoticeFields): boolean {
  * is ordinary speech (the caller then renders its own content).
  * A `provider_error` notice with a known cause (`meta.chatErrorCause`, spec
  * 2026-10-08 F3) reads as that cause's sentence. Without one (older notices
- * included) it keeps the general sentence; only a DM failure notice may add
- * its short masked cause (`meta.chatErrorDetail`) — see `dm-auto-responder.ts`.
+ * included) it keeps the general sentence.
  */
 export function chatNoticeText(
   t: TFunction,
@@ -76,9 +75,5 @@ export function chatNoticeText(
     const causeDetail = message.meta?.chatErrorCauseDetail;
     return failureCauseText(t, cause, typeof causeDetail === 'string' ? causeDetail : null);
   }
-  const failure = t(`messenger.whisper.errors.${chatError}`);
-  const detail = message.meta?.chatErrorDetail;
-  return typeof detail === 'string' && detail.trim()
-    ? t('messenger.whisper.errorWithDetail', { message: failure, detail })
-    : failure;
+  return t(`messenger.whisper.errors.${chatError}`);
 }

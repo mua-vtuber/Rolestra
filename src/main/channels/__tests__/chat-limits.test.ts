@@ -21,13 +21,14 @@ const ALL = [TIME_LITERAL, BYTES_LITERAL, HISTORY_LITERAL];
 
 /** Chat runtime modules that must read the shared limits instead of local copies. */
 const GUARDED: Array<{ file: string; importFrom: string; patterns: RegExp[] }> = [
-  { file: 'channels/dm-auto-responder.ts', importFrom: './chat-limits', patterns: ALL },
+  { file: 'channels/room-turn-provider-call.ts', importFrom: './chat-limits', patterns: ALL },
+  { file: 'channels/room-chat-notices.ts', importFrom: './chat-limits', patterns: ALL },
+  { file: 'channels/room-user-whisper-replies.ts', importFrom: './chat-limits', patterns: ALL },
   { file: 'channels/chat-session-coordinator.ts', importFrom: './chat-limits', patterns: ALL },
   { file: 'channels/chat-whisper-output.ts', importFrom: './chat-limits', patterns: ALL },
   { file: 'meetings/chat-vote-service.ts', importFrom: '../channels/chat-limits', patterns: ALL },
-  // The message service header documents its unrelated page size (50), so only
-  // the whisper byte bound is guarded there.
-  { file: 'channels/message-service.ts', importFrom: './chat-limits', patterns: [BYTES_LITERAL] },
+  // The whisper byte bound of `MessageService` lives in its row builder.
+  { file: 'channels/message-whisper-rows.ts', importFrom: './chat-limits', patterns: ALL },
 ];
 
 describe('chat runtime limits (A7)', () => {

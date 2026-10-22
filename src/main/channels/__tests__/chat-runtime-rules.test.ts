@@ -1,13 +1,13 @@
 /**
  * Runtime chat rules (spec 2026-10-01 F4-6): the "do not mention the runtime
  * environment" rule is added to the persona at call time, so it reaches rooms
- * whose persona snapshot was frozen before the rule existed, DMs and the
- * general channel alike — and never twice.
+ * whose persona snapshot was frozen before the rule existed — and never
+ * twice.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { CHAT_RUNTIME_ENVIRONMENT_RULE } from '../../members/persona-builder';
 import {
-  createChatRuntime, publicReply, reply, type ChatRuntime, type ModelCall,
+  createChatRuntime, publicReply, type ChatRuntime, type ModelCall,
 } from './chat-runtime-harness';
 
 let runtime: ChatRuntime | null = null;
@@ -47,19 +47,5 @@ describe('runtime chat rules (F4-6)', () => {
     await rt.sendUser(room, 'U1');
 
     expect(ruleCount(rt.callsFor('alice')[0])).toBe(1);
-  });
-
-  it('reach DMs too, once', async () => {
-    const rt = runtime = createChatRuntime({ api: ['bob'], cli: ['carol'] });
-    const apiDm = rt.channels.createDm('bob');
-    const cliDm = rt.channels.createDm('carol');
-    rt.script('bob', reply('api answer'));
-    rt.script('carol', reply('cli answer'));
-
-    await rt.sendUser(apiDm, 'hello');
-    await rt.sendUser(cliDm, 'hello');
-
-    expect(ruleCount(rt.callsFor('bob')[0])).toBe(1);
-    expect(ruleCount(rt.callsFor('carol')[0])).toBe(1);
   });
 });

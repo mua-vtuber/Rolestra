@@ -54,9 +54,9 @@ export class SystemRowInModelInputError extends Error {
  * Invite join boundary (spec 2026-10-20 7-3, 7-4). An AI invited into a room
  * after it started sees only that room's rows whose rowid is larger than the
  * boundary stored on its member row (`joined_after_message_rowid`, migration
- * 042). An original member, and any AI that is no member of the channel (a
- * DM), has no row or a NULL boundary, so `COALESCE(..., 0)` keeps its view
- * unchanged.
+ * 042). An original member, and any AI that is no member of the channel
+ * (old pre-removal DM rows), has no row or a NULL boundary, so
+ * `COALESCE(..., 0)` keeps its view unchanged.
  *
  * - The boundary is the global `MAX(messages.rowid)` read in the inviting
  *   transaction, not a time: rowid is AUTOINCREMENT, so every row stored after

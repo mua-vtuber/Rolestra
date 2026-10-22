@@ -44,7 +44,6 @@ export class ChatPassService {
   pass(channelId: string): Message {
     const channel = this.deps.channels.get(channelId);
     if (!channel) throw new Error(`Chat channel not found: ${channelId}`);
-    if (channel.kind === 'dm') throw new ChatPassRejectedError('dm_channel', channelId);
     const room = this.deps.rooms.get(channelId);
     if (channel.projectId !== null || channel.kind !== 'user' || !room) {
       throw new Error(`Chat channel not found: ${channelId}`);

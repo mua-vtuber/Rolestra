@@ -7,16 +7,16 @@
 import type { ChannelRole, ChannelPurpose, HandoffMode } from './channel-role-types';
 import type { PermissionSet } from './permission-set-types';
 
-export type ChannelKind = 'system_general' | 'system_approval' | 'system_minutes' | 'user' | 'dm';
+export type ChannelKind = 'system_general' | 'system_approval' | 'system_minutes' | 'user';
 
 export interface Channel {
   id: string;
-  projectId: string | null; // DM은 null, system_general 도 R12-C 후 null (전역)
+  projectId: string | null; // 채팅방은 null (옛 전역 system_general 행도 null 이었으나 migration 042 가 지움)
   name: string;
   kind: ChannelKind;
   readOnly: boolean;
   createdAt: number;
-  /** R12-C — 부서 매핑. system 채널 / DM / legacy user 는 null. */
+  /** R12-C — 부서 매핑. system 채널 / 채팅방 / legacy user 는 null. */
   role: ChannelRole;
   /** R12-C — 사용자 작성 자유 텍스트. */
   purpose: ChannelPurpose;
@@ -37,7 +37,7 @@ export interface Channel {
   /**
    * R12-W (migration 023) — 채널 권한 5 axis. 회의 turn 페르소나 합성 + CLI argv
    * 2단계 filter 의 권한 source. 부서 채널은 SKILL_CATALOG 정본을 default 로
-   * 받으며 (T3 backfill), system 채널 / DM 은 D2 안전 측 (`fileRead=true, 나머지
+   * 받으며 (T3 backfill), system 채널 / 채팅방은 D2 안전 측 (`fileRead=true, 나머지
    * false`) 으로 시작. 사용자가 채널 설정 모달에서 row 단위로 override 가능.
    */
   permissions: PermissionSet;

@@ -388,8 +388,8 @@ describe('MessageService', () => {
         throw new Error('listener exploded');
       });
       // D2 (2026-09-28): matches the pattern established for
-      // DmChannelService/ChatRoomService close-listener failures
-      // (dm-delete-close.test.ts) — a real StructuredLogger wired via
+      // ChatRoomService close-listener failures
+      // (chat-close-listeners.test.ts) — a real StructuredLogger wired via
       // setLoggerAccessor, plus a console.warn spy to prove the old
       // fallback is gone, not just that the new path exists.
       const logger = new StructuredLogger({ console: false, level: 'debug' });

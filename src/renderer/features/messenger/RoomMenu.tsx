@@ -2,8 +2,7 @@
  * RoomMenu — the ⋯ menu of the room header (spec
  * 2026-10-01-messenger-redesign.md R3-1). It holds the actions that used to
  * sit in the header row: 투표 열기 (writable rooms, spec 2026-10-21 unified-vote 8-1), AI 초대 (an active room,
- * spec 2026-10-20 7-6), 대화 종료·보관 (an active room), 삭제 (an archived room) and DM 삭제 (spec 2026-10-08 F1 —
- * one confirm, no archive step).
+ * spec 2026-10-20 7-6), 대화 종료·보관 (an active room) and 삭제 (an archived room).
  * Each item keeps its earlier test id. With no applicable action the menu
  * button is not drawn.
  */
@@ -20,7 +19,6 @@ export interface RoomMenuActions {
   onInvite?: () => void;
   onArchiveRoom?: () => void;
   onDeleteRoom?: () => void;
-  onDeleteDm?: () => void;
 }
 
 interface MenuItem { testId: string; label: string; run: () => void; danger?: boolean }
@@ -43,9 +41,6 @@ export function roomMenuItems(
   }
   if (channel.isChatRoom && !writable && actions.onDeleteRoom) {
     items.push({ testId: 'room-delete-open', label: t('rooms.delete'), run: actions.onDeleteRoom, danger: true });
-  }
-  if (channel.kind === 'dm' && actions.onDeleteDm) {
-    items.push({ testId: 'chat-delete-dm', label: t('messenger.channelHeader.delete'), run: actions.onDeleteDm, danger: true });
   }
   return items;
 }

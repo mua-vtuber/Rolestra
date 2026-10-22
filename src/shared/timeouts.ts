@@ -32,6 +32,15 @@ export const MODEL_REGISTRY_FETCH_TIMEOUT_MS = 5000;
 export const CLI_DETECTION_TIMEOUT_MS = 5000;
 
 /**
+ * Limit for a detected CLI's `--version` probe in `cli-detect-handler`
+ * (native and inside WSL). Mirrors the previous in-line `10_000`.
+ */
+export const CLI_VERSION_TIMEOUT_MS = 10_000;
+
+/** Limit for a registered CLI's `--version` connection check (`CliProcessManager.check`). */
+export const CLI_VERSION_CHECK_TIMEOUT_MS = 15_000;
+
+/**
  * Abort window for an outbound `/api/tags` (Ollama) probe used by the
  * local-provider warm-up. Mirrors the previous in-line `5000`.
  */

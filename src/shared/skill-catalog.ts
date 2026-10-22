@@ -1,5 +1,5 @@
 /**
- * 스킬 카탈로그 — R12-S 능력 정의 (R12-C2 P3 T17 시점 11 종 = 10 직원 + 1
+ * 스킬 카탈로그 — R12-S 능력 정의 (R12-C2 P3 T17 시점 11 종 = 10 AI + 1
  * 시스템).
  *
  * R12-C2 P3 T17 갱신: 옛 단일 'review' 가 *주관 평가* / *객관 + 목적 통합* 두
@@ -15,7 +15,7 @@
  * agestra plugin (4.13.0) 의 agent 들이 reference — 하되 한국어 + Rolestra
  * 메타포 (회사 / 부서 / 직원) 로 재작성.
  *
- * 본 카탈로그 = default. 사용자가 직원 편집 모달에서 능력별로 prompt 를
+ * 본 카탈로그 = default. 사용자가 옛 AI 편집 모달에서 능력별로 prompt 를
  * customize 하면 providers.skill_overrides 에 저장 — SkillService 가
  * lookup 시 override 우선.
  */
@@ -231,7 +231,7 @@ export function getSkillTemplate(id: SkillId): SkillTemplate {
   return tpl;
 }
 
-/** UI chip 용 9 직원 능력만 (system 제외). */
+/** UI chip 용 9 AI 능력만 (system 제외). */
 export function listEmployeeRoles(): SkillTemplate[] {
   return Object.values(SKILL_CATALOG).filter(
     (tpl) => tpl.id !== 'meeting-summary',

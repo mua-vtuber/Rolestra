@@ -25,7 +25,6 @@
 
 import { z } from 'zod';
 import type { IpcChannel } from './ipc-types';
-import { dmChannelSchemas } from './ipc/domains/dm-schemas';
 import { PROVIDER_DISPLAY_NAME_MAX_LENGTH } from './provider-types';
 import { MEMBER_CHARACTER_SHEET_MAX_LENGTH } from './member-profile-types';
 import { validateUserNickname } from './user-profile-types';
@@ -35,12 +34,6 @@ import { CHAT_USER_MESSAGE_MAX_CHARS } from './chat-message-limits';
 import {
   CHAT_VOTE_QUESTION_MAX_CHARS, CHAT_VOTE_USER_REASON_MAX_CHARS, CHAT_VOTE_VALUES,
 } from './chat-vote-types';
-
-export {
-  dmChannelSchemas,
-  dmCreateSchema,
-  dmListSchema,
-} from './ipc/domains/dm-schemas';
 
 /** Safe key pattern — alphanumeric, hyphens, underscores, dots. */
 const safeKeyPattern = /^[a-zA-Z0-9_.-]{1,128}$/;
@@ -229,8 +222,6 @@ export const v3ChannelSchemas = {
   'user:set-nickname': z.strictObject({
     nickname: z.string().refine((value) => validateUserNickname(value).ok).nullable(),
   }),
-  'channel:list': z.object({ projectId: z.null() }),
-  'channel:delete': z.object({ id: z.string().min(1).max(128) }),
   'channel:list-members': z.object({ channelId: z.string().min(1).max(128) }),
   'channel:list-summaries': z.undefined(),
   'channel:mark-read': z.object({
@@ -250,7 +241,6 @@ export const v3ChannelSchemas = {
     participants: chatRoomParticipantsSchema,
   }),
   'room:ensure-default': z.object({ language: z.enum(APP_LOCALES) }),
-  ...dmChannelSchemas,
   'message:append': messageAppendSchema,
   'message:list-by-channel': z.object({
     channelId: z.string().min(1).max(128),

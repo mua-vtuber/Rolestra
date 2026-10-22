@@ -11,7 +11,7 @@
  * approval card and respond via the CLI's stdin.
  */
 
-import type { CliRuntimeConfig } from './cli-provider';
+import type { CliRuntimeConfig } from './cli-runtime-config';
 import { cliFailureFrom } from './cli-failure-patterns';
 import { ClaudeCodePermissionParser, type ParsedCliPermissionRequest } from './cli-permission-parser';
 

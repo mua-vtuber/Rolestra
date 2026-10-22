@@ -37,10 +37,9 @@ describe('chat list filters and order', () => {
   const lobby = summary({ channelId: 'lobby', kind: 'room', name: '로비', lastActivityAt: 20 });
   const room = summary({ channelId: 'room', kind: 'room', name: '새벽 감성 토크', lastActivityAt: 30 });
   const archived = summary({ channelId: 'old', kind: 'room', name: '마피아 연습방', archivedAt: 5, lastActivityAt: 40 });
-  const dm = summary({ channelId: 'dm', kind: 'dm', participants: [LUNA], lastActivityAt: 10 });
-  const all = [lobby, room, archived, dm];
+  const all = [lobby, room, archived];
 
-  it('hides legacy DMs from every filter and keeps the archive separate', () => {
+  it('keeps the archive separate from the active rooms', () => {
     expect(all.filter((s) => matchesFilter(s, 'all')).map((s) => s.channelId)).toEqual(['lobby', 'room']);
     expect(all.filter((s) => matchesFilter(s, 'rooms')).map((s) => s.channelId)).toEqual(['lobby', 'room']);
     expect(all.filter((s) => matchesFilter(s, 'archive')).map((s) => s.channelId)).toEqual(['old']);
@@ -55,25 +54,21 @@ describe('chat list filters and order', () => {
     const withMessage = { ...room, lastMessage: last({}) };
     expect(visibleRows(t, [lobby, withMessage], 'all', '감성').map((s) => s.channelId)).toEqual(['room']);
     expect(visibleRows(t, [lobby, withMessage], 'all', '별 보러').map((s) => s.channelId)).toEqual(['room']);
-    expect(visibleRows(t, [{ ...dm, lastMessage: last({}) }], 'all', '별 보러')).toEqual([]);
+    expect(visibleRows(t, [lobby], 'all', '별 보러')).toEqual([]);
   });
 });
 
 describe('chat list labels', () => {
-  it('names a DM by its AI and a room by its name', () => {
-    expect(conversationLabel(t, summary({ channelId: 'd', kind: 'dm', participants: [LUNA] }))).toBe('루나');
-    expect(conversationLabel(t, summary({ channelId: 'd', kind: 'dm' }))).toBe('삭제된 AI');
-    expect(conversationLabel(t, summary({ channelId: 'r', kind: 'room', name: '새벽 감성 토크' }))).toBe('새벽 감성 토크');
+  it('names a room by its name', () => {
+    expect(conversationLabel(summary({ channelId: 'r', kind: 'room', name: '새벽 감성 토크' }))).toBe('새벽 감성 토크');
   });
 
-  it('previews "이름: 내용" in rooms, plain text in a DM, "나: …" for the user', () => {
+  it('previews "이름: 내용" in rooms and "나: …" for the user', () => {
     const room = summary({ channelId: 'r', kind: 'room', participants: [LUNA, HAERANG] });
     expect(previewText(t, { ...room, lastMessage: last({ authorId: 'ai-haerang', content: '오늘 바다 바람 좋았어' }) }))
       .toBe('해랑: 오늘 바다 바람 좋았어');
     expect(previewText(t, { ...room, lastMessage: last({ authorId: 'user', authorKind: 'user', role: 'user', content: '안녕' }) }))
       .toBe('나: 안녕');
-    const dm = summary({ channelId: 'd', kind: 'dm', participants: [LUNA] });
-    expect(previewText(t, { ...dm, lastMessage: last({}) })).toBe('내일 밤에 별 보러 갈래?');
     expect(previewText(t, room)).toBe('아직 메시지가 없습니다');
   });
 

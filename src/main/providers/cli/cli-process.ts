@@ -2,23 +2,27 @@
  * CLI process manager — spawns, kills, and manages child processes.
  *
  * Handles persistent subprocess lifecycle and stderr rate-limit detection.
+ * Children are started with `spawn` (structured args, no shell; `detached`
+ * off Windows so each leads a process group) and always stopped as a whole
+ * tree through `kill-process-tree.ts`.
  * Windows command resolution (cmd.exe / pwsh.exe / wsl.exe wrappers) lives in
  * `windows-command.ts` — the single copy shared with cli-spawn.ts and the
  * cli-detect IPC handler.
  */
 
-import { execFile, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import type { ConnectionFailure } from '../../../shared/connection-failure-types';
 import * as fs from 'node:fs';
-import type { CliRuntimeConfig } from './cli-provider';
+import type { CliRuntimeConfig } from './cli-runtime-config';
 import type { AbsolutePath } from '../../../shared/absolute-path';
 import { normalizeAbsolute } from '../../files/absolute-path-node';
 import type { CliSessionState } from './cli-session-state';
-import { KILL_GRACE_PERIOD_MS } from '../../../shared/timeouts';
 import { resolveWindowsCommand } from './windows-command';
 import { cliFailureFrom, cliSpawnFailure } from './cli-failure-patterns';
+import { cliSpawnDetached, hasExited, killProcessTree } from './kill-process-tree';
+import { execWithTreeTimeout } from './exec-with-tree-timeout';
+import { CLI_VERSION_CHECK_TIMEOUT_MS } from '../../../shared/timeouts';
 
-const MAX_BUFFER_BYTES = 50 * 1024 * 1024; // 50 MB
 
 /**
  * spawn 직전 마지막 관문 — cwd 가 실제로 존재하는 디렉터리인지 확인한다.
@@ -62,46 +66,40 @@ export class CliProcessManager {
    * is a failed check: a cmd.exe / WSL wrapper can start even when the
    * command behind it is missing or broken.
    */
-  check(config: CliRuntimeConfig): Promise<ConnectionFailure | null> {
-    return new Promise<ConnectionFailure | null>((resolve) => {
-      const { resolvedCommand, resolvedArgs, windowsVerbatimArguments } = resolveWindowsCommand(
-        config.command,
-        ['--version'],
-        { wslDistro: config.wslDistro },
-      );
-      console.log(`[cli:ping] exec: ${resolvedCommand} ${resolvedArgs.join(' ')}`);
-      execFile(
-        resolvedCommand,
-        resolvedArgs,
-        { shell: false, windowsVerbatimArguments, timeout: 15_000 },
-        (error, _stdout, stderr) => {
-          if (!error) {
-            console.log(`[cli:ping] success: ${config.command}`);
-            resolve(null);
-            return;
-          }
-          const errno = (error as NodeJS.ErrnoException).code;
-          const detail = `code=${String(errno)}, killed=${error.killed}, signal=${String(error.signal)}`;
-          console.warn(`[cli:ping] error: ${config.command} — ${detail}`, stderr?.trim());
-          // Spawn failure: ENOENT = not found, any other code (EACCES, …) = could not run.
-          if (typeof errno === 'string') {
-            resolve({ code: errno === CLI_NOT_FOUND_CODE ? 'cli-not-found' : 'cli-failed', detail: errno });
-            return;
-          }
-          if (error.killed) { resolve({ code: 'timeout', detail: null }); return; }
-          resolve({
-            code: 'cli-failed',
-            detail: typeof errno === 'number' ? `exit=${errno}`
-              : error.signal ? `signal=${error.signal}` : null,
-          });
-        },
-      );
-    });
+  async check(config: CliRuntimeConfig): Promise<ConnectionFailure | null> {
+    const { resolvedCommand, resolvedArgs, windowsVerbatimArguments } = resolveWindowsCommand(
+      config.command,
+      ['--version'],
+      { wslDistro: config.wslDistro },
+    );
+    console.log(`[cli:ping] exec: ${resolvedCommand} ${resolvedArgs.join(' ')}`);
+    // The limit kills the whole tree: execFile's own timeout would end only
+    // the cmd.exe wrapper of a .cmd shim (see exec-with-tree-timeout.ts).
+    const result = await execWithTreeTimeout(resolvedCommand, resolvedArgs,
+      { windowsVerbatimArguments, timeoutMs: CLI_VERSION_CHECK_TIMEOUT_MS });
+    const { spawnError, exitCode, signal, timedOut } = result;
+    if (!spawnError && !timedOut && exitCode === 0 && signal === null) {
+      console.log(`[cli:ping] success: ${config.command}`);
+      return null;
+    }
+    const errno = spawnError?.code;
+    const detail = `code=${String(errno ?? exitCode)}, signal=${String(signal)}, timedOut=${timedOut}`;
+    console.warn(`[cli:ping] error: ${config.command} — ${detail}`, result.stderr.trim());
+    // Spawn failure: ENOENT = not found, any other code (EACCES, …) = could not run.
+    if (spawnError) {
+      const code = errno ?? 'spawn-error';
+      return { code: code === CLI_NOT_FOUND_CODE ? 'cli-not-found' : 'cli-failed', detail: code };
+    }
+    if (timedOut) return { code: 'timeout', detail: null };
+    return {
+      code: 'cli-failed',
+      detail: exitCode !== null ? `exit=${exitCode}` : signal ? `signal=${signal}` : null,
+    };
   }
 
   /** Spawn the persistent subprocess. */
   spawnPersistent(config: CliRuntimeConfig, sessionState: CliSessionState): Promise<void> {
-    if (this.process && !this.process.killed) {
+    if (this.process && !hasExited(this.process)) {
       return Promise.resolve();
     }
 
@@ -119,17 +117,16 @@ export class CliProcessManager {
           args,
           { wslDistro: config.wslDistro },
         );
-        const child = execFile(
+        const child = spawn(
           resolvedCommand,
           resolvedArgs,
           {
             cwd,
             shell: false,
             windowsVerbatimArguments,
-            maxBuffer: MAX_BUFFER_BYTES,
             windowsHide: true,
+            detached: cliSpawnDetached(),
           },
-          // The callback fires when process exits (for persistent, that is at cooldown)
         );
 
         this.process = child;
@@ -183,34 +180,29 @@ export class CliProcessManager {
       args,
       { wslDistro: config.wslDistro },
     );
-    const child = execFile(
+    const child = spawn(
       resolvedCommand,
       resolvedArgs,
       {
         cwd,
         shell: false,
         windowsVerbatimArguments,
-        maxBuffer: MAX_BUFFER_BYTES,
         windowsHide: true,
+        detached: cliSpawnDetached(),
       },
     );
     return child;
   }
 
-  /** Kill the current subprocess if running. */
-  kill(): void {
+  /**
+   * Kill the current persistent subprocess and everything it started.
+   * Resolves once the tree is gone; rejects (already logged) when it could
+   * not be killed.
+   */
+  async kill(): Promise<void> {
     const proc = this.process;  // capture local reference
     this.process = null;
-    if (!proc || proc.killed) return;
-    let exited = false;
-    // `killed` only means a signal was sent, not that the process exited.
-    const forceKillTimer = setTimeout(() => {
-      if (!exited) proc.kill('SIGKILL');
-    }, KILL_GRACE_PERIOD_MS);
-    proc.on('exit', () => {
-      exited = true;
-      clearTimeout(forceKillTimer);
-    });
-    proc.kill('SIGTERM');
+    if (!proc || hasExited(proc)) return;
+    await killProcessTree(proc);
   }
 }

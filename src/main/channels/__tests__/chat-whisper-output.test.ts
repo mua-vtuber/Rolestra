@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   chatErrorCodeFor, InvalidChatOutputError, isEmptyChatOutput, parsePrivateReplyOutput, parseRoomTurnOutput,
-  directMessageTurnHint, privateReplyHint, roomOutputPersona, roomTurnHint, unwrapSingleJsonFence,
+  privateReplyHint, roomOutputPersona, roomTurnHint, unwrapSingleJsonFence,
   toModelInputMessage, userWhisperReplyHint, whisperThreadReplyHint, userNameHintLine, userRenamedModelLine,
   memberJoinedModelLine,
 } from '../chat-whisper-output';
@@ -150,7 +150,7 @@ describe('room prompts', () => {
     expect(roomTurnHint([{ id: 'bob', name: 'Bob' }])).toContain(cardLine);
     expect(roomTurnHint([{ id: 'bob', name: 'Bob' }], 'pass')).toContain(cardLine);
     for (const hint of [privateReplyHint('Alice'), whisperThreadReplyHint('Alice'), userWhisperReplyHint(),
-      directMessageTurnHint(), roomOutputPersona('Base persona')]) {
+      roomOutputPersona('Base persona')]) {
       expect(hint).not.toContain('[##');
     }
   });
@@ -196,10 +196,6 @@ describe('silence guidance (spec 2026-10-01 F4)', () => {
     expect(hint).toContain('Reply again only if it still needs an answer; otherwise return {"reply":null}.');
     expect(hint).toContain('Do not start a new whisper.');
     expect(hint).not.toContain('whispered to you');
-  });
-
-  it('leaves the DM hint unchanged: a DM always answers', () => {
-    expect(directMessageTurnHint()).toBe('Reply to the user in this direct conversation.');
   });
 });
 

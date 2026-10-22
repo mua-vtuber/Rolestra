@@ -101,8 +101,8 @@ export function handleMemberUpdateProfile(
  * member:rename (F2-1..F2-4) — renames a registered AI.
  *
  * Updates BOTH `providers.display_name` (persistence) and the live
- * registry instance's `displayName` (so general channel / DM / member
- * lists / settings reflect the new name immediately, without waiting for
+ * registry instance's `displayName` (so member lists and settings
+ * reflect the new name immediately, without waiting for
  * an app restart to re-hydrate the registry from the DB). Room snapshots
  * (`chat_room_members.display_name`) are untouched by design — spec §F2-4
  * "이미 만든 채팅방은 스냅샷 이름을 유지한다".

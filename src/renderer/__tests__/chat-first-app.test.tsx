@@ -21,10 +21,8 @@ const defaultRoom = chatChannelForTest({
   id: 'room-default', projectId: null, name: 'Default room',
   kind: 'user', isChatRoom: true, archivedAt: null, readOnly: false, createdAt: 1,
 });
-const dm = chatChannelForTest({
-  id: 'dm-1', projectId: null, name: 'dm:ai-1',
-  kind: 'dm', readOnly: false, createdAt: 2,
-});
+/** A conversation id saved before migration 045 deleted the old DMs; no channel backs it now. */
+const STALE_DM_ID = 'dm-1';
 
 function summary(channel: Channel, kind: ChannelSummary['kind'], participants: ChannelSummary['participants']): ChannelSummary {
   return {
@@ -35,17 +33,15 @@ function summary(channel: Channel, kind: ChannelSummary['kind'], participants: C
 
 const SUMMARIES: ChannelSummary[] = [
   summary(defaultRoom, 'room', []),
-  summary(dm, 'dm', [{ providerId: 'ai-1', displayName: 'AI One' }]),
 ];
 
 function stubBridge(options: {
-  dms?: Channel[] | Promise<Channel[]>;
   rooms?: Channel[] | Promise<Channel[]> | (() => Channel[]);
   summaries?: ChannelSummary[] | (() => ChannelSummary[]);
   ensureDefault?: unknown;
   savedLanguage?: string | Error;
 } = {}) {
-  const invoke = vi.fn(async (channel: string, data?: unknown) => {
+  const invoke = vi.fn(async (channel: string) => {
     switch (channel) {
       case 'config:get-language':
         if (options.savedLanguage instanceof Error) throw options.savedLanguage;
@@ -61,11 +57,6 @@ function stubBridge(options: {
       case 'config:take-startup-diagnostics': return { settingsCorruption: null };
       case 'user:get-nickname': return { nickname: 'Mina', modelName: 'Mina' };
       case 'channel:get-global-general': throw new Error('retired channel');
-      case 'channel:list':
-        return { channels: (data as { projectId: string | null }).projectId === null
-          ? await (options.dms ?? [dm]) : [] };
-      case 'dm:list':
-        return { items: [{ providerId: 'ai-1', providerName: 'AI One', channel: dm, exists: true }] };
       case 'channel:list-members': return { members: [] };
       case 'member:list': return { members: [] };
       case 'message:list-by-channel': return { messages: [] };
@@ -271,15 +262,14 @@ describe('chat-first shell', () => {
       /^(project|queue|meeting|approval|execution|handoff):/.test(channel))).toEqual([]);
   });
 
-  it('replaces a saved legacy DM with the latest room without displaying a DM entry', async () => {
+  it('replaces a saved id of a deleted DM with the latest room', async () => {
     stubBridge();
-    useActiveChannelStore.setState({ globalChannelId: dm.id, selectedScope: 'global' });
+    useActiveChannelStore.setState({ globalChannelId: STALE_DM_ID, selectedScope: 'global' });
     render(<App />);
     await waitFor(() => {
       expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(defaultRoom.id);
     });
     expect(useActiveChannelStore.getState().globalChannelId).toBe(defaultRoom.id);
-    expect(document.querySelector('[data-testid="chat-list-row"][data-kind="dm"]')).toBeNull();
   });
 
   it('falls back from a missing saved DM after authoritative lists load', async () => {
@@ -294,19 +284,19 @@ describe('chat-first shell', () => {
 
   it('switches a saved global channel out of a legacy project scope', async () => {
     stubBridge();
-    useActiveChannelStore.setState({ globalChannelId: dm.id, selectedScope: 'project' });
+    useActiveChannelStore.setState({ globalChannelId: STALE_DM_ID, selectedScope: 'project' });
     render(<App />);
     await waitFor(() => expect(useActiveChannelStore.getState().selectedScope).toBe('global'));
     await waitFor(() => expect(useActiveChannelStore.getState().globalChannelId).toBe(defaultRoom.id));
   });
 
-  it('does not restore a legacy DM saved in the old project slot', async () => {
+  it('does not restore a deleted DM id saved in the old project slot', async () => {
     stubBridge();
     localStorage.setItem('rolestra.activeProject.v1', JSON.stringify({
       state: { activeProjectId: 'legacy-project' }, version: 0,
     }));
     useActiveChannelStore.setState({
-      channelIdByProject: { 'legacy-project': dm.id },
+      channelIdByProject: { 'legacy-project': STALE_DM_ID },
       globalChannelId: null,
       selectedScope: 'project',
     });
@@ -320,7 +310,7 @@ describe('chat-first shell', () => {
     });
   });
 
-  // Follow-up: chat and settings are the only rail entries; legacy DMs stay hidden.
+  // Follow-up: chat and settings are the only rail entries.
   it('shows the chat list and the rail without a top bar', async () => {
     stubBridge();
     render(<App />);

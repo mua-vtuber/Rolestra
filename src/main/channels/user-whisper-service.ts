@@ -38,7 +38,7 @@ export class UserWhisperRejectedError extends Error {
   }
 }
 
-/** The recipient's reply call (`DmAutoResponder.replyToUserWhisper`). It never rejects. */
+/** The recipient's reply call (`RoomAutoResponder.replyToUserWhisper`). It never rejects. */
 export interface UserWhisperResponder {
   replyToUserWhisper(whisper: Message, channel: Channel): Promise<void>;
 }

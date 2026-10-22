@@ -16,7 +16,6 @@
   },
   "chatList": {
     "aria": "대화 목록",
-    "deletedAi": "삭제된 AI",
     "empty": "대화가 없습니다",
     "filter": {
       "all": "전체",
@@ -41,7 +40,6 @@
       "placeholder": "대화와 메시지 검색"
     },
     "tag": {
-      "dm": "[1:1]",
       "room": "[방]"
     },
     "title": "채팅",
@@ -108,23 +106,7 @@
       "whisperWriting": "{{name}} → {{peer}} 귓속말 입력 중…",
       "writing": "{{name}} 입력 중…"
     },
-    "channelDelete": {
-      "body": "\"{{name}}\" 채널을 삭제하시겠습니까?",
-      "bodyDm": "\"{{name}}\" 대화를 닫으시겠습니까?",
-      "cancel": "취소",
-      "errors": {
-        "generic": "채널을 삭제하지 못했습니다.",
-        "notFound": "채널을 찾을 수 없습니다.",
-        "systemProtected": "시스템 채널은 삭제할 수 없습니다."
-      },
-      "irreversibleHint": "메시지는 영구적으로 사라집니다.",
-      "submit": "삭제",
-      "submitDm": "닫기",
-      "title": "채널 삭제",
-      "titleDm": "대화 닫기"
-    },
     "channelHeader": {
-      "delete": "삭제",
       "openVote": "투표 열기"
     },
     "composer": {
@@ -201,7 +183,6 @@
       "buttonLog": "[넘기기]",
       "buttonTitle": "글 없이 AI들에게 대화를 넘깁니다",
       "errors": {
-        "dmChannel": "DM에서는 넘길 수 없습니다.",
         "failed": "넘기지 못했습니다. ({{reason}})",
         "noParticipants": "대화에 참가한 AI가 없어 넘길 수 없습니다.",
         "roomArchived": "보관된 대화에서는 넘길 수 없습니다.",
@@ -283,6 +264,7 @@
         "no_participants": "이 방에 AI 가 없어요",
         "proposal_closed": "이 제안은 이미 처리됐어요",
         "user_name_in_use": "내 이름이 이 방의 AI 이름과 같아 투표를 열 수 없어요. 설정 › 일반에서 내 이름을 바꿔 주세요.",
+        "user_name_invalid": "저장된 내 이름이 규칙에 맞지 않아 투표를 열 수 없어요. 설정 › 일반에서 이름을 다시 저장해 주세요.",
         "vote_running": "이 방에서 진행 중인 투표가 끝나야 새 투표를 열 수 있어요"
       },
       "participantStatus": {
@@ -397,19 +379,10 @@
     "popover": {
       "actions": {
         "edit": "편집",
-        "reconnect": "연락해보기",
-        "startDm": "DM 시작",
-        "toggleOffline": "외근",
-        "toggleOnline": "출근"
+        "reconnect": "연락해보기"
       },
       "errors": {
-        "dmFailed": "DM 채널 생성 실패",
-        "reconnectFailed": "재연결에 실패했습니다",
-        "toggleFailed": "출근 상태 변경 실패"
-      },
-      "fields": {
-        "expertise": "전문분야",
-        "personality": "성격"
+        "reconnectFailed": "재연결에 실패했습니다"
       },
       "reconnecting": "연결 시도 중…"
     }
@@ -510,7 +483,6 @@
   },
   "room": {
     "header": {
-      "dm": "1:1 대화",
       "info": "방 정보",
       "members_one": "{{names}} · AI {{count}}명",
       "members_other": "{{names}} · AI {{count}}명",
@@ -555,6 +527,8 @@
     },
     "loading": "캐릭터를 불러오는 중입니다.",
     "loadingHistory": "이전 대화를 불러오는 중…",
+    "membersLoadFailed": "AI 목록을 불러오지 못했어요: {{message}}",
+    "membersRetry": "다시 불러오기",
     "name": "채팅방 이름",
     "noMembers": "먼저 AI를 연결해주세요.",
     "olderMessages": "이전 대화 더 보기",

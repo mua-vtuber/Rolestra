@@ -160,8 +160,8 @@ export interface ChatCliSessionOptions {
 /**
  * Spawn and permission context for a single CLI provider request.
  *
- * 두 갈래로 나뉜다 (R12-X T4). 프로젝트가 없는 호출 (DM, 회의록 요약,
- * 메모리 reflection) 은 프로젝트 정책 필드를 *가질 수 없다* — 옛 단일
+ * 두 갈래로 나뉜다 (R12-X T4). 프로젝트가 없는 호출 (채팅방·투표, 옛 회의록
+ * 요약·메모리 reflection) 은 프로젝트 정책 필드를 *가질 수 없다* — 옛 단일
  * interface 는 그런 호출자에게 `projectKind: 'new'` 같은 값을 지어내도록
  * 강요했고, 그렇게 지어낸 값이 CLI 권한 플래그 계산에 그대로 들어갔다.
  *
@@ -194,9 +194,8 @@ export interface ProjectCliWorkspaceContext {
    *
    * `null` 은 "채널 권한으로 좁히지 않는다" 는 뜻이다. 회의 turn 은
    * 반드시 실제 set 을 넘겨야 한다 — 넘기지 않으면 사용자가 채널 설정에서
-   * 끈 도구가 그대로 CLI 에 붙는다. 프로젝트 DM 은 채널 row 의 권한을
-   * 그대로 넘기고, 회의록 정리 / 메모리 reflection 처럼 채널이 없는
-   * 호출만 null 을 쓴다.
+   * 끈 도구가 그대로 CLI 에 붙는다 (옛 업무 자동화 앱 기준: 회의록 정리 /
+   * 메모리 reflection 처럼 채널이 없는 호출만 null 을 썼다).
    */
   permissions: PermissionSet | null;
 }
@@ -234,7 +233,7 @@ export interface ProviderInfo {
   capabilities: ProviderCapability[];
   status: ProviderStatus;
   config: ProviderConfig;
-  /** R12-S: 직원에게 부여된 능력 (다중 가능, 빈 배열 = 어떤 부서도 못 들어감). */
+  /** R12-S: AI 에게 부여된 능력 (옛 부서 기능, 다중 가능, 빈 배열 = 어떤 부서도 못 들어감). */
   roles: RoleId[];
   /** R12-S: 능력별 사용자 customize prompt — null = 카탈로그 default.
    *  Partial — 일부 role 만 override 한 경우 나머지는 카탈로그 default. */

@@ -64,7 +64,7 @@ export type StreamChatActivityPayload = {
 
 /**
  * 바퀴 진행 여부 (QA M1). main 응답기가 그 대화에 처리 중이거나 기다리는 바퀴
- * (DM 은 답장)를 갖는 동안 `active: true`, 마지막 것이 끝나면 `false` 다. 방이
+ * 를 갖는 동안 `active: true`, 마지막 것이 끝나면 `false` 다. 방이
  * 닫히면 그 순간 `false` 가 된다. 차례 사이에도 켜져 있으므로 넘기기 버튼이 이
  * 값으로 비활성을 판단한다. 저장하지 않는다. 화면을 새로 띄우면
  * `chat:list-active-rounds` 로 현재 값을 다시 읽는다.

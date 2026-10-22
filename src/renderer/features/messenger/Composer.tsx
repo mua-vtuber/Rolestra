@@ -14,7 +14,7 @@
  * - send 실패 시 입력 유지 + 원인 문구를 inline 표면.
  *
  * User whispers (rooms only — `whisperCandidates` null turns them off, so
- * "@" stays plain text in the general channel and DMs). The chip, the "@"
+ * "@" stays plain text in a read-only conversation). The chip, the "@"
  * list and the block rule live in `useComposerWhisper`; this component maps
  * keys onto them:
  * - list open: arrows move, Enter/Tab pick (never send), Escape closes it.
@@ -71,8 +71,8 @@ export interface ComposerProps {
   actions?: ReactNode;
   /**
    * The room's whisper recipients (spec 2026-10-18 10-1): ready, loading or
-   * failed. Null or absent turns whisper input off (general channel, DM,
-   * read-only). Never pass null for an open room — "@" would go public.
+   * failed. Null or absent turns whisper input off (a read-only
+   * conversation). Never pass null for an open room — "@" would go public.
    */
   whisperCandidates?: WhisperCandidatesState | null;
   className?: string;

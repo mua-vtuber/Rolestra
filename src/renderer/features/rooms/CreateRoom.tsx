@@ -12,7 +12,9 @@ interface Props { open: boolean; onOpenChange: (open: boolean) => void; onCreate
 
 export function CreateRoom({ open, onOpenChange, onCreated }: Props): ReactElement {
   const { t } = useTranslation();
-  const { members } = useMembers();
+  // A failed AI list read shows its cause and a retry; it is never left looking
+  // like a load that is still running.
+  const { members, error: membersError, refresh: refreshMembers } = useMembers();
   const [name, setName] = useState('');
   const [participants, setParticipants] = useState<Record<string, ParticipantDraft>>({});
   const [pending, setPending] = useState(false);
@@ -59,7 +61,16 @@ export function CreateRoom({ open, onOpenChange, onCreated }: Props): ReactEleme
           </label>
           <fieldset className="mt-4 space-y-3" disabled={pending}>
             <legend className="mb-2 text-sm font-semibold">{t('rooms.participants')}</legend>
-            {members === null ? <p className="text-xs text-fg-muted">{t('rooms.loading')}</p> : !members.length ? (
+            {membersError !== null ? (
+              <div data-testid="room-create-load-failed" role="alert" className="mb-2 text-sm text-danger-text">
+                <p>{t('rooms.membersLoadFailed', { message: membersError.message })}</p>
+                <button type="button" data-testid="room-create-load-retry" onClick={() => { void refreshMembers(); }}
+                  className="mt-1 text-xs text-brand-text hover:underline">
+                  {t('rooms.membersRetry')}
+                </button>
+              </div>
+            ) : null}
+            {members === null ? (membersError === null ? <p className="text-xs text-fg-muted">{t('rooms.loading')}</p> : null) : !members.length ? (
               <p className="text-xs text-fg-muted">{t('rooms.noMembers')}</p>
             ) : (
               <ParticipantPicker testIdPrefix="room" disabled={pending} value={participants} onChange={setParticipants}

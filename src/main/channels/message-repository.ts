@@ -11,15 +11,8 @@
  *   - Expose INSERT / list / search primitives the {@link MessageService}
  *     composes. No event emission or business rules live here.
  *
- * FTS5 semantics — `rank` / `bm25` sign convention:
- *   The project sticks with `bm25(messages_fts)` (explicit call) rather
- *   than the virtual `rank` column. SQLite's `bm25()` returns NEGATIVE
- *   doubles where **more negative ⇒ better match**. That is, the ordering
- *   "most relevant first" is `ORDER BY bm25(messages_fts) ASC` (ascending
- *   on the negative number is "smaller ⇒ better"). This matches the
- *   comment on `MessageSearchResult.rank` in shared/message-types.ts
- *   ("작을수록 정밀, bm25 음수값"). Do not mix the two conventions — the
- *   repository is the only place the ordering clause is written.
+ * FTS5 search and its `bm25` sign convention live in
+ *   `message-search-queries.ts`; row mapping in `message-row-mapping.ts`.
  *
  * FTS5 triggers (see 005-messages.ts) keep `messages_fts` in sync with
  * base-table writes. The repository therefore NEVER writes to
@@ -38,107 +31,27 @@ import type Database from 'better-sqlite3';
 import type {
   Message,
   MessageAuthorKind,
-  MessageMeta,
-  MessageRole,
   MessageSearchResult,
   RecentMessage,
   MessageViewer,
 } from '../../shared/message-types';
 import type { MessageSearchHit } from '../../shared/message-search-types';
-import {
-  MESSAGE_SEARCH_SNIPPET_CONTEXT,
-} from '../../shared/message-search-types';
 import { RECENT_MESSAGE_EXCERPT_LEN } from '../../shared/constants';
 import { messageVisibilitySql } from './message-visibility';
-import { storedWhisperDetails, type StoredWhisperColumns } from './whisper-row';
+import { clampLimit, rowToMessage, type MessageRow } from './message-row-mapping';
+import {
+  searchMessages, searchMessagesWithContext, type SearchOptions,
+} from './message-search-queries';
 
-/** Snake-case row shape as returned by better-sqlite3. */
-interface MessageRow extends StoredWhisperColumns {
-  id: string;
-  channel_id: string;
-  meeting_id: string | null;
-  author_id: string;
-  author_kind: MessageAuthorKind;
-  role: MessageRole;
-  content: string;
-  meta_json: string | null;
-  created_at: number;
-  visibility: 'public' | 'whisper';
-}
-
-/** Row shape for the search query that joins `bm25()` as `rank`. */
-interface MessageSearchRow extends MessageRow {
-  rank: number;
-}
-
-function parseMeta(raw: string | null): MessageMeta | null {
-  if (raw === null) return null;
-  // Triggers or manual inserts could put malformed JSON here, but migration
-  // 005 has no default and the service always writes via JSON.stringify, so
-  // a parse failure is a bug worth surfacing loudly.
-  return JSON.parse(raw) as MessageMeta;
-}
-
-function rowToMessage(row: MessageRow): Message {
-  const whisper = row.visibility === 'whisper' ? storedWhisperDetails(row) : undefined;
-  return {
-    id: row.id,
-    channelId: row.channel_id,
-    meetingId: row.meeting_id,
-    authorId: row.author_id,
-    authorKind: row.author_kind,
-    role: row.role,
-    content: row.content,
-    meta: parseMeta(row.meta_json),
-    createdAt: row.created_at,
-    visibility: row.visibility,
-    ...(whisper ? { whisper } : {}),
-  };
-}
-
-function rowToSearchResult(row: MessageSearchRow): MessageSearchResult {
-  return { ...rowToMessage(row), rank: row.rank };
-}
-
-/** Row shape for `searchWithContext` — adds snippet + channel/project names. */
-interface MessageSearchHitRow extends MessageSearchRow {
-  snippet: string;
-  channel_name: string;
-  project_name: string | null;
-}
-
-function rowToSearchHit(row: MessageSearchHitRow): MessageSearchHit {
-  return {
-    ...rowToSearchResult(row),
-    snippet: row.snippet,
-    channelName: row.channel_name,
-    projectName: row.project_name,
-  };
-}
-
-/**
- * Code-only pass and shared-vote notices are not searchable conversation
- * text. They still appear in the channel list and model input. Applied to every
- * search query next to the visibility policy.
- */
-const SEARCHABLE_ROW_SQL = `NOT (m.author_kind = 'user' AND (
-  json_extract(m.meta_json, '$.chatPass') IS NOT NULL OR json_extract(m.meta_json, '$.chatVoteResult') IS NOT NULL))`;
-
-/**
- * A conversation of the chat app (alias `c` = channels): a projectless chat
- * room. Legacy DMs, legacy general-channel rows and work-era project
- * channels stay out of chat search, before the result limit is applied.
- */
-const CHAT_CHANNEL_SQL = `(c.project_id IS NULL AND c.kind = 'user' AND
-  EXISTS (SELECT 1 FROM chat_rooms r WHERE r.channel_id = c.id))`;
+export {
+  MESSAGE_SEARCH_DEFAULT_LIMIT, MESSAGE_SEARCH_MAX_LIMIT, type SearchOptions,
+} from './message-search-queries';
 
 /** Maximum rows either list/search will ever return. Matches the spec's UX cap. */
 export const MESSAGE_LIST_MAX_LIMIT = 200;
 export const MESSAGE_LIST_DEFAULT_LIMIT = 50;
-export const MESSAGE_SEARCH_MAX_LIMIT = 100;
-export const MESSAGE_SEARCH_DEFAULT_LIMIT = 30;
 
-/** R4 dashboard RecentWidget — limits for `listRecent`. */
+/** Limits for `listRecent` (written for the removed R4 dashboard widget). */
 export const RECENT_MESSAGE_DEFAULT_LIMIT = 10;
 export const RECENT_MESSAGE_MAX_LIMIT = 50;
 
@@ -149,15 +62,6 @@ export interface ListByChannelOptions {
   before?: number;
   /** Stable exclusive cursor, including rows sharing the same createdAt. */
   beforeMessageId?: string;
-}
-
-export interface SearchOptions {
-  channelId?: string;
-  projectId?: string;
-  /** Only current chat conversations: projectless rooms (`CHAT_CHANNEL_SQL`). */
-  chatsOnly?: boolean;
-  /** Maximum rows to return. Clamped to `[1, MESSAGE_SEARCH_MAX_LIMIT]`. */
-  limit?: number;
 }
 
 export class MessageRepository {
@@ -281,188 +185,21 @@ export class MessageRepository {
   }
 
   /**
-   * Full-text searches messages via FTS5 `MATCH`. See the file header for
-   * the bm25 sign convention.
-   *
-   * Scope filters:
-   *   - `channelId` only      → `m.channel_id = ?`
-   *   - `projectId` only      → JOIN `channels` and filter `c.project_id = ?`
-   *   - neither               → global search
-   *
-   * Callers of the service layer guarantee `channelId` and `projectId`
-   * are mutually exclusive; the repository does not re-check.
-   *
-   * The FTS5 query is passed verbatim to SQLite so callers can use the
-   * full FTS5 syntax (quoted phrases, AND/OR/NOT, `foo*` prefix, column
-   * filters). Syntax errors surface as `SQLITE_ERROR` and are translated
-   * to `InvalidQueryError` by the service.
+   * Full-text searches messages via FTS5 `MATCH`; see
+   * `message-search-queries.ts` for the scopes and the bm25 convention.
    */
   search(query: string, opts: SearchOptions = {}, viewer?: MessageViewer): MessageSearchResult[] {
-    const visibility = messageVisibilitySql('m', viewer);
-    const limit = clampLimit(
-      opts.limit,
-      MESSAGE_SEARCH_DEFAULT_LIMIT,
-      MESSAGE_SEARCH_MAX_LIMIT,
-    );
+    return searchMessages(this.db, query, opts, viewer);
+  }
 
-    // Channel scope — single JOIN, index on `messages(channel_id, ...)`.
-    if (opts.channelId !== undefined) {
-      const rows = this.db
-        .prepare(
-          `SELECT m.*,
-                  bm25(messages_fts) AS rank
-           FROM messages m
-           JOIN messages_fts ON m.rowid = messages_fts.rowid
-           WHERE messages_fts MATCH ?
-             AND m.channel_id = ?
-             AND ${visibility.predicate}
-             AND ${SEARCHABLE_ROW_SQL}
-           ORDER BY rank ASC
-           LIMIT ?`,
-        )
-        .all(query, opts.channelId, ...visibility.params, limit) as MessageSearchRow[];
-      return rows.map(rowToSearchResult);
-    }
-
-    // Project scope — join `channels` so we can filter by `project_id`.
-    if (opts.projectId !== undefined) {
-      const rows = this.db
-        .prepare(
-          `SELECT m.*,
-                  bm25(messages_fts) AS rank
-           FROM messages m
-           JOIN messages_fts ON m.rowid = messages_fts.rowid
-           JOIN channels c ON m.channel_id = c.id
-           WHERE messages_fts MATCH ?
-             AND c.project_id = ?
-             AND ${visibility.predicate}
-             AND ${SEARCHABLE_ROW_SQL}
-           ORDER BY rank ASC
-           LIMIT ?`,
-        )
-        .all(query, opts.projectId, ...visibility.params, limit) as MessageSearchRow[];
-      return rows.map(rowToSearchResult);
-    }
-
-    // Global search — no scope filter.
-    const rows = this.db
-      .prepare(
-        `SELECT m.*,
-                bm25(messages_fts) AS rank
-         FROM messages m
-         JOIN messages_fts ON m.rowid = messages_fts.rowid
-         WHERE messages_fts MATCH ?
-           AND ${visibility.predicate}
-           AND ${SEARCHABLE_ROW_SQL}
-         ORDER BY rank ASC
-         LIMIT ?`,
-      )
-      .all(query, ...visibility.params, limit) as MessageSearchRow[];
-    return rows.map(rowToSearchResult);
+  /** `search()` with snippet + channel/project names (`searchMessagesWithContext`). */
+  searchWithContext(query: string, opts: SearchOptions = {}, viewer?: MessageViewer): MessageSearchHit[] {
+    return searchMessagesWithContext(this.db, query, opts, viewer);
   }
 
   /**
-   * R10-Task2: `search()` 확장판 — JOIN 으로 channel 이름 / project 이름을
-   * 가져오고, FTS5 `snippet()` 로 `<mark>` 가 삽입된 짧은 문맥을 함께 반환한다.
-   *
-   * `snippet()` 인수 요약:
-   *   - column_idx=0 → `messages_fts.content` 단일 컬럼 인덱스.
-   *   - start_tag=`<mark>` / end_tag=`</mark>` → UI 가 CSS 로 하이라이트.
-   *   - ellipsis=`…` → 잘린 경우 양 끝 표시.
-   *   - tokens=MESSAGE_SEARCH_SNIPPET_CONTEXT → 매치 양쪽 토큰 수.
-   *
-   * LEFT JOIN projects 를 쓰는 이유: DM 채널(project_id IS NULL)도 검색 결과에
-   * 섞일 수 있다. DM 의 경우 project_name=null 이 내려가고 UI 가 "DM" 라벨을
-   * 대신 보인다.
-   */
-  searchWithContext(
-    query: string,
-    opts: SearchOptions = {},
-    viewer?: MessageViewer,
-  ): MessageSearchHit[] {
-    const visibility = messageVisibilitySql('m', viewer);
-    const limit = clampLimit(
-      opts.limit,
-      MESSAGE_SEARCH_DEFAULT_LIMIT,
-      MESSAGE_SEARCH_MAX_LIMIT,
-    );
-    const snippetCtx = MESSAGE_SEARCH_SNIPPET_CONTEXT;
-
-    const projection = `
-      SELECT m.*,
-             bm25(messages_fts) AS rank,
-             snippet(messages_fts, 0, '<mark>', '</mark>', '…', ${snippetCtx}) AS snippet,
-             c.name AS channel_name,
-             p.name AS project_name
-    `;
-    const joins = `
-      FROM messages m
-      JOIN messages_fts ON m.rowid = messages_fts.rowid
-      JOIN channels c ON m.channel_id = c.id
-      LEFT JOIN projects p ON c.project_id = p.id
-    `;
-
-    if (opts.channelId !== undefined) {
-      const rows = this.db
-        .prepare(
-          `${projection} ${joins}
-           WHERE messages_fts MATCH ?
-             AND m.channel_id = ?
-             AND ${visibility.predicate}
-             AND ${SEARCHABLE_ROW_SQL}
-           ORDER BY rank ASC
-           LIMIT ?`,
-        )
-        .all(query, opts.channelId, ...visibility.params, limit) as MessageSearchHitRow[];
-      return rows.map(rowToSearchHit);
-    }
-
-    if (opts.chatsOnly === true) {
-      const rows = this.db
-        .prepare(
-          `${projection} ${joins}
-           WHERE messages_fts MATCH ?
-             AND ${CHAT_CHANNEL_SQL}
-             AND ${visibility.predicate}
-             AND ${SEARCHABLE_ROW_SQL}
-           ORDER BY rank ASC
-           LIMIT ?`,
-        )
-        .all(query, ...visibility.params, limit) as MessageSearchHitRow[];
-      return rows.map(rowToSearchHit);
-    }
-
-    if (opts.projectId !== undefined) {
-      const rows = this.db
-        .prepare(
-          `${projection} ${joins}
-           WHERE messages_fts MATCH ?
-             AND c.project_id = ?
-             AND ${visibility.predicate}
-             AND ${SEARCHABLE_ROW_SQL}
-           ORDER BY rank ASC
-           LIMIT ?`,
-        )
-        .all(query, opts.projectId, ...visibility.params, limit) as MessageSearchHitRow[];
-      return rows.map(rowToSearchHit);
-    }
-
-    const rows = this.db
-      .prepare(
-        `${projection} ${joins}
-         WHERE messages_fts MATCH ?
-           AND ${visibility.predicate}
-           AND ${SEARCHABLE_ROW_SQL}
-         ORDER BY rank ASC
-         LIMIT ?`,
-      )
-      .all(query, ...visibility.params, limit) as MessageSearchHitRow[];
-    return rows.map(rowToSearchHit);
-  }
-
-  /**
-   * Returns the last N messages across all channels for the R4 dashboard
-   * RecentWidget (spec §7.5). Joins `messages` with `channels` (for the
+   * Returns the last N messages across all channels (written for the
+   * removed R4 dashboard widget, spec §7.5). Joins `messages` with `channels` (for the
    * channel name) and LEFT-joins `providers` (for the member sender's
    * `display_name`). Content is truncated to `RECENT_MESSAGE_EXCERPT_LEN`
    * at the SQL layer via `substr` so we don't ship multi-kB rows across
@@ -552,23 +289,4 @@ export class MessageRepository {
       };
     });
   }
-}
-
-/**
- * Clamps an optional user-supplied limit to `[1, max]`, falling back to
- * `defaultValue` when the caller omits it. Centralised so both list and
- * search share the exact same semantics (non-integer / negative /
- * oversized values all collapse to a safe number).
- */
-function clampLimit(
-  raw: number | undefined,
-  defaultValue: number,
-  max: number,
-): number {
-  if (raw === undefined) return defaultValue;
-  if (!Number.isFinite(raw)) return defaultValue;
-  const n = Math.floor(raw);
-  if (n < 1) return 1;
-  if (n > max) return max;
-  return n;
 }

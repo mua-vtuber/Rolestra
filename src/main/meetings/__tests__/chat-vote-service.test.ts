@@ -14,6 +14,7 @@ import { createChatRuntime, type ChatRuntime } from '../../channels/__tests__/ch
 import {
   setupVoteRoom, settle, stalled, held, type HistoryRow, type MockResponse,
 } from './chat-vote-fixtures';
+import { InvalidUserNicknameSettingError } from '../../user-profile/model-user-name';
 
 const opened: Database.Database[] = [];
 afterEach(() => { for (const db of opened.splice(0)) if (db.open) db.close(); });
@@ -64,6 +65,15 @@ describe('chat vote runtime', () => {
     const { service, calls, open, count, userName } = setup();
     userName.current = ' b ';
     expect(() => open()).toThrow('vote_open_rejected:user_name_in_use');
+    expect(service.listVotes('room')).toEqual([]);
+    expect(count('opinion')).toBe(0);
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses to open a vote with its own code while the stored nickname is broken', () => {
+    const { service, calls, open, count, userName } = setup();
+    userName.read = () => { throw new InvalidUserNicknameSettingError(); };
+    expect(() => open()).toThrow('vote_open_rejected:user_name_invalid');
     expect(service.listVotes('room')).toEqual([]);
     expect(count('opinion')).toBe(0);
     expect(calls).toEqual([]);
@@ -349,6 +359,15 @@ describe('restarting an interrupted vote (spec 2026-10-21 §1)', () => {
     new ChatVoteRepository(ctx.db).interruptRunning();
     return { ...ctx, first };
   }
+
+  it('refuses a restart with its own code while the stored nickname is broken, keeping the interrupted vote', async () => {
+    const { service, calls, first, userName } = interrupted();
+    await settle();
+    userName.read = () => { throw new InvalidUserNicknameSettingError(); };
+    expect(() => service.restartVote(first.questionId)).toThrow('vote_open_rejected:user_name_invalid');
+    expect(service.listVotes('room').map((vote) => [vote.id, vote.status])).toEqual([[first.id, 'interrupted']]);
+    expect(calls).toEqual([]);
+  });
 
   it('replaces the interrupted record with a fresh run over the current members', async () => {
     const { service, db, calls, first, count } = interrupted();

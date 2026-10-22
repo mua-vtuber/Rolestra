@@ -210,24 +210,6 @@ describe('SystemMessage — sanitized group errors', () => {
     expect(screen.getByTestId('system-message-body').textContent).toBe('AI 응답에 실패했습니다.');
   });
 
-  it('adds the short DM cause after the translated failure text', () => {
-    void i18next.changeLanguage('ko');
-    renderWithTheme('tactical', <SystemMessage message={makeSystemMessage({
-      authorId: 'p-claude', authorKind: 'member', content: 'provider_error',
-      meta: { chatError: 'provider_error', chatErrorDetail: 'rate limited' },
-    })} />);
-    expect(screen.getByTestId('system-message-body').textContent)
-      .toBe('AI 응답에 실패했습니다. (원인: rate limited)');
-    cleanup();
-    void i18next.changeLanguage('en');
-    renderWithTheme('tactical', <SystemMessage message={makeSystemMessage({
-      authorId: 'p-claude', authorKind: 'member', content: 'provider_error',
-      meta: { chatError: 'provider_error', chatErrorDetail: 'rate limited' },
-    })} />);
-    expect(screen.getByTestId('system-message-body').textContent)
-      .toBe('An AI response failed. (Cause: rate limited)');
-    void i18next.changeLanguage('ko');
-  });
 });
 
 describe('SystemMessage — silence notices (W4)', () => {

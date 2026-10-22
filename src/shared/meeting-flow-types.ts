@@ -1,11 +1,16 @@
 /**
- * MeetingFlow types — R12-C2 T10a 회의 진행 phase + 직원 응답 zod schema.
+ * MeetingFlow types — R12-C2 T10a 회의 진행 phase + AI 응답 zod schema.
+ *
+ * 전환 이전(업무 자동화 앱) 기록이다. 회의 엔진, OpinionService, 회의 진행
+ * 화면(SsmBox 등)은 2026-09 채팅 전환 때 모두 지워졌고, 지금 이 파일을 읽는
+ * 곳은 `constants.ts` 의 옛 phase 상수뿐이다. 아래 설명은 그때의 설계를
+ * 기록으로 남긴 것이며 현재 동작의 근거가 아니다.
  *
  * 옛 12 단계 SSM 모델 (`OPINION_GATHERING` / `OPINION_TALLY` / `AGREEMENT_VOTE`
  * / `REVISION_NEGOTIATION` / `WORK_DISCUSSING` / `EXECUTING` / ...) 폐기. 새
  * 5 + 2.5 단계 모델 (spec §5):
  *
- *   1.  gather                    직원 의견 제시
+ *   1.  gather                    AI 의견 제시
  *   2.  tally                     시스템 취합 + 화면 ID 부여 (no-network)
  *   2'. awaiting_user_pick        사용자 카드 선택 + 자유 코멘트 입력 대기 (idea, §5.1)
  *   2.5 quick_vote                일괄 동의 투표 — 만장일치 시 자유 토론 skip (풀세트)
@@ -14,7 +19,7 @@
  *   6.  handoff                   인계 — handoff_mode='auto' 즉시 / 'check' Notification
  *
  * 디자인 부서 (R12-C2 T16) 추가 phase 2 종 — 풀세트 회의 사이/후 단계:
- *   *.  assigning_designated_task 시스템→지정 직원 단일 turn 지시 (개별 task)
+ *   *.  assigning_designated_task 시스템→지정 AI 단일 turn 지시 (개별 task)
  *                                 step 1 (UX 와이어프레임 작성) /
  *                                 step 5 (UI 와이어프레임 수정) /
  *                                 step 6 (UI HTML/CSS 작성) 진입 시
@@ -36,9 +41,9 @@
  *  - §5.1  아이디어 부서 D-B-Light + USER_PICK (T15)
  *  - §5.2  디자인 부서 7 단계 — 와이어프레임 5 + 디자인 2 (T16, R12-C2)
  *  - §11.14 channels.max_rounds (회의 종료 조건)
- *  - §11.18 직원 응답 JSON schema 4 종
- *  - §11.18.7 awaiting_user_pick 은 직원 응답 X (사용자 IPC 입력만)
- *  - §11.18.9 assigning_designated_task / generating_snapshot 직원 응답 분기 (T16)
+ *  - §11.18 AI 응답 JSON schema 4 종
+ *  - §11.18.7 awaiting_user_pick 은 AI 응답 X (사용자 IPC 입력만)
+ *  - §11.18.9 assigning_designated_task / generating_snapshot AI 응답 분기 (T16)
  */
 
 import { z } from 'zod';
@@ -54,15 +59,15 @@ import { z } from 'zod';
  * — 컬럼 자체는 유지, 값만 교체).
  *
  * `awaiting_user_pick` (T15 land) 은 idea-workflow 만 진입하는 사용자 입력
- * 대기 phase — 직원 응답 X (PHASE_RESPONSE_SCHEMAS 미매핑) / 사용자 IPC
+ * 대기 phase — AI 응답 X (PHASE_RESPONSE_SCHEMAS 미매핑) / 사용자 IPC
  * `meetings:idea-finalize-selection` 응답 시 compose_minutes 로 전이.
  *
  * `assigning_designated_task` (T16 land) 는 design-workflow 의 시스템→지정
- * 직원 단일 turn 지시 phase — 풀세트 회의 사이의 step 1/5/6. 직원 응답 1 회
+ * AI 단일 turn 지시 phase — 풀세트 회의 사이의 step 1/5/6. AI 응답 1 회
  * 받아 root opinion 으로 등록 후 다음 phase 진입. spec §11.18.9 별도 schema.
  *
  * `generating_snapshot` (T16 land) 는 design-workflow step 7 (UI HTML/CSS)
- * 풀세트 회의 합의 직후, handoff 직전 Playwright PNG 생성 phase. 직원 응답
+ * 풀세트 회의 합의 직후, handoff 직전 Playwright PNG 생성 phase. AI 응답
  * X — 시스템 내부 작업 (Electron BrowserWindow off-screen render).
  */
 export type MeetingPhase =
@@ -146,7 +151,7 @@ export function isMeetingPhase(value: string): value is MeetingPhase {
  * fallback. 사용자가 채널 설정에서 명시적으로 무제한 (NULL) 또는 다른 정수
  * 입력 가능 — 본 상수는 *코드 fallback* 일 뿐.
  *
- * 라운드 1 회 = step 3 (자유 토론) 안에서 진행 의견 1 개에 대해 직원 N 명이
+ * 라운드 1 회 = step 3 (자유 토론) 안에서 진행 의견 1 개에 대해 AI N 명이
  * 한 바퀴 돌며 동의/반대/수정 응답한 묶음. 의견 1 개 합의되면 다음 의견으로
  * 넘어가고 라운드 카운터 리셋.
  */
@@ -154,8 +159,8 @@ export const MEETING_DEFAULT_MAX_ROUNDS = 5;
 
 /**
  * 의견 트리 깊이 cap — `ITEM_001` (depth 0) → `ITEM_001_01` (depth 1) →
- * `ITEM_001_01_01` (depth 2) 까지 3 레벨. 본 상수는 spec §5 + OpinionService
- * (이미 land) 의 `OPINION_DEPTH_CAP` 과 정합 — 본 파일에서는 참조용.
+ * `ITEM_001_01_01` (depth 2) 까지 3 레벨. 본 상수는 spec §5 + 옛 OpinionService
+ * (삭제됨) 의 `OPINION_DEPTH_CAP` 과 정합 — 본 파일에서는 참조용.
  */
 export const MEETING_OPINION_DEPTH_CAP = 3;
 
@@ -166,7 +171,7 @@ export const MEETING_OPINION_DEPTH_CAP = 3;
  *
  * 사용자 결정 (2026-05-04, ① 결정): 새 신호 추가 + 옛 `stream:meeting-state-
  * changed` 도 *값만* 새 phase 문자열로 dispatch (schema 호환). 새 신호는 prev
- * phase + round 정보를 풍부하게 — P3 SsmBox 가 본 신호 구독으로 마이그레이션.
+ * phase + round 정보를 풍부하게 담는다 (옛 회의 화면의 구독 대상이었다).
  *
  * 옛 `stream:meeting-state-changed` (StreamMeetingStateChangedPayload) 는
  * `state: string` 만 들어 있어 prev / round 정보 X — 본 신호로 대체된다.
@@ -186,18 +191,18 @@ export interface StreamMeetingPhaseChangedPayload {
   round: number;
   /**
    * free_discussion phase 안 진행 중 의견의 *화면 ID* (예 `ITEM_002`). 다른
-   * phase 에서는 null. P3 SsmBox 가 어떤 카드 highlight 할지 결정.
+   * phase 에서는 null. 옛 회의 화면이 어떤 카드를 강조할지 정하는 데 썼다.
    */
   currentOpinionScreenId: string | null;
 }
 
-// ── 직원 응답 zod schema (§11.18.2 / .4 / .5 — 4 종 중 자유 markdown 모더레이터 응답 제외) ─────
+// ── AI 응답 zod schema (§11.18.2 / .4 / .5 — 4 종 중 자유 markdown 모더레이터 응답 제외) ─────
 
 /**
  * §11.18.2 — step 1 의견 제시.
  *
  * 한 응답 안에 여러 opinions 가능 (모두 같은 label 공유). 빈 배열 허용
- * (직원이 "의견 없음" 응답 — orchestrator 가 0 row insert 하고 계속).
+ * (AI 가 "의견 없음" 응답 — orchestrator 가 0 row insert 하고 계속).
  *
  * truncate 금지 — schema 자체에 길이 제약 X. 모더레이터 회의록의 truncate
  * 검사는 MeetingMinutesService 책임.
@@ -222,7 +227,7 @@ export type Step1OpinionGatherSchemaType = z.infer<
  * §11.18.4 — step 2.5 일괄 동의 투표.
  *
  * `target_id` 는 화면 ID (`ITEM_NNN`). 시스템이 screen→UUID 매핑 후 vote row
- * 생성. 빈 배열은 허용 X — 투표 단계인데 0 표 응답은 직원 오류로 보고 caller
+ * 생성. 빈 배열은 허용 X — 투표 단계인데 0 표 응답은 AI 오류로 보고 caller
  * 가 1 회 재요청 + 2 회 실패 시 skip.
  */
 export const Step25QuickVoteSchema = z.object({
@@ -248,7 +253,7 @@ export type Step25QuickVoteSchemaType = z.infer<typeof Step25QuickVoteSchema>;
  * 둘 다 빈 배열은 허용 X — 자유 토론 단계인데 vote 0 + addition 0 은 무응답
  * 으로 caller 가 1 회 재요청 + 2 회 실패 시 skip.
  *
- * 깊이 cap 검증은 OpinionService.freeDiscussionRound 가 throw — schema 자체
+ * 깊이 cap 검증은 옛 OpinionService.freeDiscussionRound 가 throw — schema 자체
  * 는 parent_id 형식만 검증.
  */
 export const Step3FreeDiscussionSchema = z
@@ -286,16 +291,16 @@ export type Step3FreeDiscussionSchemaType = z.infer<
 // ── §11.18.9 — assigning_designated_task (T16, design-workflow) ─────────
 
 /**
- * §11.18.9 — design-workflow 의 시스템→지정 직원 단일 turn 지시 응답.
+ * §11.18.9 — design-workflow 의 시스템→지정 AI 단일 turn 지시 응답.
  *
  * 응답 구조는 §11.18.2 (step 1 의견 제시) 와 *동일* — `opinions` 배열에 단일
- * root 의견 1 건. 시스템이 단일 직원 (designated worker) 에게 단일 prompt 로
- * 지시 → 그 직원의 단일 turn 응답을 root opinion 으로 등록. 따라서 schema 본체
+ * root 의견 1 건. 시스템이 단일 AI (designated worker) 에게 단일 prompt 로
+ * 지시 → 그 AI 의 단일 turn 응답을 root opinion 으로 등록. 따라서 schema 본체
  * 도 `Step1OpinionGatherSchema` 와 동일 — alias 로 export 해 spec 참조 명확화
  * + 향후 분기 필요 시 (예: 와이어프레임용 `wireframe_text` 필드 추가) 본 alias
  * 만 교체하면 됨.
  *
- * 빈 opinions 배열 허용 (직원 "거부" 응답 — orchestrator 가 1 회 재요청 +
+ * 빈 opinions 배열 허용 (AI "거부" 응답 — orchestrator 가 1 회 재요청 +
  * 2 회 실패 시 회의 abort, idea/full-set 의 의견-없음 분기와 다름).
  */
 export const Step6DesignedTaskSchema = Step1OpinionGatherSchema;
@@ -307,9 +312,9 @@ export type Step6DesignedTaskSchemaType = z.infer<
 /**
  * design-workflow assigning_designated_task phase 의 sub-kind.
  *
- *   - `wireframe_drafting`     step 1 — UX 직원이 와이어프레임 초안 작성
- *   - `wireframe_revision`     step 5 — UI 직원이 와이어프레임 합의 반영 수정
- *   - `design_implementation`  step 6 — UI 직원이 HTML/CSS 작성
+ *   - `wireframe_drafting`     step 1 — UX AI 가 와이어프레임 초안 작성
+ *   - `wireframe_revision`     step 5 — UI AI 가 와이어프레임 합의 반영 수정
+ *   - `design_implementation`  step 6 — UI AI 가 HTML/CSS 작성
  *
  * orchestrator (T16b land 시) 가 phase 진입 시 sub-kind 별 prompt template
  * 분기 + designated worker capability (`design.ux` / `design.ui`) 분기에 사용.
@@ -334,15 +339,15 @@ export function isDesignedTaskKind(value: string): value is DesignedTaskKind {
   );
 }
 
-// ── Phase 별 직원 응답 schema 매핑 ────────────────────────────────────
+// ── Phase 별 AI 응답 schema 매핑 ────────────────────────────────────
 
 /**
  * Phase ↔ schema 매핑. turn-executor 가 `requestTurn(phase)` 시 어느 schema
  * 로 검증할지 결정. compose_minutes / handoff / tally / generating_snapshot /
- * awaiting_user_pick / aborted / done 은 직원 응답 X — schema 없음 (null).
+ * awaiting_user_pick / aborted / done 은 AI 응답 X — schema 없음 (null).
  *
  * `assigning_designated_task` 는 Step6DesignedTaskSchema (= Step1과 alias) 로
- * 검증 — 시스템→직원 단일 지시 응답이 의견 #N root 형태로 들어옴.
+ * 검증 — 시스템→AI 단일 지시 응답이 의견 #N root 형태로 들어옴.
  */
 export const PHASE_RESPONSE_SCHEMAS = {
   gather: Step1OpinionGatherSchema,
@@ -355,11 +360,11 @@ export const PHASE_RESPONSE_SCHEMAS = {
 
 /**
  * turn-executor 가 1 회 호출당 반환하는 결과. caller (orchestrator) 가 모든
- * participant 응답 모은 후 OpinionService 호출.
+ * participant 응답 모은 후 옛 OpinionService 를 호출했다.
  *
- * `skipped: true` 는 spec §11.18.7 의 "2 회 실패 시 직원 응답 skip + 다음
- * 직원 진행" 분기 — 회의 자체는 멈추지 않는다. caller 는 skipped 응답을
- * OpinionService 호출 입력에서 제외.
+ * `skipped: true` 는 spec §11.18.7 의 "2 회 실패 시 AI 응답 skip + 다음
+ * AI 진행" 분기 — 회의 자체는 멈추지 않는다. caller 는 skipped 응답을
+ * 옛 OpinionService 호출 입력에서 제외했다.
  */
 export type MeetingTurnResult<T> =
   | {

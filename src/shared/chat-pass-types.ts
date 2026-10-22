@@ -3,12 +3,11 @@
  * 코드를 오류 메시지에 담아 던지고, 화면은 `messenger.pass.errors.<code>` 번역으로
  * 보인다.
  *
- * - `dm_channel`: DM 은 항상 답하므로 넘기기가 없다.
  * - `room_archived`: 보관됐거나 읽기 전용이거나 보관 처리 중인 대화.
  * - `round_running`: 그 대화에 도는 바퀴나 기다리는 바퀴가 있다.
  * - `no_participants`: 참가 AI 가 없어 넘겨도 아무도 말할 수 없다.
  */
-const CHAT_PASS_REJECTION_CODES = ['dm_channel', 'room_archived', 'round_running', 'no_participants'] as const;
+const CHAT_PASS_REJECTION_CODES = ['room_archived', 'round_running', 'no_participants'] as const;
 export type ChatPassRejectionCode = (typeof CHAT_PASS_REJECTION_CODES)[number];
 
 /** 거절 오류 메시지의 머리말. IPC 를 건너며 앞에 다른 글이 붙어도 찾을 수 있다. */

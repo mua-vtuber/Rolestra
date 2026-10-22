@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Channel } from '../../../shared/channel-types';
 import type { ChatRoom } from '../../../shared/chat-room-types';
-import {
-  requireChatChannel,
-  requireChatVoteChannel,
-  requireDeletableDm,
-} from '../chat-channel-boundary';
+import { requireChatChannel, requireChatVoteChannel } from '../chat-channel-boundary';
 
 const channels = new Map<string, Channel>([
   ['general', { id: 'general', kind: 'system_general', projectId: null } as Channel],
-  ['dm', { id: 'dm', kind: 'dm', projectId: null } as Channel],
+  ['dm', { id: 'dm', kind: 'dm', projectId: null } as unknown as Channel],
   ['room', { id: 'room', kind: 'user', projectId: null, readOnly: false } as Channel],
   ['work', { id: 'work', kind: 'user', projectId: 'legacy-project' } as Channel],
 ]);
@@ -19,8 +15,7 @@ const rooms = {
 };
 
 describe('live chat IPC channel boundary', () => {
-  it('allows DMs and projectless chat rooms', () => {
-    expect(requireChatChannel(lookup, 'dm').kind).toBe('dm');
+  it('allows projectless chat rooms', () => {
     expect(requireChatChannel(lookup, 'room', rooms)).toMatchObject({ id: 'room', isChatRoom: true });
     expect(() => requireChatVoteChannel(lookup, 'room', rooms, true)).not.toThrow();
   });
@@ -29,7 +24,6 @@ describe('live chat IPC channel boundary', () => {
     expect(() => requireChatChannel(lookup, 'general')).toThrow('Chat channel not found: general');
     expect(() => requireChatChannel(lookup, 'general', rooms)).toThrow('Chat channel not found: general');
     expect(() => requireChatVoteChannel(lookup, 'general', rooms)).toThrow('Chat channel not found: general');
-    expect(() => requireDeletableDm(lookup, 'general')).toThrow();
   });
 
   it('rejects archived work channels, room rows without a room record and missing IDs', () => {
@@ -39,11 +33,8 @@ describe('live chat IPC channel boundary', () => {
     expect(() => requireChatVoteChannel(lookup, 'dm', rooms)).toThrow('Chat channel not found: dm');
   });
 
-  it('lets channel:delete take a DM only', () => {
-    expect(() => requireDeletableDm(lookup, 'dm')).not.toThrow();
-    // Rooms are deleted through room:delete.
-    expect(() => requireDeletableDm(lookup, 'room')).toThrow('Chat channel not found: room');
-    expect(() => requireDeletableDm(lookup, 'work')).toThrow('Chat channel not found: work');
-    expect(() => requireDeletableDm(lookup, 'missing')).toThrow('Chat channel not found: missing');
+  it('rejects a leftover DM row (spec 2026-10-22 dm-removal)', () => {
+    expect(() => requireChatChannel(lookup, 'dm')).toThrow('Chat channel not found: dm');
+    expect(() => requireChatChannel(lookup, 'dm', rooms)).toThrow('Chat channel not found: dm');
   });
 });

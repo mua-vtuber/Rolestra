@@ -5,11 +5,10 @@ import { asAbsolutePath } from '../../../shared/absolute-path';
 import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
 import type { BaseProvider } from '../../providers/provider-interface';
 import { ChatCliSessionMissingError } from '../../providers/cli/cli-provider';
-import { CliPromptBuilder } from '../../providers/cli/cli-prompt-builder';
 import { ChatSessionRepository } from '../chat-session-repository';
 import { ChatSessionCoordinator } from '../chat-session-coordinator';
 import { SystemRowInModelInputError } from '../message-visibility';
-import { directMessageTurnHint, roomOutputPersona } from '../chat-whisper-output';
+import { roomOutputPersona } from '../chat-whisper-output';
 
 const INSTRUCTIONS_DIR = asAbsolutePath('C:/app-data/chat-cli-instructions', 'coordinator test');
 
@@ -141,6 +140,31 @@ describe('ChatSessionCoordinator', () => {
     expect(resumedBy).toEqual({ alice: [null, 'session-alice'], 'alice-2': [null, 'session-alice-2'] });
   });
 
+  it('cools every clone of a closing room down even when one cooldown fails (QA M1)', async () => {
+    const twin = { ...provider, id: 'alice-2', displayName: 'Alice 2' } as unknown as BaseProvider;
+    const cooldowns: Record<string, ReturnType<typeof vi.fn>> = {};
+    const factory = vi.fn((source: BaseProvider) => {
+      let session: string | null = null;
+      cooldowns[source.id] = vi.fn(async () => {
+        if (source.id === 'alice') throw new Error('taskkill: access denied');
+      });
+      return {
+        streamCompletion: vi.fn(async function* () { session = `session-${source.id}`; yield 'reply'; }),
+        getChatSessionId: () => session,
+        resetConversationContext: vi.fn(() => { session = null; }),
+        cooldown: cooldowns[source.id],
+      } as never;
+    });
+    const rooms = new ChatSessionCoordinator(repo, INSTRUCTIONS_DIR, factory);
+    insert('first-user', 'room-a', 'user', 'user');
+    const replyAs = (id: string) => (content: string) => insert(`close-reply-${id}:${content}`, 'room-a', id, 'assistant');
+    await rooms.respond({ ...turn('room-a'), appendReply: replyAs('alice') });
+    await rooms.respond({ ...turn('room-a'), provider: twin, appendReply: replyAs('alice-2') });
+    await expect(rooms.closeRoom('room-a')).rejects.toThrow('taskkill: access denied');
+    expect(cooldowns.alice).toHaveBeenCalledTimes(1);
+    expect(cooldowns['alice-2']).toHaveBeenCalledTimes(1);
+  });
+
   it('resumes with all unseen speakers and persists the last input cursor', async () => {
     insert('first-user', 'room-a', 'user', 'user');
     await coordinator.respond(turn('room-a'));
@@ -251,27 +275,6 @@ describe('ChatSessionCoordinator', () => {
     expect(calls[1]).toEqual({ messages: [], resumed: 'session-a', hint: 'Choose one room response: public JSON',
       instructionsDir: INSTRUCTIONS_DIR });
     expect(repo.load('room-a', 'alice')?.lastMessageId).toBe('second-user');
-  });
-
-  it('D2: a resumed DM turn with no unseen input carries the DM hint, not the room hint', async () => {
-    insert('first-user', 'dm-a', 'user', 'user');
-    insert('second-user', 'dm-a', 'user', 'user');
-    const dmHint = directMessageTurnHint();
-    const first = coordinator.respond(turn('dm-a', dmHint));
-    const second = coordinator.respond(turn('dm-a', dmHint));
-    expect(await first).toBe('reply');
-    expect(await second).toBe('reply');
-    expect(calls).toHaveLength(2);
-    expect(calls[1]).toEqual({ messages: [], resumed: 'session-a', hint: dmHint, instructionsDir: INSTRUCTIONS_DIR });
-    // The hint itself never claims "room" activity for a DM.
-    expect(dmHint).not.toContain('room');
-    expect(dmHint).not.toContain('new visible activity');
-    // And the prompt actually sent to the CLI for that empty-input resume
-    // uses the shared neutral wording, never the old room-only phrasing.
-    const prompt = new CliPromptBuilder().buildChatDeltaPrompt([], dmHint);
-    expect(prompt).not.toContain('new visible activity');
-    expect(prompt).not.toContain('room');
-    expect(prompt).toContain('Nothing new has been said since your last turn.');
   });
 
   it('skips a private reply turn that has no unseen input', async () => {

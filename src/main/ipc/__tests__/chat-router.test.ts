@@ -17,7 +17,6 @@ vi.mock('electron', () => ({
 import { registerIpcHandlers, unregisterIpcHandlers } from '../router';
 import { setChatPassServiceAccessor } from '../handlers/chat-pass-handler';
 import { setChatRoundStateAccessor } from '../handlers/chat-round-handler';
-import { setDmChannelServiceAccessor } from '../handlers/channel-handler';
 import { setUserWhisperServiceAccessor } from '../handlers/chat-user-whisper-handler';
 import { setChatRoomInviteServiceAccessor, setDefaultRoomServiceAccessor } from '../handlers/room-handler';
 import { CHAT_ROOM_MAX_PARTICIPANTS } from '../../../shared/chat-room-types';
@@ -40,7 +39,7 @@ import { UserWhisperService } from '../../channels/user-whisper-service';
 const channels = {
   get: (id: string) => ({
     id,
-    kind: id === 'general' ? 'system_general' : id === 'dm' ? 'dm' : 'user',
+    kind: id === 'general' ? 'system_general' : 'user',
   }) as Channel,
 };
 /** Vote rooms: `work-question` belongs to a work channel, anything else has no vote. */
@@ -65,7 +64,7 @@ describe('live chat IPC registrations', () => {
     registerIpcHandlers(channels, votes);
     expect([...registered.keys()].sort()).toEqual([...LIVE_IPC_CHANNELS].sort());
     for (const channel of [
-      'dm:create', 'message:append',
+      'message:append',
       'provider:add', 'config:set-secret', 'vote:submitBallot', 'room:invite', 'room:ensure-default',
     ]) {
       expect(registered.has(channel)).toBe(true);
@@ -79,9 +78,10 @@ describe('live chat IPC registrations', () => {
     }
   });
 
-  it('no longer registers the retired general channel IPC', () => {
+  it('no longer registers the retired general channel and DM IPC', () => {
     registerIpcHandlers(channels, votes);
-    for (const name of ['channel:get-global-general', 'channel:archive-conversation']) {
+    for (const name of ['channel:get-global-general', 'channel:archive-conversation',
+      'dm:list', 'dm:create', 'channel:list', 'channel:delete']) {
       expect(registered.has(name)).toBe(false);
       expect((LIVE_IPC_CHANNELS as readonly string[]).includes(name)).toBe(false);
     }
@@ -118,10 +118,6 @@ describe('live chat IPC registrations', () => {
     await expect(append(null, {
       meta, data: { channelId: 'work', content: 'start work' },
     })).rejects.toThrow('Chat channel not found');
-    const remove = registered.get('channel:delete')!;
-    await expect(remove(null, {
-      meta, data: { id: 'work' },
-    })).rejects.toThrow('Chat channel not found');
     const search = registered.get('message:search')!;
     await expect(search(null, {
       meta, data: { query: 'work', scope: { kind: 'project', projectId: 'old-project' } },
@@ -139,22 +135,6 @@ describe('live chat IPC registrations', () => {
     await expect(registered.get('vote:dismissProposal')!(null, {
       meta, data: { proposalId: 'work-proposal' },
     })).rejects.toThrow('Chat channel not found');
-  });
-
-  it('routes channel:delete to the DM service only, and refuses rooms and system_general rows', async () => {
-    const roomLookup = { get: (id: string) => (id === 'room' ? { archivedAt: null } : null) };
-    registerIpcHandlers({
-      get: (id: string) => ({ ...channels.get(id), projectId: null }) as Channel,
-    }, votes, roomLookup as never);
-    const dmDelete = vi.fn();
-    setDmChannelServiceAccessor(() => ({ delete: dmDelete }));
-    const remove = registered.get('channel:delete')!;
-
-    await expect(remove(null, { meta, data: { id: 'dm' } })).resolves.toEqual({ success: true });
-    expect(dmDelete).toHaveBeenCalledWith('dm');
-    await expect(remove(null, { meta, data: { id: 'room' } })).rejects.toThrow('Chat channel not found: room');
-    await expect(remove(null, { meta, data: { id: 'general' } })).rejects.toThrow('Chat channel not found: general');
-    expect(dmDelete).toHaveBeenCalledTimes(1);
   });
 
   it('routes a pass request to the pass service and surfaces its named refusal (spec 2026-10-01 F1)', async () => {
@@ -175,7 +155,6 @@ describe('live chat IPC registrations', () => {
       rounds: { hasActiveRound: () => false },
     }));
     const pass = registered.get('chat:pass-turn')!;
-    await expect(pass(null, { meta, data: { channelId: 'dm' } })).rejects.toThrow('chat_pass_rejected:dm_channel');
     await expect(pass(null, { meta, data: { channelId: 'work' } })).rejects.toThrow('Chat channel not found');
     await expect(pass(null, { meta, data: {} })).rejects.toThrow();
     expect(append).not.toHaveBeenCalled();
@@ -209,8 +188,6 @@ describe('live chat IPC registrations', () => {
     }));
     const whisper = registered.get('chat:send-whisper')!;
     const data = { channelId: 'room', recipientProviderId: 'ai-1', content: 'psst' };
-    await expect(whisper(null, { meta, data: { ...data, channelId: 'dm' } }))
-      .rejects.toThrow('user_whisper_rejected:not_room');
     await expect(whisper(null, { meta, data: { ...data, channelId: 'general' } }))
       .rejects.toThrow('Chat channel not found');
     await expect(whisper(null, { meta, data: { ...data, channelId: 'work' } }))
@@ -268,7 +245,7 @@ describe('live chat IPC registrations', () => {
     vi.stubEnv('NODE_ENV', 'production');
     registerIpcHandlers(channels, votes);
     await expect(registered.get('message:append')!(null, {
-      meta, data: { channelId: 'dm', content: '' },
+      meta, data: { channelId: 'room', content: '' },
     })).rejects.toThrow();
     await expect(registered.get('provider:add')!(null, {
       meta, data: { displayName: 'A', config: { type: 'api', endpoint: 'https://example.com' } },
