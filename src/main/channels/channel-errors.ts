@@ -8,12 +8,12 @@ export class ChannelError extends Error {
   }
 }
 
-/** UNIQUE(project_id, name) violation for non-DM channels. */
+/** UNIQUE(project_id, name) violation. */
 export class DuplicateChannelNameError extends ChannelError {
   constructor(projectId: string | null, name: string) {
     super(
       `channel name "${name}" already exists in ${
-        projectId === null ? 'DM scope' : `project ${projectId}`
+        projectId === null ? 'projectless scope' : `project ${projectId}`
       }`,
     );
     this.name = 'DuplicateChannelNameError';
@@ -36,21 +36,7 @@ export class SystemChannelProtectedError extends ChannelError {
 }
 
 /**
- * Raised by `createDm(providerId)` when a DM already exists for the
- * provider. Enforced at the SQL layer by `idx_dm_unique_per_provider`
- * so this class is the translation of that partial-unique violation.
- */
-export class DuplicateDmError extends ChannelError {
-  constructor(providerId: string) {
-    super(
-      `DM channel for provider "${providerId}" already exists (one DM per provider)`,
-    );
-    this.name = 'DuplicateDmError';
-  }
-}
-
-/**
- * Raised when `addMember` on a non-DM channel is called with a
+ * Raised when `addMember` on a project channel is called with a
  * `(project_id, provider_id)` pair that does not exist in
  * `project_members`. Triggered by the composite FK defined in
  * migration 003-channels.

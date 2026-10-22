@@ -85,28 +85,6 @@ test('the pass button starts a round without user text while the writing indicat
     }
     const search = await invokeInApp(page, 'message:search', { query: 'user', scope: { kind: 'channel', channelId: roomId } });
     expect(search.hits).toEqual([]);
-
-    const { channel: dm } = await invokeInApp(page, 'dm:create', { providerId: alice!.id });
-    await expect(invokeInApp(page, 'chat:pass-turn', { channelId: dm.id }))
-      .rejects.toThrow(/chat_pass_rejected:dm_channel/);
-    // Legacy DM services still handle existing conversations, but neither
-    // the chat list nor its cross-chat search can open them from the UI.
-    await invokeInApp(page, 'message:append', { channelId: dm.id, content: 'CF4_DM_MESSAGE hello privately.' });
-    await expect.poll(async () => {
-      const response = await invokeInApp(page, 'message:list-by-channel', { channelId: dm.id });
-      return response.messages.some((message) => message.content === 'CF4_REPLY_DM_1');
-    }, { timeout: 20_000 }).toBe(true);
-    const legacySearch = await invokeInApp(page, 'message:search', {
-      query: 'CF4_DM_MESSAGE', scope: { kind: 'channel', channelId: dm.id },
-    });
-    expect(legacySearch.hits).toHaveLength(1);
-    const chatSearch = await invokeInApp(page, 'message:search', {
-      query: 'CF4_DM_MESSAGE', scope: { kind: 'chats' },
-    });
-    expect(chatSearch.hits).toEqual([]);
-    await page.reload();
-    await expect(page.getByTestId('thread')).toHaveAttribute('data-channel-id', roomId);
-    await expect(page.locator('[data-testid="chat-list-row"][data-kind="dm"]')).toHaveCount(0);
   } finally {
     if (isolated) await isolated.app.close().catch(() => {});
     await fake.close();

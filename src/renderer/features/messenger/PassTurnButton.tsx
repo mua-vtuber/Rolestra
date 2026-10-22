@@ -2,7 +2,7 @@
  * PassTurnButton — "넘기기" next to the composer input (spec 2026-10-01 F1).
  *
  * Starts one round without user text through the typed `chat:pass-turn`
- * IPC. Shown only in rooms and the general channel (the caller decides) and
+ * IPC. Shown only in open chat rooms (the caller decides) and
  * disabled while that channel's round runs or waits — between turns too
  * (QA M1, `stream:chat-round`) — or a call is queued or writing (F5), or the
  * request is in flight. A refusal from main shows its
@@ -24,7 +24,6 @@ export interface PassTurnButtonProps {
 
 function rejectionText(t: TFunction, code: ChatPassRejectionCode): string {
   switch (code) {
-    case 'dm_channel': return t('messenger.pass.errors.dmChannel');
     case 'room_archived': return t('messenger.pass.errors.roomArchived');
     case 'round_running': return t('messenger.pass.errors.roundRunning');
     case 'no_participants': return t('messenger.pass.errors.noParticipants');

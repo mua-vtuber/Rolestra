@@ -3,7 +3,7 @@ import type { Message } from '../../../shared/message-types';
 import { ChatVoteRepository } from '../../meetings/chat-vote-repository';
 import { ChatVoteProposalFlow } from '../chat-vote-proposal-flow';
 import {
-  createChatRuntime, modelFacingText, privateReply, publicReply, reply, roomTurn, type ChatRuntime,
+  createChatRuntime, modelFacingText, privateReply, publicReply, roomTurn, type ChatRuntime,
 } from './chat-runtime-harness';
 
 const opened: ChatRuntime[] = [];
@@ -47,7 +47,7 @@ describe('AI vote proposals (spec 2026-10-21 unified-vote §6)', () => {
     expect(listed()).toEqual([['X', 'Adopt plan A?']]);
   });
 
-  it('makes nothing from user messages, whispers, whisper replies, DMs and system rows', async () => {
+  it('makes nothing from user messages, whispers, whisper replies and system rows', async () => {
     const { rt, room, listed } = proposalRoom();
     rt.script('x', roomTurn(null, [['y', 'secret [##From a whisper?]']]), privateReply('reply [##From a reply?]'));
     rt.script('y', privateReply('back [##From a reply too?]'), publicReply('plain'));
@@ -55,11 +55,6 @@ describe('AI vote proposals (spec 2026-10-21 unified-vote §6)', () => {
     await rt.sendWhisper(room, 'x', 'hi');
     rt.messages.append({ channelId: room.id, meetingId: null, authorId: 'system', authorKind: 'system',
       role: 'system', content: '[##From a system row?]', meta: { chatError: 'invalid_response' } });
-    const dm = rt.channels.createDm('x');
-    rt.script('x', reply('dm [##From a DM?]'));
-    await rt.responder.handle(rt.messages.append({ channelId: dm.id, meetingId: null, authorId: 'user',
-      authorKind: 'user', role: 'user', content: 'hello' }), dm);
-    expect(rt.observer(dm.id).some((m) => m.content.includes('[##From a DM?]'))).toBe(true);
     const whispers = rt.observer(room.id).filter((m) => m.visibility === 'whisper').map((m) => m.content).join('\n');
     for (const text of ['[##From a whisper?]', '[##From a reply too?]', '[##From a reply?]']) {
       expect(whispers).toContain(text);

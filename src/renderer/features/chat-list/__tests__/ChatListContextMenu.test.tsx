@@ -31,7 +31,7 @@ const RETIRED_GENERAL = chatChannelForTest({
 
 const SUMMARIES: ChannelSummary[] = CHANNELS.map((channel) => ({
   channelId: channel.id, name: channel.name,
-  kind: channel.isChatRoom ? 'room' : 'dm',
+  kind: 'room',
   archivedAt: channel.archivedAt ?? null, participants: [], lastMessage: null,
   lastActivityAt: channel.createdAt, unreadCount: 2,
 }));
@@ -86,7 +86,7 @@ afterEach(() => {
 describe('ChatListColumn context menu', () => {
   it.each(CHANNELS)('offers the same actions as the header for $id', async (channel) => {
     const header = render(<RoomMenu channel={channel} actions={{
-      onOpenVote: vi.fn(), onInvite: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
+      onOpenVote: vi.fn(), onInvite: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(),
     }} />);
     fireEvent.click(screen.getByTestId('room-menu-open'));
     const headerLabels = screen.getAllByRole('menuitem').map((item) => item.textContent);
@@ -166,7 +166,7 @@ describe('ChatListColumn context menu', () => {
 
   it('offers no action for a leftover system_general row', () => {
     const actions = {
-      onOpenVote: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
+      onOpenVote: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(),
     };
     expect(roomMenuItems(i18next.t.bind(i18next), RETIRED_GENERAL, actions)).toEqual([]);
     expect(screen.queryByTestId('chat-delete-general')).toBeNull();

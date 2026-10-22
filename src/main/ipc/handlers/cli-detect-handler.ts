@@ -13,12 +13,40 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { SUPPORTED_CHAT_CLI_COMMANDS, type SupportedChatCli } from '../../../shared/cli-command-key';
 import type { DetectedCli } from '../../../shared/ipc-types';
-import { CLI_DETECTION_TIMEOUT_MS } from '../../../shared/timeouts';
+import { CLI_DETECTION_TIMEOUT_MS, CLI_VERSION_TIMEOUT_MS } from '../../../shared/timeouts';
+import { execWithTreeTimeout } from '../../providers/cli/exec-with-tree-timeout';
 import { resolveWindowsCommand } from '../../providers/cli/windows-command';
 
 const execFileAsync = promisify(execFile);
 const IS_WINDOWS = process.platform === 'win32';
 const LOOKUP_COMMAND = IS_WINDOWS ? 'where' : 'which';
+
+/**
+ * First meaningful line of a CLI's `--version` output, or undefined when the
+ * probe failed, exited non-zero or ran out of time (the CLI is still listed,
+ * without a version). The limit stops the whole process tree: an npm `.cmd`
+ * shim runs through cmd.exe, and `execFile`'s own timeout would end only that
+ * wrapper and leave the CLI running.
+ */
+async function probeVersion(command: string, args: string[],
+  windowsVerbatimArguments?: boolean): Promise<string | undefined> {
+  let result;
+  try {
+    result = await execWithTreeTimeout(command, args, { windowsVerbatimArguments, timeoutMs: CLI_VERSION_TIMEOUT_MS });
+  } catch {
+    // Rejected only when the timed-out tree could not be killed; killProcessTree
+    // already logged that with its cause. The CLI was found, so it stays listed
+    // with an unknown version instead of vanishing from the detection list.
+    return undefined;
+  }
+  if (result.spawnError || result.timedOut || result.exitCode !== 0) return undefined;
+  // Filter out Node.js deprecation warnings from CLI version output.
+  const rawVersion = (result.stdout || result.stderr).replace(/\0/g, '').trim();
+  const lines = rawVersion.split(/\r?\n/).filter(
+    (l) => l.trim() && !l.startsWith('(node:') && !l.startsWith('(Use '),
+  );
+  return lines[0] || undefined;
+}
 
 function pickDetectedPath(lookupOut: string): string {
   const candidates = lookupOut
@@ -72,27 +100,13 @@ async function detectNative(cli: KnownCli): Promise<DetectedCli | null> {
     const path = pickDetectedPath(lookupOut);
     if (!path) return null;
 
-    // Try to get version (using resolved command to avoid shell: true)
-    let version: string | undefined;
-    try {
-      const {
-        resolvedCommand: verCmd,
-        resolvedArgs: verArgs,
-        windowsVerbatimArguments: verVerbatim,
-      } = resolveWindowsCommand(path, cli.versionArgs);
-      const { stdout: versionOut, stderr: versionErr } = await execFileAsync(verCmd, verArgs, {
-        windowsVerbatimArguments: verVerbatim,
-        timeout: 10_000,
-      });
-      // Filter out Node.js deprecation warnings from CLI version output.
-      const rawVersion = (versionOut || versionErr).trim();
-      const lines = rawVersion.split(/\r?\n/).filter(
-        (l) => l.trim() && !l.startsWith('(node:') && !l.startsWith('(Use '),
-      );
-      version = lines[0] || undefined;
-    } catch {
-      // version detection failed, but command exists
-    }
+    // Version via the resolved command (no shell: true); a failed probe leaves it unknown.
+    const {
+      resolvedCommand: verCmd,
+      resolvedArgs: verArgs,
+      windowsVerbatimArguments: verVerbatim,
+    } = resolveWindowsCommand(path, cli.versionArgs);
+    const version = await probeVersion(verCmd, verArgs, verVerbatim);
 
     return {
       command: cli.command,
@@ -136,22 +150,8 @@ async function detectInWsl(cli: KnownCli, distro: string): Promise<DetectedCli |
     const path = whichOut.replace(/\0/g, '').trim();
     if (!path) return null;
 
-    // Try to get version inside WSL
-    let version: string | undefined;
-    try {
-      const { stdout: versionOut, stderr: versionErr } = await execFileAsync(
-        'wsl.exe',
-        ['-d', distro, '--', cli.command, ...cli.versionArgs],
-        { timeout: 10_000 },
-      );
-      const rawVersion = (versionOut || versionErr).replace(/\0/g, '').trim();
-      const lines = rawVersion.split(/\r?\n/).filter(
-        (l) => l.trim() && !l.startsWith('(node:') && !l.startsWith('(Use '),
-      );
-      version = lines[0] || undefined;
-    } catch {
-      // version detection failed, but command exists in WSL
-    }
+    // Version inside WSL; a failed probe leaves it unknown.
+    const version = await probeVersion('wsl.exe', ['-d', distro, '--', cli.command, ...cli.versionArgs]);
 
     return {
       command: cli.command,

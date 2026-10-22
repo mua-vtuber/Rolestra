@@ -25,14 +25,14 @@ describe('invoke — typed IPC wrapper', () => {
   });
 
   it('forwards the exact data payload (reference equality) for channels with input', async () => {
-    const bridgeInvoke = vi.fn().mockResolvedValue({ channel: { id: 'dm-1' } });
+    const bridgeInvoke = vi.fn().mockResolvedValue({ members: [] });
     vi.stubGlobal('arena', { platform: 'linux', invoke: bridgeInvoke });
 
-    const payload = { providerId: 'ai-1' };
-    await invoke('dm:create', payload);
+    const payload = { channelId: 'room-1' };
+    await invoke('channel:list-members', payload);
 
     const [channelArg, dataArg] = bridgeInvoke.mock.calls[0] ?? [];
-    expect(channelArg).toBe('dm:create');
+    expect(channelArg).toBe('channel:list-members');
     expect(dataArg).toBe(payload);
   });
 

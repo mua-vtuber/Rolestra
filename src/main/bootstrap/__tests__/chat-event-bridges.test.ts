@@ -32,7 +32,6 @@ vi.mock('../../providers/registry', () => ({
 }));
 
 import { createChatStreamBridge, wireChatMessageFlows } from '../chat-event-bridges';
-import { DmChannelService } from '../../channels/dm-channel-service';
 import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
 
 const room = { id: 'room', kind: 'user', projectId: null } as Channel;
@@ -68,7 +67,6 @@ function roomServices(messages: EventEmitter, append: ReturnType<typeof vi.fn>,
       get: (id: string) => id === 'room' ? room : work,
       listMembers: () => [{ providerId: 'bot' }],
     },
-    dmChannelService: new DmChannelService({ get: () => null, delete: vi.fn() }),
     chatRoomService: roomServiceFake(),
     messageService: Object.assign(messages, {
       append, listByChannel: () => [userMessage('room')],
@@ -135,8 +133,7 @@ describe('active chat event wiring', () => {
         get: (id: string) => id === 'room' ? room : work,
         listMembers: () => [{ providerId: 'bot' }],
       },
-      dmChannelService: new DmChannelService({ get: () => null, delete: vi.fn() }),
-      chatRoomService: roomServiceFake(),
+        chatRoomService: roomServiceFake(),
       messageService: Object.assign(messages, {
         append, listByChannel: () => [userMessage('room')],
       }),
@@ -195,8 +192,7 @@ describe('active chat event wiring', () => {
         }),
         listMembers: () => [{ providerId: 'bot' }],
       },
-      dmChannelService: new DmChannelService({ get: () => null, delete: vi.fn() }),
-      chatRoomService: roomServiceFake(),
+        chatRoomService: roomServiceFake(),
       messageService: Object.assign(messages, {
         append, listByChannel: () => [userMessage('room')],
       }),
@@ -228,48 +224,4 @@ describe('active chat event wiring', () => {
     expect(append).not.toHaveBeenCalled();
   });
 
-  it('closes an in-flight DM reply when the DM is deleted', async () => {
-    const dm = { id: 'dm', kind: 'dm', projectId: null } as Channel;
-    let stored = true;
-    let signal: AbortSignal | undefined;
-    let release: (() => void) | undefined;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    mocks.streamCompletion.mockImplementationOnce(async function* (...args: unknown[]) {
-      signal = args[3] as AbortSignal;
-      await gate;
-      yield 'late DM reply';
-    });
-    const append = vi.fn();
-    const channelService = {
-      get: (id: string) => id === 'dm' && stored ? dm : null,
-      listMembers: () => [{ providerId: 'bot' }],
-      delete: vi.fn(() => { stored = false; }),
-    };
-    const services = {
-      channelService,
-      dmChannelService: new DmChannelService(channelService as never),
-      chatRoomService: roomServiceFake(),
-      messageService: Object.assign(new EventEmitter(), {
-        append, listByChannel: () => [userMessage('dm')],
-      }),
-      memberProfileService: Object.assign(new EventEmitter(), {
-        getProfile: () => ({ characterSheet: 'Role: friend\nPersonality: warm\nExpertise: chat' }),
-      }),
-      chatVoteProposalRepository: { insertOpen: vi.fn(() => 0) },
-      chatVoteService: { interruptChannel: vi.fn() },
-      chatUserWhisperReplyRepository: noUserWhisperReplies(),
-      arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
-      readModelUserName: () => MODEL_USER_DEFAULT_NAME,
-  } as unknown as ChatServices;
-    wireChatMessageFlows(services);
-
-    services.messageService.emit('message', userMessage('dm'));
-    await vi.waitFor(() => expect(signal).toBeDefined());
-    services.dmChannelService.delete('dm');
-    expect(channelService.delete).toHaveBeenCalledWith('dm');
-    expect(signal?.aborted).toBe(true);
-    release?.();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(append).not.toHaveBeenCalled();
-  });
 });

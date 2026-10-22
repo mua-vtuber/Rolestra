@@ -153,7 +153,6 @@ const USER_WHISPER_REPLYING_MODELS: ReadonlySet<string> = new Set(['e2e-whisper-
 function plainReplyFor(latestUserMessage: string, model: string | undefined): string {
   if (latestUserMessage.includes('CF4_GENERAL_FIRST')) return 'CF4_REPLY_GENERAL_1';
   if (latestUserMessage.includes('CF4_GENERAL_SECOND')) return 'CF4_REPLY_GENERAL_2';
-  if (latestUserMessage.includes('CF4_DM_MESSAGE')) return 'CF4_REPLY_DM_1';
   if (latestUserMessage.includes('E2E_WHISPER_FOLLOWUP')) return `E2E_PUBLIC_FOLLOWUP_${model ?? 'unknown'}`;
   if (latestUserMessage.includes('E2E_WHISPER_ROOT')) return `E2E_PUBLIC_${model ?? 'unknown'}`;
   return 'CF4_REPLY_OTHER';

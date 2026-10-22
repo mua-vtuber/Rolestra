@@ -11,7 +11,7 @@
  * - Session: captured session_id → passed via --session-id on respawn
  */
 
-import type { CliRuntimeConfig } from './cli-provider';
+import type { CliRuntimeConfig } from './cli-runtime-config';
 import { ClaudePermissionAdapter } from './permission-adapter';
 
 export const CLAUDE_CLI_CONFIG: CliRuntimeConfig = {

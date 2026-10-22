@@ -14,10 +14,8 @@ import type { Channel } from '../../../../shared/channel-types';
 import { chatChannelForTest } from '../../../../test-utils/channel-fixture';
 import type { Message as ChannelMessage } from '../../../../shared/message-types';
 
-const dm = chatChannelForTest({
-  id: 'dm-1', projectId: null, name: 'dm:ai-1',
-  kind: 'dm', readOnly: false, createdAt: 2,
-});
+/** A conversation id saved before migration 045 deleted the old DMs; no channel backs it now. */
+const STALE_DM_ID = 'dm-1';
 const room: Channel = chatChannelForTest({
   id: 'room-1', projectId: null, name: 'Room', kind: 'user', readOnly: false, createdAt: 1,
   isChatRoom: true, role: null, archivedAt: null,
@@ -30,7 +28,6 @@ function stubBridge(rooms: Channel[] = [room], history?: ChannelMessage[]) {
       // IPC returns a fresh serialized value on every refresh.
       case 'room:list': return { rooms: rooms.map((entry) => ({ ...entry })) };
       case 'channel:get-global-general': throw new Error('retired channel');
-      case 'channel:list': return { channels: [dm] };
       case 'channel:list-members': return { members: [] };
       case 'vote:list': return { result: [...votes] };
       case 'vote:listProposals': return { result: [] };
@@ -157,9 +154,9 @@ describe('chat thread', () => {
       /^(project|queue|meeting|approval|execution|handoff):/.test(channel))).toEqual([]);
   });
 
-  it('clears a remembered legacy DM without opening its conversation controls', async () => {
+  it('clears a remembered id of a deleted DM without opening conversation controls', async () => {
     stubBridge();
-    useActiveChannelStore.setState({ globalChannelId: dm.id, selectedScope: 'global' });
+    useActiveChannelStore.setState({ globalChannelId: STALE_DM_ID, selectedScope: 'global' });
     render(<Thread onCreateRoom={vi.fn()} />);
     await waitFor(() => expect(useActiveChannelStore.getState().globalChannelId).toBeNull());
     expect(screen.getByTestId('thread-empty-state')).toBeTruthy();

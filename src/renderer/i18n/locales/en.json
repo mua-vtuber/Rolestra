@@ -16,7 +16,6 @@
   },
   "chatList": {
     "aria": "Conversations",
-    "deletedAi": "Deleted AI",
     "empty": "No conversations",
     "filter": {
       "all": "All",
@@ -41,7 +40,6 @@
       "placeholder": "Search chats and messages"
     },
     "tag": {
-      "dm": "[1:1]",
       "room": "[room]"
     },
     "title": "Chats",
@@ -108,23 +106,7 @@
       "whisperWriting": "{{name}} → {{peer}} is writing a whisper…",
       "writing": "{{name}} is typing…"
     },
-    "channelDelete": {
-      "body": "Delete the \"{{name}}\" channel?",
-      "bodyDm": "Close the conversation with \"{{name}}\"?",
-      "cancel": "Cancel",
-      "errors": {
-        "generic": "Failed to delete the channel.",
-        "notFound": "Channel not found.",
-        "systemProtected": "System channels cannot be deleted."
-      },
-      "irreversibleHint": "Messages will be permanently removed.",
-      "submit": "Delete",
-      "submitDm": "Close",
-      "title": "Delete channel",
-      "titleDm": "Close conversation"
-    },
     "channelHeader": {
-      "delete": "Delete",
       "openVote": "Open vote"
     },
     "composer": {
@@ -201,7 +183,6 @@
       "buttonLog": "[pass]",
       "buttonTitle": "Let the AIs continue without writing anything",
       "errors": {
-        "dmChannel": "You can't pass in a direct message.",
         "failed": "Could not pass. ({{reason}})",
         "noParticipants": "There are no AI participants to continue the conversation.",
         "roomArchived": "You can't pass in an archived conversation.",
@@ -283,6 +264,7 @@
         "no_participants": "There is no AI in this room.",
         "proposal_closed": "This proposal was already handled.",
         "user_name_in_use": "Your name is the same as an AI name in this room, so the vote cannot open. Change your name in Settings › General.",
+        "user_name_invalid": "Your saved name breaks the name rule, so the vote cannot open. Save your name again in Settings › General.",
         "vote_running": "A new vote can open once the running vote in this room ends."
       },
       "participantStatus": {
@@ -398,19 +380,10 @@
     "popover": {
       "actions": {
         "edit": "Edit",
-        "reconnect": "Try connecting",
-        "startDm": "Start DM",
-        "toggleOffline": "Out of office",
-        "toggleOnline": "On duty"
+        "reconnect": "Try connecting"
       },
       "errors": {
-        "dmFailed": "Failed to create DM channel",
-        "reconnectFailed": "Reconnect failed",
-        "toggleFailed": "Failed to toggle work status"
-      },
-      "fields": {
-        "expertise": "Expertise",
-        "personality": "Personality"
+        "reconnectFailed": "Reconnect failed"
       },
       "reconnecting": "Connecting…"
     }
@@ -512,7 +485,6 @@
   },
   "room": {
     "header": {
-      "dm": "One-on-one chat",
       "info": "Room info",
       "members_one": "{{names}} · {{count}} AI",
       "members_other": "{{names}} · {{count}} AIs",
@@ -557,6 +529,8 @@
     },
     "loading": "Loading characters…",
     "loadingHistory": "Loading earlier messages…",
+    "membersLoadFailed": "Could not load the AI list: {{message}}",
+    "membersRetry": "Load again",
     "name": "Room name",
     "noMembers": "Connect an AI first.",
     "olderMessages": "Load earlier messages",

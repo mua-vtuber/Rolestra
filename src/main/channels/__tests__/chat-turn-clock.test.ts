@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  after, createChatRuntime, emptyReply, hang, publicReply, whitespaceReply, type ChatRuntime,
+  after, createChatRuntime, emptyReply, hang, publicReply, type ChatRuntime,
 } from './chat-runtime-harness';
 
 let runtime: ChatRuntime | null = null;
@@ -64,40 +64,6 @@ describe('empty chat output (A2)', () => {
 
     expect(rt.observer(room.id).filter((m) => m.role === 'system').map((m) => [m.authorId, m.meta?.chatError]))
       .toEqual([['alice', 'invalid_response'], ['bob', 'invalid_response']]);
-  });
-
-  it('shows invalid_response for an empty DM reply', async () => {
-    const rt = runtime = createChatRuntime({ api: ['bob'] });
-    const dm = rt.channels.createDm('bob');
-    rt.script('bob', emptyReply());
-
-    await rt.sendUser(dm, 'hello');
-
-    expect(rt.notices(dm.id)).toEqual(['invalid_response']);
-  });
-
-  it('shows invalid_response for a whitespace-only API DM reply and stores no assistant row', async () => {
-    const rt = runtime = createChatRuntime({ api: ['bob'] });
-    const dm = rt.channels.createDm('bob');
-    rt.script('bob', whitespaceReply());
-
-    await rt.sendUser(dm, 'hello');
-
-    expect(rt.notices(dm.id)).toEqual(['invalid_response']);
-    expect(rt.publicReplies(dm.id, 'bob')).toEqual([]);
-  });
-
-  it('shows invalid_response for a whitespace-only CLI DM reply and persists no session row', async () => {
-    const rt = runtime = createChatRuntime({ cli: ['bob'] });
-    const dm = rt.channels.createDm('bob');
-    rt.script('bob', whitespaceReply());
-
-    await rt.sendUser(dm, 'hello');
-
-    expect(rt.notices(dm.id)).toEqual(['invalid_response']);
-    expect(rt.publicReplies(dm.id, 'bob')).toEqual([]);
-    expect(rt.db.prepare('SELECT COUNT(*) AS n FROM cli_chat_sessions WHERE channel_id = ?')
-      .get(dm.id)).toEqual({ n: 0 });
   });
 
   it('stays silent when the room closes while its CLI turn runs or waits in the queue', async () => {

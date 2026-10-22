@@ -10,7 +10,7 @@
  * from the IPC call and can be tested without a bridge stub.
  *
  * R12-C 정리 #5 (2026-05-03): mount 후 한 번 fetch 만 했기 때문에 채널
- * CRUD / 회의 시작-종료 / 직원 추가 등 멤버십 변동 이벤트를 받지 못해
+ * CRUD / AI 추가 등 멤버십 변동 이벤트를 받지 못해
  * 참여자 목록이 영구 stale 했다. `useChannels` 와 동일한 channel
  * invalidation 버스를 구독해 fan-out refetch 한다 — 채널/회의 이벤트가
  * 멤버십도 같이 흔들 수 있으므로 같은 채널로 묶는다.

@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { DM_ERROR_DETAIL_MAX_CHARS } from '../chat-limits';
 import { ProviderUsageLimitError } from '../../providers/provider-usage-limit-error';
 import { ProviderCallError } from '../../providers/provider-call-error';
 import type { ProviderFailureCause } from '../../../shared/provider-failure-types';
@@ -27,16 +26,16 @@ const usageLimited: ModelStep = async function* () {
   throw new ProviderUsageLimitError("You've hit your session limit · resets 8pm (Asia/Seoul)");
 };
 
-describe('DM failure notices are stored as codes (A5)', () => {
+describe('Chat failure notices are stored as codes (A5)', () => {
   it('stores CLI usage exhaustion with the configured name and no assistant reply or raw detail', async () => {
     const rt = runtime = createChatRuntime({ cli: ['bob'], names: { bob: '달빛' } });
-    const dm = rt.channels.createDm('bob');
+    const room = rt.createRoom('Room', ['bob']);
     rt.script('bob', usageLimited);
 
-    await rt.sendUser(dm, 'hello');
+    await rt.sendUser(room, 'hello');
 
-    expect(rt.publicReplies(dm.id, 'bob')).toEqual([]);
-    expect(rt.observer(dm.id).filter((m) => m.role === 'system')).toEqual([
+    expect(rt.publicReplies(room.id, 'bob')).toEqual([]);
+    expect(rt.observer(room.id).filter((m) => m.role === 'system')).toEqual([
       expect.objectContaining({ authorId: 'bob', content: 'usage_limit',
         meta: { chatError: 'usage_limit', chatErrorSpeakerName: '달빛' } }),
     ]);
@@ -71,50 +70,14 @@ describe('DM failure notices are stored as codes (A5)', () => {
     expect(rt.publicReplies(room.id, 'bob')).toEqual(['Back later']);
   });
 
-  it('stores a provider failure code with one masked, shortened line of cause', async () => {
+  it('stores an unregistered room provider as a code without detail', async () => {
     const rt = runtime = createChatRuntime({ api: ['bob'] });
-    const dm = rt.channels.createDm('bob');
-    rt.script('bob', failWith(
-      'Incorrect API key provided: sk-proj-abcdefghijklmnopqrstuvwxyz0123456789\n' +
-      'request body echo: private prompt text',
-    ));
-
-    await rt.sendUser(dm, 'hello');
-
-    const notices = rt.observer(dm.id).filter((m) => m.role === 'system');
-    expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({
-      authorId: 'bob', authorKind: 'member', content: 'provider_error',
-      meta: { chatError: 'provider_error' },
-    });
-    const detail = notices[0]!.meta?.chatErrorDetail;
-    expect(detail).toContain('Incorrect API key provided');
-    expect(detail).not.toContain('sk-proj-abcdefghij');
-    expect(detail).not.toContain('private prompt text');
-    expect(JSON.stringify(notices[0])).not.toContain('응답 실패');
-  });
-
-  it('caps the stored DM cause', async () => {
-    const rt = runtime = createChatRuntime({ api: ['bob'] });
-    const dm = rt.channels.createDm('bob');
-    rt.script('bob', failWith(`upstream said ${'x'.repeat(5_000)}`));
-
-    await rt.sendUser(dm, 'hello');
-
-    const detail = rt.observer(dm.id).find((m) => m.role === 'system')?.meta?.chatErrorDetail;
-    expect(typeof detail).toBe('string');
-    expect((detail as string).startsWith('upstream said x')).toBe(true);
-    expect((detail as string).length).toBe(DM_ERROR_DETAIL_MAX_CHARS);
-  });
-
-  it('stores an unregistered DM provider as a code without detail', async () => {
-    const rt = runtime = createChatRuntime({ api: ['bob'] });
-    const dm = rt.channels.createDm('bob');
+    const room = rt.createRoom('Room', ['bob']);
     rt.providers.delete('bob');
 
-    await rt.sendUser(dm, 'hello');
+    await rt.sendUser(room, 'hello');
 
-    expect(rt.observer(dm.id).filter((m) => m.role === 'system')).toEqual([
+    expect(rt.observer(room.id).filter((m) => m.role === 'system')).toEqual([
       expect.objectContaining({ authorId: 'system', authorKind: 'system', content: 'provider_unavailable',
         meta: { chatError: 'provider_unavailable' } }),
     ]);
@@ -131,14 +94,14 @@ describe('DM failure notices are stored as codes (A5)', () => {
       .toEqual([{ chatError: 'provider_error' }]);
   });
 
-  it('stores a known DM cause instead of the raw line (spec 2026-10-08 F3)', async () => {
+  it('stores a known room cause instead of the raw line (spec 2026-10-08 F3)', async () => {
     const rt = runtime = createChatRuntime({ api: ['bob'] });
-    const dm = rt.channels.createDm('bob');
+    const room = rt.createRoom('Room', ['bob']);
     rt.script('bob', failWithCause('Google API error 503: provider text', 'service-busy', 'HTTP 503'));
 
-    await rt.sendUser(dm, 'hello');
+    await rt.sendUser(room, 'hello');
 
-    expect(rt.observer(dm.id).filter((m) => m.role === 'system').map((m) => m.meta)).toEqual([
+    expect(rt.observer(room.id).filter((m) => m.role === 'system').map((m) => m.meta)).toEqual([
       { chatError: 'provider_error', chatErrorCause: 'service-busy', chatErrorCauseDetail: 'HTTP 503' },
     ]);
   });
@@ -156,16 +119,5 @@ describe('DM failure notices are stored as codes (A5)', () => {
       { chatError: 'provider_error', chatErrorCause: 'cli-login-required', chatErrorCauseDetail: 'codex' },
     ]);
     expect(JSON.stringify(metas)).not.toContain('OAuth');
-  });
-
-  it('keeps no cause and the masked DM line when the cause is unknown', async () => {
-    const rt = runtime = createChatRuntime({ api: ['bob'] });
-    const dm = rt.channels.createDm('bob');
-    rt.script('bob', failWith('something odd happened'));
-
-    await rt.sendUser(dm, 'hello');
-
-    const meta = rt.observer(dm.id).find((m) => m.role === 'system')?.meta;
-    expect(meta).toEqual({ chatError: 'provider_error', chatErrorDetail: 'something odd happened' });
   });
 });

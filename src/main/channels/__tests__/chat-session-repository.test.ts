@@ -97,7 +97,7 @@ describe('ChatSessionRepository', () => {
     // A pre-pivot failure line: provider error text names the CLI and model.
     notice('legacy-system', 'bob', null);
     notice('failure-2', 'bob', { chatError: 'timeout' });
-    notice('failure-3', 'bob', { chatError: 'provider_error', chatErrorDetail: 'dm cause' });
+    notice('failure-3', 'bob', { chatError: 'provider_error', chatErrorCause: 'service-busy' });
     message('public-2', 'room-a', 'user', 'user');
     expect(repo.listVisibleRecent('room-a', 'alice', 3).messages.map((m) => m.id))
       .toEqual(['seen', 'public-1', 'public-2']);

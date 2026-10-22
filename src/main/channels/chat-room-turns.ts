@@ -26,101 +26,31 @@
  * answers it, if at all, by sending a whisper of their own.
  *
  * The provider call itself (CLI session or API stream, response clock,
- * abort and failure notices) belongs to `DmAutoResponder.callTurn`.
+ * abort and failure notices) belongs to `RoomAutoResponder.callTurn`. The
+ * shared shapes live in `chat-room-turn-types.ts`.
  */
 import type { Channel } from '../../shared/channel-types';
 import type { ChatRoomMember } from '../../shared/chat-room-types';
 import {
-  USER_AUTHOR_LITERAL, type ChatSpeakerSilenceCode, type Message as ChannelMessage, type WhisperRecipientKind,
+  USER_AUTHOR_LITERAL, type ChatSpeakerSilenceCode, type Message as ChannelMessage,
 } from '../../shared/message-types';
-import type { ChatActivityTarget } from '../../shared/stream-events';
-import type { StructuredOutputSpec } from '../../shared/structured-output-types';
 import { tryGetLogger } from '../log/logger-accessor';
-import type { BaseProvider } from '../providers/provider-interface';
-import type { ChatRoomService } from './chat-room-service';
-import type { MessageService } from './message-service';
 import { CHAT_WHISPER_THREAD_MAX_MESSAGES } from './chat-limits';
+import {
+  isTurnSetupError, type ChatRoomTurnsDeps, type ChatRoundSource, type Recipient, type RoomTurnOutcome,
+  type RootRecipient, type WhisperThread,
+} from './chat-room-turn-types';
 import {
   InvalidChatOutputError, parsePrivateReplyOutput, parseRoomTurnOutput, privateReplyHint, privateReplyOutputSpec,
   roomTurnHint, roomTurnOutputSpec, whisperThreadReplyHint, WhisperRecipientUnavailableError,
-  type ChatRoundSourceKind, type RoomWhisper,
+  type RoomWhisper,
 } from './chat-whisper-output';
 import { ParticipantAliasCollisionError, participantAlias, participantAliasMap } from './participant-alias';
-import { InvalidUserNicknameSettingError } from '../user-profile/model-user-name';
-import { UserNameInUseError } from '../user-profile/user-name-collision';
-import { WHISPER_THREAD_FIRST_REPLY_SEQ, whisperThreadStep, type WhisperThreadPair } from './whisper-thread';
+import { WHISPER_THREAD_FIRST_REPLY_SEQ, whisperThreadStep } from './whisper-thread';
 
-/** One provider call of a chat turn. `consume` validates and stores its output. */
-export interface ChatTurnCall {
-  channel: Channel;
-  providerId: string;
-  roomMembers: ChatRoomMember[] | null;
-  /** Rooms and the general channel use the JSON room contract; DMs reply in plain text. */
-  group: boolean;
-  hint: string;
-  /**
-   * The user's name for this call (spec 2026-10-22 user-nickname 6-1): the
-   * recipient list, the user-name hint line and every history label use it.
-   */
-  userName: string;
-  /** Private replies answer a new root whisper; regular turns may resume with the hint alone. */
-  requiresNewInput: boolean;
-  /** What the writing indicator shows for this call (spec 2026-10-01 F5). */
-  activity: ChatActivityTarget;
-  /** JSON format the model must return (spec 2026-10-08 F2). Rooms and whisper replies only; DMs have none. */
-  structuredOutput?: StructuredOutputSpec;
-  consume(raw: string): void;
-  /**
-   * Runs in the same transaction as the failure notice this call stores, if
-   * it stores one (a user-whisper reply finishes its state there, F22).
-   */
-  withinFailureNotice?: () => void;
-}
-
-/** The stored row a round is bound to, and whether it came from the pass button (F1). */
-export interface ChatRoundSource {
-  messageId: string;
-  kind: ChatRoundSourceKind;
-}
-
-export interface ChatRoomTurnsDeps {
-  roomService?: Pick<ChatRoomService, 'get' | 'listMembers'>;
-  messageService: Pick<MessageService, 'append' | 'appendWhisper'>;
-  providerLookup: { get(id: string): BaseProvider | undefined };
-  /** Runs one provider call. False when it failed (a notice is stored) or the room closed. */
-  callTurn(turn: ChatTurnCall): Promise<boolean>;
-  isChannelClosed(channelId: string): boolean;
-  assertChannelActive(channelId: string): void;
-  /** Stores the failure notice for a whisper that could not be written. */
-  reportWhisperFailure(channelId: string, senderId: string, error: unknown): void;
-  /** Stores the failure notice for a regular turn that could not start. */
-  reportTurnFailure(channelId: string, senderId: string, error: unknown): void;
-  /**
-   * The user's name for one call, checked against the room's AI names. Throws
-   * `UserNameInUseError` or `InvalidUserNicknameSettingError` (spec
-   * 2026-10-22 6-4); the call is then not run.
-   */
-  turnUserName(roomMembers: ChatRoomMember[] | null, providerId: string): string;
-}
-
-/** Errors that mean "this call cannot be built", stored as the turn's failure notice. */
-function isTurnSetupError(error: unknown): boolean {
-  return error instanceof ParticipantAliasCollisionError || error instanceof UserNameInUseError ||
-    error instanceof InvalidUserNicknameSettingError;
-}
-
-/**
- * How a member's regular turn ended (spec 2026-10-01 F3). `silent` is an
- * explicit empty turn only; a turn that whispered spoke, whatever happened
- * to its threads. `failed` stored a failure notice; `closed` means the room
- * closed before the turn completed.
- */
-export type RoomTurnOutcome = 'spoke' | 'silent' | 'failed' | 'closed';
-
-interface Recipient { providerId: string; displayName: string }
-/** The recipient columns of a root whisper row. */
-interface RootRecipient { recipientId: string; recipientKind: WhisperRecipientKind; recipientName: string }
-interface WhisperThread { rootId: string; sourceMessageId: string; pair: WhisperThreadPair }
+export type {
+  ChatRoomTurnsDeps, ChatRoundSource, ChatTurnCall, RoomTurnOutcome,
+} from './chat-room-turn-types';
 
 export class ChatRoomTurns {
   constructor(private readonly deps: ChatRoomTurnsDeps) {}
@@ -158,7 +88,7 @@ export class ChatRoomTurns {
       id: participantAlias(channel.id, item.providerId), name: item.displayName }));
     if (offersUser) listed.push({ id: participantAlias(channel.id, USER_AUTHOR_LITERAL), name: userName });
     const completed = await this.deps.callTurn({
-      channel, providerId: senderId, roomMembers, group: true, requiresNewInput: false, userName,
+      channel, providerId: senderId, roomMembers, requiresNewInput: false, userName,
       activity: { kind: 'turn' },
       hint: roomTurnHint(listed, round.kind),
       structuredOutput: roomTurnOutputSpec(listed.map((item) => item.id)),
@@ -246,7 +176,7 @@ export class ChatRoomTurns {
     }
     const stored = { reply: false };
     const completed = await this.deps.callTurn({
-      channel, providerId: authorId, roomMembers, group: true, requiresNewInput: true, userName,
+      channel, providerId: authorId, roomMembers, requiresNewInput: true, userName,
       activity: { kind: 'whisper', peerProviderId: recipientId },
       hint: seq === WHISPER_THREAD_FIRST_REPLY_SEQ ? privateReplyHint(otherName) : whisperThreadReplyHint(otherName),
       structuredOutput: privateReplyOutputSpec(),

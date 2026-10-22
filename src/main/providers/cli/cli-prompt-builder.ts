@@ -10,7 +10,7 @@
  */
 
 import type { Message, CompletionOptions, ChatCliSessionOptions } from '../../../shared/provider-types';
-import type { CliRuntimeConfig } from './cli-provider';
+import type { CliRuntimeConfig } from './cli-runtime-config';
 
 export class CliPromptBuilder {
   /** Build the argument list for a per-turn invocation. */
@@ -123,12 +123,11 @@ export class CliPromptBuilder {
 
   /**
    * One continuation input includes every newly visible speaker turn. A turn
-   * with nothing unseen (for example right after a private reply, or a DM
-   * turn resumed with no new user message) resumes the session with the
-   * current state hint alone; nothing is re-sent.
+   * with nothing unseen (for example right after a private reply) resumes
+   * the session with the current state hint alone; nothing is re-sent.
    *
-   * This line is shared by rooms and DMs (D2), so it must stay neutral —
-   * "room activity" would be a false claim for a 1:1 DM.
+   * This line is shared by every turn kind (D2), so it stays neutral and
+   * claims no "room activity" of its own.
    */
   buildChatDeltaPrompt(messages: Message[], currentStateHint: string): string {
     if (messages.length === 0) {

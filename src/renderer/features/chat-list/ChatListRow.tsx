@@ -1,7 +1,7 @@
 /**
  * One conversation in the chat list (spec 2026-10-01-messenger-redesign.md
  * R2-2). Bubble layout: avatar, name, time, preview, unread badge. Log
- * layout: no avatar, a `[방]` / `[1:1]` tag, the selected row inverted,
+ * layout: no avatar, a `[방]` tag, the selected row inverted,
  * unread as `(2)`.
  */
 import { clsx } from 'clsx';
@@ -10,7 +10,6 @@ import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '../../theme/use-theme';
 import type { ChannelSummary } from '../../../shared/channel-summary-types';
-import type { MemberView } from '../../../shared/member-profile-types';
 import { ConversationAvatar } from './ConversationAvatar';
 
 export interface ChatListRowProps {
@@ -21,13 +20,12 @@ export interface ChatListRowProps {
   /** Badge text ("3", "99+"), or null when nothing is unread. */
   unread: string | null;
   active: boolean;
-  memberById: ReadonlyMap<string, MemberView>;
   onSelect: (channelId: string) => void;
   onOpenMenu?: (channelId: string, position: { x: number; y: number }, trigger: HTMLButtonElement) => void;
 }
 
 export function ChatListRow({
-  summary, label, preview, time, unread, active, memberById, onSelect, onOpenMenu,
+  summary, label, preview, time, unread, active, onSelect, onOpenMenu,
 }: ChatListRowProps): ReactElement {
   const { t } = useTranslation();
   const { token } = useTheme();
@@ -36,7 +34,6 @@ export function ChatListRow({
     'data-testid': 'chat-list-row',
     'data-channel-id': summary.channelId,
     'data-kind': summary.kind,
-    'data-provider-id': summary.kind === 'dm' ? summary.participants[0]?.providerId : undefined,
     'data-active': active ? 'true' : 'false',
     'data-unread': String(summary.unreadCount),
     'aria-current': active ? ('true' as const) : undefined,
@@ -62,13 +59,13 @@ export function ChatListRow({
           active ? 'bg-brand text-brand-fg' : 'text-fg hover:bg-sunk')}>
         <span className="flex justify-between gap-2">
           <span className="truncate text-body font-semibold">
-            {summary.kind === 'dm' ? t('chatList.tag.dm') : t('chatList.tag.room')} {label}
+            {t('chatList.tag.room')} {label}
           </span>
           <span className="shrink-0 font-mono text-micro">{time}</span>
         </span>
         <span className="flex justify-between gap-2 text-preview">
           <span data-testid="chat-list-preview"
-            className={clsx('truncate', summary.kind === 'dm' ? 'pl-log-indent-dm' : 'pl-log-indent-room', !active && 'text-fg-muted')}>
+            className={clsx('truncate', 'pl-log-indent-room', !active && 'text-fg-muted')}>
             {preview}
           </span>
           {unread !== null ? (
@@ -85,7 +82,7 @@ export function ChatListRow({
     <button {...rowAttrs}
       className={clsx('flex w-full items-center gap-3 border-l-accent py-2.5 pl-5 pr-4 text-left',
         active ? 'border-brand bg-project-item-active-bg' : 'border-transparent hover:bg-sunk')}>
-      <ConversationAvatar summary={summary} memberById={memberById} />
+      <ConversationAvatar summary={summary} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-baseline justify-between gap-2">
           <span className="truncate text-body font-semibold text-fg">{label}</span>

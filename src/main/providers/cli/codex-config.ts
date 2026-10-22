@@ -35,7 +35,7 @@
  * - Session: captured thread_id → resume via `codex ... exec resume <id> ...`
  */
 
-import type { CliRuntimeConfig } from './cli-provider';
+import type { CliRuntimeConfig } from './cli-runtime-config';
 import { CodexPermissionAdapter } from './permission-adapter';
 
 export const CODEX_CLI_CONFIG: CliRuntimeConfig = {

@@ -14,8 +14,6 @@
  * - `channels` (호출자가 검증용으로 넘기는 list) 가 null → loading=true 유지.
  * - F2-Task4 invariant 유지: `channelId` 가 `channels` 에 없으면 빈 배열
  *   fallback 대신 `members=null` + `error=ChannelNotFoundError` surface.
- * - DM 채널은 `channel_members` 에 AI 1명만 (사용자 참여 암묵적, migration
- *   003-channels.ts:42 주석) — IPC 가 자동으로 1명 반환.
  * - 채널 CRUD / 회의 시작-종료 / 멤버 add-remove / drag reorder 시점에
  *   `notifyChannelsChanged()` 가 발화되면 fan-out refetch (use-channels /
  *   use-members 와 같은 invalidation bus 공유).

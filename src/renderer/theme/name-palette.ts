@@ -6,8 +6,7 @@
  * Two rules:
  *   - Inside a conversation (thread, room header, chat list cluster) the
  *     participant's seat picks the color: seat = index in the channel's
- *     member order (room seat order, registry order for the general
- *     channel, 0 for a DM), cycling through the four colors. Up to four
+ *     member order (room seat order), cycling through the four colors. Up to four
  *     participants therefore never share a color, and a room's colors do
  *     not change while it exists (room seats are a creation-time snapshot).
  *   - Outside a conversation (the settings AI list) the provider id picks

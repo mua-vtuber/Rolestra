@@ -3,7 +3,7 @@
  * 아니라 이 코드를 오류 메시지에 담아 던지고, 화면은 번역 문구로 보인다.
  * `chat-user-whisper-types.ts` 와 같은 모양이다.
  *
- * - `room_not_found`: 방이 없거나 채팅방이 아닌 대화(DM 등).
+ * - `room_not_found`: 방이 없거나 채팅방이 아닌 대화(옛 일반 채널 행 등).
  * - `room_archived`: 보관됐거나 읽기 전용인 방.
  * - `already_member`: 그 AI 의 스냅샷이 이미 그 방에 있음(같은 요청 안의 중복 포함).
  * - `provider_unavailable`: 지금 등록된 AI 가 아님.

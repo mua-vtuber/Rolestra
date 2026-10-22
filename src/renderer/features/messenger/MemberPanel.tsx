@@ -64,7 +64,7 @@ export function MemberPanel({ className }: MemberPanelProps): ReactElement {
               {t('messenger.memberPanel.empty')}
             </p>
           ) : (
-            // The user's row leads a loaded list, even one with no AI (an old DM).
+            // The user's row leads a loaded list, even one with no AI.
             <>
               <ul data-testid="member-panel-list" className="flex flex-col gap-2">
                 <UserMemberRow onSetNickname={openNicknameSettings} />

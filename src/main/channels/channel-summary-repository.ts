@@ -5,7 +5,7 @@
  * `listSummaries` runs exactly two SQL statements, however many channels
  * exist:
  *   1. {@link ChannelSummaryRepository.SUMMARY_SQL} — every channel the user
- *      sees (projectless chat rooms and DMs; a legacy general-channel row is not one), its
+ *      sees (projectless chat rooms; a legacy general-channel row is not one), its
  *      newest message and its unread count. Both per-channel parts are
  *      correlated subqueries that SQLite answers from an index:
  *        - newest message: `idx_messages_channel_time (channel_id,
@@ -13,7 +13,7 @@
  *        - unread count: `idx_messages_channel_unread (channel_id,
  *          author_kind, role)`, a range scan over `rowid > marker`, so the
  *          cost grows with the unread rows, not the channel's history.
- *   2. {@link PARTICIPANTS_SQL} — room seat snapshots and DM members.
+ *   2. {@link PARTICIPANTS_SQL} — room seat snapshots.
  *
  * Unread = AI messages (`author_kind = 'member' AND role = 'assistant'`,
  * public rows and whispers) after the marker. Stored notice rows
@@ -65,18 +65,12 @@ interface ParticipantRow {
 }
 
 const PARTICIPANTS_SQL = `
-  SELECT rm.channel_id, rm.provider_id, rm.display_name, rm.sort_order AS seat
+  SELECT rm.channel_id, rm.provider_id, rm.display_name
     FROM chat_room_members rm
-  UNION ALL
-  SELECT cm.channel_id, cm.provider_id, p.display_name, 0 AS seat
-    FROM channel_members cm
-    JOIN channels c ON c.id = cm.channel_id AND c.kind = 'dm' AND c.project_id IS NULL
-    JOIN providers p ON p.id = cm.provider_id
-  ORDER BY 1, 4`;
+  ORDER BY rm.channel_id, rm.sort_order`;
 
 
 function summaryKind(row: SummaryRow): ChannelSummaryKind {
-  if (row.kind === 'dm') return 'dm';
   if (row.room_id !== null) return 'room';
   throw new Error(`Channel ${row.channel_id} of kind ${row.kind} is not a chat list channel`);
 }
@@ -124,7 +118,7 @@ export class ChannelSummaryRepository {
         FROM channels c
         LEFT JOIN chat_rooms r ON r.channel_id = c.id
        WHERE c.project_id IS NULL
-         AND (c.kind = 'dm' OR r.channel_id IS NOT NULL)
+         AND r.channel_id IS NOT NULL
     )
     SELECT v.id AS channel_id, v.name, v.kind, v.created_at, v.room_id, v.archived_at,
            (SELECT COUNT(*) FROM messages u
@@ -162,7 +156,7 @@ export class ChannelSummaryRepository {
         channelId: row.channel_id,
         kind,
         name: row.name,
-        archivedAt: kind === 'room' ? row.archived_at : null,
+        archivedAt: row.archived_at,
         participants: seats.get(row.channel_id) ?? [],
         lastMessage: last,
         lastActivityAt: last?.createdAt ?? row.created_at,

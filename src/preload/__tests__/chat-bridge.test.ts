@@ -26,9 +26,10 @@ describe('preload chat IPC boundary', () => {
     };
     expect(arena).toBeDefined();
     expect(bridge.exposed.has('__rolestraDevHooks')).toBe(false);
-    expect(LIVE_IPC_CHANNELS).toContain('dm:create');
+    expect(LIVE_IPC_CHANNELS).not.toContain('dm:create');
     await expect(arena.invoke('app:ping', undefined)).resolves.toEqual({ pong: true, timestamp: 1 });
     expect(() => arena.invoke('project:create', {})).toThrow('IPC channel unavailable');
+    expect(() => arena.invoke('dm:create', { providerId: 'ai-1' })).toThrow('IPC channel unavailable');
     expect(() => arena.invoke('dev:trip-circuit-breaker', {})).toThrow('IPC channel unavailable');
     expect(bridge.invoke).toHaveBeenCalledTimes(1);
   });

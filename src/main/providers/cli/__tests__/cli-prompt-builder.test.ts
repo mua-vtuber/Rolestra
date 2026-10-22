@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { CliPromptBuilder } from '../cli-prompt-builder';
-import { directMessageTurnHint } from '../../../channels/chat-whisper-output';
 import type { Message } from '../../../../shared/provider-types';
 import type { CliRuntimeConfig } from '../cli-provider';
 import { asAbsolutePath } from '../../../../shared/absolute-path';
@@ -309,8 +308,8 @@ describe('buildStdinPayload', () => {
     for (const prompt of [claude.message.content, codex]) {
       expect(prompt.startsWith('Choose one room response.\n\n')).toBe(true);
       // D2: the auto-appended empty-input line must not assert "room"
-      // activity of its own — a DM turn shares this same line, and a DM is
-      // not a room. (The pre-existing hint above may legitimately say
+      // activity of its own — every turn kind shares this same line. (The
+      // pre-existing hint above may legitimately say
       // "room" — that part is this specific caller's own wording, not the
       // shared template this test is pinning.)
       const appended = prompt.slice('Choose one room response.\n\n'.length);
@@ -321,19 +320,6 @@ describe('buildStdinPayload', () => {
       expect(prompt).not.toContain('Frozen persona');
     }
     expect(claude).toMatchObject({ type: 'user', message: { role: 'user' } });
-  });
-
-  it('D2: a resumed DM turn with no unseen input uses the DM hint, never the room hint', () => {
-    const dmHint = directMessageTurnHint();
-    expect(dmHint).not.toContain('new visible activity');
-    expect(dmHint).not.toContain('room');
-    const chatSession = { scopeKey: 'dm:bob', resumeSessionId: 'sid', currentStateHint: dmHint,
-      instructionsDir: INSTRUCTIONS_DIR };
-    const prompt = builder.buildStdinPayload([], 'Frozen persona', { chatSession },
-      makeConfig({ inputFormat: 'pipe', buildResumeArgs: (sid) => ['exec', 'resume', sid] }), 'sid');
-    expect(prompt).not.toContain('new visible activity');
-    expect(prompt).not.toContain('room');
-    expect(prompt).toContain('Nothing new has been said since your last turn.');
   });
 
   it('builds stdin-json format with system and messages', () => {

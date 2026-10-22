@@ -24,8 +24,7 @@ import { ChatSessionRepository } from '../chat-session-repository';
 import { ChatUserWhisperReplyRepository } from '../chat-user-whisper-reply-repository';
 import { ChatWhisperRoundRepository } from '../chat-whisper-round-repository';
 import { ChatPassService } from '../chat-pass-service';
-import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, DmAutoResponder } from '../dm-auto-responder';
-import { DmChannelService, type DmClosedEvent } from '../dm-channel-service';
+import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, RoomAutoResponder } from '../room-auto-responder';
 import { MessageRepository } from '../message-repository';
 import { MessageService } from '../message-service';
 import { reportInterruptedUserWhisperReplies } from '../user-whisper-recovery';
@@ -117,12 +116,11 @@ export interface ChatRuntime {
   db: Database.Database;
   channels: ChannelService;
   rooms: ChatRoomService;
-  dms: DmChannelService;
   messages: MessageService;
   /** The send service the app's `chat:send-whisper` uses (spec 2026-10-18 8-2). */
   whispers: UserWhisperService;
   coordinator: ChatSessionCoordinator;
-  responder: DmAutoResponder;
+  responder: RoomAutoResponder;
   providers: Map<string, BaseProvider>;
   calls: ModelCall[];
   /** Provider ids whose scoped CLI clone was cooled down, in order. */
@@ -262,7 +260,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   });
   const invites = new ChatRoomInviteService(roomRepository, providerLookup, profiles, messages, readUserName);
   const userReplies = new ChatUserWhisperReplyRepository(db);
-  const buildResponder = (): { coordinator: ChatSessionCoordinator; responder: DmAutoResponder } => {
+  const buildResponder = (): { coordinator: ChatSessionCoordinator; responder: RoomAutoResponder } => {
     const coordinator = new ChatSessionCoordinator(new ChatSessionRepository(db),
       asAbsolutePath('C:/chat-cli-instructions', 'chat-runtime-harness'), (source) => {
       let sessionId: string | null = null;
@@ -285,9 +283,9 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
     });
     const roundRepository = new ChatWhisperRoundRepository(db);
     roundRepository.interruptRunning();
-    const responder = new DmAutoResponder({
+    const responder = new RoomAutoResponder({
       channelService: channels, messageService: messages, providerLookup,
-      memberProfileLookup: profiles, consensusPath: () => 'C:/chat-consensus',
+      consensusPath: () => 'C:/chat-consensus',
       roomService: rooms, roundRepository, cliSessionCoordinator: coordinator, userWhisperReplies: userReplies,
       readUserName,
     });
@@ -313,8 +311,6 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   });
   // Same close wiring as bootstrap/chat-event-bridges.ts.
   rooms.on('closed', ({ channelId }: { channelId: string }) => current.responder.closeRoom(channelId));
-  const dms = new DmChannelService(channels);
-  dms.on('closed', ({ channelId }: DmClosedEvent) => current.responder.closeRoom(channelId));
   const observer = (channelId: string): Message[] =>
     messages.listByChannel(channelId, { limit: 200 }, { kind: 'observer' }).reverse();
 
@@ -324,7 +320,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   });
 
   return {
-    db, channels, rooms, dms, messages, whispers, providers, calls, cooldowns, observer, activity, userReplies,
+    db, channels, rooms, messages, whispers, providers, calls, cooldowns, observer, activity, userReplies,
     setUserNickname(value: unknown): void { settings.userNickname = value; },
     readUserName,
     timeline: (channelId: string) => events.filter((event) => event.channelId === channelId).map((event) => event.step),

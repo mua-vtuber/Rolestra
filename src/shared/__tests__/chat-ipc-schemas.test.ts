@@ -47,6 +47,16 @@ describe('live chat IPC schemas', () => {
     ]);
   });
 
+  it('has no DM channel and no DM-only channel IPC left (spec 2026-10-22 dm-removal)', () => {
+    const live = LIVE_IPC_CHANNELS as readonly string[];
+    expect(live.filter((name) => name.startsWith('dm:'))).toEqual([]);
+    expect(Object.keys(v3ChannelSchemas).filter((name) => name.startsWith('dm:'))).toEqual([]);
+    for (const name of ['channel:list', 'channel:delete']) {
+      expect(live).not.toContain(name);
+      expect(Object.keys(v3ChannelSchemas)).not.toContain(name);
+    }
+  });
+
   // 2026-10-01 R6-3: the renderer never sends an Ollama address, and only
   // main can mark a local AI as confirmed Ollama.
   it('keeps the local AI address and the Ollama confirmation on the main side', () => {
@@ -98,8 +108,6 @@ describe('live chat IPC schemas', () => {
   });
 
   it('accepts free chat and provider connection payloads', () => {
-    expect(() => v3ChannelSchemas['channel:list'].parse({ projectId: null })).not.toThrow();
-    expect(() => v3ChannelSchemas['dm:create'].parse({ providerId: 'ai-1' })).not.toThrow();
     expect(() => v3ChannelSchemas['message:append'].parse({
       channelId: 'general', content: 'hello',
     })).not.toThrow();

@@ -45,7 +45,6 @@ type Setup = (rt: ChatRuntime) => { channel: Channel; recipient: string };
 describe('UserWhisperService.send refusals', () => {
   it.each<[string, Setup, string]>([
     ['a system_general row', (rt) => ({ channel: insertLegacyGeneralRow(rt.db, 'general'), recipient: 'x' }), 'not_room'],
-    ['a DM', (rt) => ({ channel: rt.channels.createDm('x'), recipient: 'x' }), 'not_room'],
     ['an archived room', (rt) => {
       const room = rt.createRoom('Room', ['x', 'y']);
       rt.rooms.archive(room.id);
@@ -155,7 +154,7 @@ describe('UserWhisperService.send', () => {
   });
 });
 
-describe('DmAutoResponder.whenUserWhisperRepliesSettled', () => {
+describe('RoomAutoResponder.whenUserWhisperRepliesSettled', () => {
   it('waits for every reply call of the room, including one started while it waits', async () => {
     const rt = runtime = createChatRuntime({ api: ['x', 'y'] });
     const room = rt.createRoom('Room', ['x', 'y']);

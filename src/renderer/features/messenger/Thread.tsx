@@ -2,7 +2,7 @@
  * Thread — the open conversation (spec 2026-10-01-messenger-redesign.md R3):
  * header, the message list in the theme's layout (bubbles or log), the
  * writing indicator, the composer, and the room-info drawer (members and
- * opinion cards) — closed by default; open/closed is kept only in screen
+ * votes) — closed by default; open/closed is kept only in screen
  * state.
  *
  * Read marker (R4-3): while the window is visible, every time the newest
@@ -39,8 +39,6 @@ import type { WhisperCandidatesState } from './whisper-input';
 import type { WhisperReplyTarget } from './WhisperReplyButton';
 
 export interface ThreadProps {
-  /** Opens the delete confirm for a DM. */
-  onDeleteChannel?: (channelId: string) => void;
   /** Opens the room create dialog (the "대화방이 없어요" button). */
   onCreateRoom: () => void;
   className?: string;
@@ -50,7 +48,7 @@ function isGroup(channel: Channel): boolean {
   return channel.isChatRoom === true;
 }
 
-export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps): ReactElement {
+export function Thread({ onCreateRoom, className }: ThreadProps): ReactElement {
   const { t, i18n } = useTranslation();
   const { token } = useTheme();
   const { available, authoritative, loadError } = useGlobalChannelLists();
@@ -187,9 +185,7 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
     );
   }
 
-  const title = summary !== null ? conversationLabel(t, summary)
-    : activeChannel.kind === 'dm' ? members?.[0]?.displayName ?? t('chatList.deletedAi')
-      : activeChannel.name;
+  const title = summary !== null ? conversationLabel(summary) : activeChannel.name;
   const messageRows = renderMessageList((messages ?? []).filter((m) => m.channelId === activeChannel.id),
     speakers, token.messageLayout, i18n.language, whisperReply);
 
@@ -199,7 +195,7 @@ export function Thread({ onDeleteChannel, onCreateRoom, className }: ThreadProps
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
         <RoomHeader key={activeChannel.id} channel={activeChannel} title={title} members={members}
           drawerOpen={drawerOpen} onToggleDrawer={() => setDrawerOpen((open) => !open)}
-          onDeleteChannel={onDeleteChannel} onNavigate={(channelId) => selectChannelByUser(channelId)} />
+          onNavigate={(channelId) => selectChannelByUser(channelId)} />
         {activeChannel.isChatRoom && activeChannel.readOnly ? (
           <p data-testid="room-archived-notice" className="border-b border-border-soft px-5 py-2 text-xs text-fg-muted">
             {t('rooms.readOnly')}

@@ -33,7 +33,6 @@ const room = chatChannelForTest({
   id: 'room-1', projectId: null, name: '새벽 감성 토크', kind: 'user', readOnly: false, createdAt: 1,
   isChatRoom: true, archivedAt: null,
 });
-const dm = chatChannelForTest({ id: 'dm-1', projectId: null, name: 'dm:ai-luna', kind: 'dm', readOnly: false, createdAt: 1 });
 /** A leftover pre-042 row: it must get no group header and no menu action. */
 const retiredGeneral = chatChannelForTest({
   id: 'general-1', projectId: null, name: 'general', kind: 'system_general', readOnly: false, createdAt: 1,
@@ -42,14 +41,13 @@ const retiredGeneral = chatChannelForTest({
 function renderHeader(themeKey: ThemeKey, channel: Channel, title: string, members: MemberView[]) {
   useThemeStore.setState({ themeKey, mode: 'dark' });
   const onToggleDrawer = vi.fn();
-  const onDeleteChannel = vi.fn();
   render(
     <ThemeProvider>
       <RoomHeader channel={channel} title={title} members={members} drawerOpen={false}
-        onToggleDrawer={onToggleDrawer} onDeleteChannel={onDeleteChannel} onNavigate={vi.fn()} />
+        onToggleDrawer={onToggleDrawer} onNavigate={vi.fn()} />
     </ThemeProvider>,
   );
-  return { onToggleDrawer, onDeleteChannel };
+  return { onToggleDrawer };
 }
 
 beforeEach(() => {
@@ -101,22 +99,10 @@ describe('RoomHeader', () => {
     expect(screen.getByTestId('thread-whisper-observer-notice').textContent).toBe('[귓속말까지 보는 중]');
   });
 
-  it('a DM says "1:1 대화" and has no whisper marker', () => {
-    renderHeader('tactical', dm, '루나', [MEMBERS[0] as MemberView]);
-    expect(screen.getByTestId('room-subtitle').textContent).toBe('1:1 대화');
-    expect(screen.queryByTestId('thread-whisper-observer-notice')).toBeNull();
-  });
-
-  it('opens the delete confirm for a DM through onDeleteChannel and offers nothing for a leftover general row', () => {
+  it('offers nothing for a leftover general row', () => {
     renderHeader('tactical', retiredGeneral, '일반 채널', MEMBERS);
     expect(screen.queryByTestId('room-menu-open')).toBeNull();
     expect(screen.queryByTestId('chat-delete-general')).toBeNull();
-    cleanup();
-
-    const dmView = renderHeader('tactical', dm, '루나', [MEMBERS[0] as MemberView]);
-    fireEvent.click(screen.getByTestId('room-menu-open'));
-    fireEvent.click(screen.getByTestId('chat-delete-dm'));
-    expect(dmView.onDeleteChannel).toHaveBeenCalledWith('dm-1');
   });
 
   it('toggles the room-info drawer and opens the in-room search', () => {
@@ -132,7 +118,7 @@ describe('RoomHeader', () => {
 
 describe('roomMenuItems', () => {
   const all = {
-    onOpenVote: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
+    onOpenVote: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(),
   };
   const ids = (channel: Channel) => roomMenuItems(t, channel, all).map((item) => item.testId);
 
@@ -141,9 +127,8 @@ describe('roomMenuItems', () => {
     expect(ids({ ...room, readOnly: true, archivedAt: 5 })).toEqual(['room-delete-open']);
   });
 
-  it('offers nothing for a leftover general row, and only DM deletion in a DM', () => {
+  it('offers nothing for a leftover general row', () => {
     expect(ids(retiredGeneral)).toEqual([]);
-    expect(ids(dm)).toEqual(['chat-delete-dm']);
   });
 
   it('offers room-invite-open after open-vote and before archive in an open room only', () => {
@@ -151,11 +136,10 @@ describe('roomMenuItems', () => {
       .map((item) => item.testId);
     expect(menuItemIds(room)).toEqual(['chat-open-vote', 'room-invite-open', 'room-archive-open']);
     expect(menuItemIds({ ...room, readOnly: true, archivedAt: 5 })).not.toContain('room-invite-open');
-    expect(menuItemIds(dm)).not.toContain('room-invite-open');
     expect(menuItemIds(retiredGeneral)).toEqual([]);
   });
 
   it('leaves out actions the caller does not provide', () => {
-    expect(roomMenuItems(t, dm, {}).length).toBe(0);
+    expect(roomMenuItems(t, room, {}).length).toBe(0);
   });
 });

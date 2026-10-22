@@ -2,8 +2,7 @@
  * RoomHeader — the top of an open conversation (spec
  * 2026-10-01-messenger-redesign.md R3-1).
  *
- * - Bubbles: overlapping participant avatars, the name, and "이름들 · AI N명"
- *   (a DM says "1:1 대화").
+ * - Bubbles: overlapping participant avatars, the name, and "이름들 · AI N명".
  * - Log: `> 이름` and "참가자: …", no avatars.
  * - The ⋯ menu sits beside the title. The right side holds the observer
  *   marker, in-room search, and the room-info drawer toggle at the edge.
@@ -38,14 +37,12 @@ export interface RoomHeaderProps {
   members: MemberView[] | null;
   drawerOpen: boolean;
   onToggleDrawer: () => void;
-  /** Opens the delete confirm for a DM. */
-  onDeleteChannel?: (channelId: string) => void;
   /** Jump to a message found by the in-room search. */
   onNavigate: (channelId: string) => void;
 }
 
 export function RoomHeader({
-  channel, title, members, drawerOpen, onToggleDrawer, onDeleteChannel, onNavigate,
+  channel, title, members, drawerOpen, onToggleDrawer, onNavigate,
 }: RoomHeaderProps): ReactElement {
   const { t } = useTranslation();
   const { token } = useTheme();
@@ -58,7 +55,7 @@ export function RoomHeader({
   const names = (members ?? []).map((member) => member.displayName).join(', ');
   const subtitle = members === null ? '' : logLayout
     ? t('room.header.participants', { names })
-    : channel.kind === 'dm' ? t('room.header.dm') : t('room.header.members', { names, count: members.length });
+    : t('room.header.members', { names, count: members.length });
   const canOpenVote = group && !channel.readOnly;
   const canInvite = group && !channel.readOnly;
 
@@ -86,7 +83,6 @@ export function RoomHeader({
             onInvite: canInvite ? () => setInviteOpen(true) : undefined,
             onArchiveRoom: channel.isChatRoom ? () => setRoomAction('archive') : undefined,
             onDeleteRoom: channel.isChatRoom ? () => setRoomAction('delete') : undefined,
-            onDeleteDm: channel.kind === 'dm' && onDeleteChannel ? () => onDeleteChannel(channel.id) : undefined,
           }} />
         </div>
         <div data-testid="room-subtitle" className="truncate text-meta text-fg-muted">{subtitle}</div>

@@ -7,7 +7,7 @@
  *     main whatever the channel count, `channel-summary-repository.ts`);
  *   - each `stream:channel-message` event patches its own row in memory —
  *     no IPC, O(rows) to find the row;
- *   - a message for a channel the list does not hold yet (a room or DM made
+ *   - a message for a channel the list does not hold yet (a room made
  *     elsewhere), or one that lands while a read is in flight, schedules a
  *     single re-read; further events inside {@link SUMMARY_REFETCH_COALESCE_MS}
  *     join it instead of adding reads;

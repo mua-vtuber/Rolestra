@@ -22,24 +22,6 @@ export function isChannelNameUniqueViolation(err: unknown): boolean {
   );
 }
 
-export function isDmUniqueViolation(err: unknown): boolean {
-  const e = asSqliteErr(err);
-  if (!e) return false;
-  if (e.code !== 'SQLITE_CONSTRAINT_UNIQUE') return false;
-  if (typeof e.message !== 'string') return false;
-  // SQLite reports the partial unique index violation as either the
-  // index name ("idx_dm_unique_per_provider") OR the column form
-  // ("channel_members.provider_id") depending on version/flags. Both
-  // phrasings mean the same thing here since the index is the ONLY
-  // uniqueness constraint that mentions `channel_members.provider_id`
-  // — the table's own PK is the composite `(channel_id, provider_id)`
-  // which reports both columns.
-  return (
-    e.message.includes('idx_dm_unique_per_provider') ||
-    e.message === 'UNIQUE constraint failed: channel_members.provider_id'
-  );
-}
-
 export function isMemberFkViolation(err: unknown): boolean {
   const e = asSqliteErr(err);
   if (!e) return false;

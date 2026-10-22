@@ -19,7 +19,6 @@
  *   - search: non-FTS SQLITE_ERROR must NOT be wrapped as InvalidQueryError
  *   - search: bm25 ordering (more relevant row first) + limit
  *   - searchWithContext: snippet + channelName + projectName join
- *   - searchWithContext: projectName=null for DM channels
  *   - searchWithContext: SearchScopeError / InvalidQueryError / limit clamp
  *     / bm25 ordering (same contract as search())
  *   - listRecent: newest-first with channelName + senderLabel joined
@@ -42,8 +41,6 @@ import {
 import { runMigrations } from '../../database/migrator';
 import { migrations } from '../../database/migrations/index';
 import { insertChannel, insertProject } from '../../database/__tests__/_helpers';
-import { ChannelRepository } from '../channel-repository';
-import { ChannelService } from '../channel-service';
 import { MessageRepository } from '../message-repository';
 import {
   InvalidQueryError,
@@ -80,8 +77,6 @@ describe('MessageService', () => {
   let arenaRoot: string;
   let arenaRootService: ArenaRootService;
   let db: Database.Database;
-  let channelRepo: ChannelRepository;
-  let channelService: ChannelService;
   let messageRepo: MessageRepository;
   let messageService: MessageService;
 
@@ -95,8 +90,6 @@ describe('MessageService', () => {
     db.pragma('foreign_keys = ON');
     runMigrations(db, migrations);
 
-    channelRepo = new ChannelRepository(db);
-    channelService = new ChannelService(channelRepo);
     messageRepo = new MessageRepository(db);
     messageService = new MessageService(messageRepo);
   });
@@ -339,25 +332,6 @@ describe('MessageService', () => {
       expect(hits[0]!.projectName).toBe('Alpha');
       expect(hits[0]!.snippet).toContain('<mark>pineapple</mark>');
       expect(hits[0]!.rank).toBeLessThan(0);
-    });
-
-    it('returns projectName=null for DM (channel with project_id IS NULL)', async () => {
-      seedProvider(db, 'prov-dm');
-      const dm = channelService.createDm('prov-dm');
-      messageService.append({
-        channelId: dm.id,
-        authorId: 'user',
-        authorKind: 'user',
-        role: 'user',
-        content: 'dm only raspberry content',
-      });
-
-      const hits = messageService.searchWithContext('raspberry', {
-        channelId: dm.id,
-      });
-      expect(hits).toHaveLength(1);
-      expect(hits[0]!.projectName).toBeNull();
-      expect(hits[0]!.channelName).toBe(dm.name);
     });
 
     it('propagates SearchScopeError when both scope options given', async () => {

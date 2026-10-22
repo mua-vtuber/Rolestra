@@ -1,23 +1,26 @@
 /**
- * Shared fixtures of the DmAutoResponder unit tests (dm-auto-responder.test.ts
- * and dm-auto-responder-cli-workspace.test.ts). Test-only.
+ * Shared fixtures of the RoomAutoResponder unit tests (room-auto-responder.test.ts
+ * and room-auto-responder-cli-workspace.test.ts). Test-only.
+ *
+ * The responder answers chat rooms only (spec 2026-10-22 dm-removal), so the
+ * fixtures are one open room with one member and a fake room service.
  */
 import { vi } from 'vitest';
 
-import type { Channel, ChannelMember } from '../../../shared/channel-types';
+import type { ChatRoom, ChatRoomMember } from '../../../shared/chat-room-types';
 import { catalogDefaultForNullRole } from '../../../shared/permission-set-types';
 import type { Message as ChannelMessage } from '../../../shared/message-types';
 import type { BaseProvider } from '../../providers/provider-interface';
-import type { Project } from '../../../shared/project-types';
-import type { MemberProfile } from '../../../shared/member-profile-types';
 
 export const CONSENSUS_PATH = '/arena/consensus';
+export const ROOM_ID = 'room-1';
+export const ROOM_PERSONA = 'Frozen persona at creation';
 
-export const dmChannel: Channel = {
-  id: 'dm-1',
+export const roomChannel: ChatRoom = {
+  id: ROOM_ID,
   projectId: null,
-  name: 'dm:p-claude',
-  kind: 'dm',
+  name: 'Room',
+  kind: 'user',
   readOnly: false,
   createdAt: 0,
   role: null,
@@ -25,47 +28,47 @@ export const dmChannel: Channel = {
   handoffMode: 'check',
   maxRounds: null,
   permissions: catalogDefaultForNullRole(),
-};
-
-export const dmMember: ChannelMember = {
-  channelId: 'dm-1',
-  projectId: null,
-  providerId: 'p-claude',
-  dragOrder: null,
-};
-
-export const projectDmChannel: Channel = {
-  ...dmChannel,
-  projectId: 'pr-1',
-};
-
-export const project: Project = {
-  id: 'pr-1',
-  slug: 'alpha',
-  name: 'Alpha',
-  description: '',
-  kind: 'new',
-  externalLink: null,
-  permissionMode: 'hybrid',
-  autonomyMode: 'manual',
-  status: 'active',
-  createdAt: 1,
+  isChatRoom: true,
   archivedAt: null,
 };
 
-export const defaultProfile: MemberProfile = {
-  providerId: 'p-claude',
-  characterSheet: 'Role: friend\nPersonality: curious\nExpertise: conversation',
-  avatarKind: 'default',
-  avatarData: null,
-  statusOverride: null,
-  updatedAt: 0,
-};
+export function roomMember(providerId = 'p-claude', displayName = 'Claude'): ChatRoomMember {
+  return {
+    channelId: ROOM_ID,
+    providerId,
+    sortOrder: 0,
+    displayName,
+    personaSource: 'default',
+    role: '',
+    personality: '',
+    expertise: '',
+    legacyPersona: '',
+    characterSheet: '',
+    effectivePersona: ROOM_PERSONA,
+    invitedAt: null,
+  };
+}
+
+/** A fake room service over {@link roomChannel}; `members` are the round and speaker members. */
+export function mkRoomService(members: ChatRoomMember[] = [roomMember()]) {
+  return {
+    get: vi.fn((): ChatRoom | null => roomChannel),
+    listMembers: vi.fn(() => members),
+    listRoundMembers: vi.fn(() => members),
+    getEffectivePersona: vi.fn((): string => ROOM_PERSONA),
+    assertActive: vi.fn(),
+  };
+}
+
+/** A room turn's JSON output that says `text` in public and whispers nothing. */
+export function publicTurn(text: string): string {
+  return JSON.stringify({ public: text, whispers: [] });
+}
 
 export function mkChannelMessage(content: string): ChannelMessage {
   return {
     id: 'm-1',
-    channelId: 'dm-1',
+    channelId: ROOM_ID,
     meetingId: null,
     authorId: 'user',
     authorKind: 'user',
@@ -113,7 +116,7 @@ export function mkProvider(
 }
 
 /**
- * CLI 직원 — R12-X T4 부터 workspace 를 넘겨받아야 spawn 한다.
+ * CLI 캐릭터 — R12-X T4 부터 workspace 를 넘겨받아야 spawn 한다.
  * `isCliProvider` 는 `type === 'cli'` + CLI 전용 method 존재로 판정한다.
  */
 export function mkCliProvider(

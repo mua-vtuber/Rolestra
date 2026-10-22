@@ -50,7 +50,7 @@ describe('SearchResultRow', () => {
   });
 
   it('shows the conversation name the chat list uses when one is given', () => {
-    render(<SearchResultRow hit={hit({ channelName: 'dm:prov-a' })} onSelect={() => {}}
+    render(<SearchResultRow hit={hit({ channelName: 'room-a' })} onSelect={() => {}}
       locale="ko-KR" channelLabel="Luna" />);
     expect(screen.getByTestId('search-result-channel').textContent).toBe('Luna');
   });

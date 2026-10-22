@@ -9,7 +9,6 @@ import { ChatRoomService } from '../channels/chat-room-service';
 import { ChatRoomInviteService } from '../channels/chat-room-invite-service';
 import { ChatUserWhisperReplyRepository } from '../channels/chat-user-whisper-reply-repository';
 import { DefaultRoomService } from '../channels/default-room-service';
-import { DmChannelService } from '../channels/dm-channel-service';
 import { InstallMarkerRepository } from '../channels/install-marker-repository';
 import { MessageRepository } from '../channels/message-repository';
 import { MessageService } from '../channels/message-service';
@@ -46,7 +45,6 @@ export interface ChatServices {
   defaultRoomService: DefaultRoomService;
   /** This boot's provider restore result; settings list its failures (spec 2026-10-20 4-3). */
   restoreReport: ProviderRestoreReport;
-  dmChannelService: DmChannelService;
   messageService: MessageService;
   /**
    * Reply-call state of user whispers (spec 2026-10-18 8-6). Built on the
@@ -174,7 +172,6 @@ export function createChatServices(
     chatRoomInviteService,
     defaultRoomService,
     restoreReport,
-    dmChannelService: new DmChannelService(channelService),
     messageService,
     chatUserWhisperReplyRepository: new ChatUserWhisperReplyRepository(db),
     chatVoteService,

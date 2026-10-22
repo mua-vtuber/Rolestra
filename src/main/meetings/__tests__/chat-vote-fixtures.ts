@@ -36,7 +36,8 @@ export interface VoteRoomFixture {
   open(input?: Partial<OpenVoteInput>): ChatVote;
   count(table: string): number;
   /** The user's model name the service reads at vote start; set `current` to change it. */
-  userName: { current: string };
+  /** `read` replaces the plain name, e.g. to throw like a broken stored nickname. */
+  userName: { current: string; read?: () => string };
 }
 
 export function setupVoteRoom(responses: Record<string, MockResponse> = {}, timeoutMs = 60_000,
@@ -53,7 +54,7 @@ export function setupVoteRoom(responses: Record<string, MockResponse> = {}, time
   const calls: Array<{ id: string; persona: string; messages: Array<{ role: string; content: string }> }> = [];
   const viewers: unknown[] = [];
   const available = new Set(['a', 'b', 'c']);
-  const userName = { current: MODEL_USER_DEFAULT_NAME };
+  const userName: { current: string; read?: () => string } = { current: MODEL_USER_DEFAULT_NAME };
   const providerLookup = { get: (id: string) => available.has(id) ? ({
     id, displayName: id.toUpperCase(), config: { type: 'local' },
   } as unknown as BaseProvider) : undefined };
@@ -81,7 +82,7 @@ export function setupVoteRoom(responses: Record<string, MockResponse> = {}, time
       viewers.push(viewer);
       return history;
     } },
-    () => userName.current,
+    () => (userName.read ? userName.read() : userName.current),
     providerLookup, createIsolatedProvider as never, () => 'C:/test-consensus',
     asAbsolutePath('C:/test-app-data/chat-cli-instructions', 'vote test'),
     timeoutMs,

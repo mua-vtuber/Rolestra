@@ -2,7 +2,7 @@
  * Active-channel store (zustand + persist) — R5 메신저.
  *
  * 스토리지 shape: 프로젝트별 마지막 채널 + 독립된 전역 채널/선택 범위.
- * 프로젝트별 마지막 채널과 전역 일반/DM 선택을 독립적으로 기억한다.
+ * 프로젝트별 마지막 채널(옛 데이터 호환)과 전역 대화 선택을 독립적으로 기억한다.
  *
  * key: `rolestra.activeChannel.v1` (ACTIVE_PROJECT_STORAGE_KEY와 동일한
  * namespace 패턴). 기존 v1 프로젝트 슬롯을 유지하며 전역 필드를 추가한다.

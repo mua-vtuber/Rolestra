@@ -32,7 +32,7 @@ export interface PersonaParts {
 /**
  * Spec 2026-10-01 F4-6: a CLI may attach its own environment message
  * (Claude CLI adds "# Environment" and has no supported switch to drop it
- * under a subscription login), so every chat — DMs included — is told that
+ * under a subscription login), so every chat call is told that
  * this information is not part of the conversation.
  */
 export const CHAT_RUNTIME_ENVIRONMENT_RULE = 'Runtime environment details (working folder, git status, ' +
@@ -44,7 +44,7 @@ export const CHAT_RUNTIME_ENVIRONMENT_RULE = 'Runtime environment details (worki
  * are about the app, not the character, so they are never stored: a room's
  * persona is a snapshot frozen at creation (`chat-room-service.ts`), and a
  * rule inside it would never reach rooms made earlier. Every chat path —
- * room and general-channel turns, DMs and votes — calls this once, right
+ * room turns, whisper replies and votes — calls this once, right
  * before the provider call. A snapshot frozen while the rule briefly lived
  * inside `buildChatPersona` already carries it and is returned unchanged.
  */

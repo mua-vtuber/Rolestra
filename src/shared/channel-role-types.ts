@@ -1,14 +1,14 @@
 /**
  * Channel role / purpose / handoff_mode 타입 — R12-C 채널 역할 land.
  *
- * - ChannelRole: 부서 채널의 능력 매핑 (RoleId 재사용) 또는 NULL (system 채널 / DM / legacy user).
+ * - ChannelRole: 옛 부서 채널의 능력 매핑 (RoleId 재사용) 또는 NULL (system 채널 / 채팅방 / legacy user).
  * - ChannelPurpose: 사용자 작성 자유 텍스트 또는 NULL.
  * - HandoffMode: 부서 인계 직전 confirm 모드 (디폴트 'check', R7 ApprovalService 와 별개).
  */
 
 import type { RoleId } from './role-types';
 
-/** 채널의 부서 매핑. NULL = system 채널 / DM / legacy user. */
+/** 채널의 부서 매핑. NULL = system 채널 / 채팅방 / legacy user. */
 export type ChannelRole = RoleId | null;
 
 /** 채널 목적 자유 텍스트. NULL = 사용자 미작성. */

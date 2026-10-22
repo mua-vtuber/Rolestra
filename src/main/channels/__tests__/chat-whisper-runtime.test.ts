@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Channel } from '../../../shared/channel-types';
 import type { Message } from '../../../shared/message-types';
 import type { BaseProvider } from '../../providers/provider-interface';
-import { DmAutoResponder, type DmAutoResponderDeps } from '../dm-auto-responder';
+import { RoomAutoResponder, type RoomAutoResponderDeps } from '../room-auto-responder';
 import { ChatOutputLimitError, collectChatOutput } from '../chat-whisper-output';
 import { participantAlias } from '../participant-alias';
 import {
-  createChatRuntime, hintParticipants, privateReply, publicReply, reply, whisperTo,
+  createChatRuntime, hintParticipants, privateReply, publicReply, whisperTo,
 } from './chat-runtime-harness';
 import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
 
@@ -83,7 +83,7 @@ function setup(outputs: Record<string, string[]>) {
     listRoundMembers: () => members,
     getEffectivePersona: () => 'Room persona', assertActive: () => undefined,
   };
-  const responder = new DmAutoResponder({
+  const responder = new RoomAutoResponder({
     channelService: { get: () => deleted ? null : channel, listMembers: () => members },
     messageService: { append, appendWhisper, listByChannel },
     providerLookup: { get: (id: string) => providers.get(id) },
@@ -91,7 +91,7 @@ function setup(outputs: Record<string, string[]>) {
     consensusPath: () => '/consensus', roomService, roundRepository,
     userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
       readUserName: () => MODEL_USER_DEFAULT_NAME,
-  } as unknown as DmAutoResponderDeps);
+  } as unknown as RoomAutoResponderDeps);
   return { responder, rows, append, appendWhisper, listByChannel, calls,
     roundRepository, providers, archive: () => { archivedAt = 1; },
     deleteRoom: () => { deleted = true; rows.length = 0; } };
@@ -247,7 +247,7 @@ describe('whispers with the 2026-09-28 rules', () => {
 });
 
 describe('structured output reaches API/local calls of rooms and whisper replies only (spec 2026-10-08 F2)', () => {
-  it('room turns carry room_turn with the hint aliases, whisper replies private_reply, DMs nothing', async () => {
+  it('room turns carry room_turn with the hint aliases, whisper replies private_reply', async () => {
     const rt = createChatRuntime({ api: ['alice', 'bob'] });
     try {
       const room = rt.createRoom('Room', ['alice', 'bob']);
@@ -263,11 +263,6 @@ describe('structured output reaches API/local calls of rooms and whisper replies
       expect((bobReply.options?.structuredOutput as { name: string }).name).toBe('private_reply');
       expect((rt.callsFor('alice')[1]!.options?.structuredOutput as { name: string }).name).toBe('private_reply');
       expect((rt.callsFor('bob')[1]!.options?.structuredOutput as { name: string }).name).toBe('room_turn');
-
-      const dm = rt.channels.createDm('alice');
-      rt.script('alice', reply('plain DM answer'));
-      await rt.sendUser(dm, 'hello');
-      expect(rt.callsFor('alice').at(-1)!.options?.structuredOutput).toBeUndefined();
     } finally {
       rt.close();
     }

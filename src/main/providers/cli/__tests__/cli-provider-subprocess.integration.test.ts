@@ -1,7 +1,8 @@
 /**
  * Integration tests for CliProvider subprocess lifecycle.
  *
- * Mocks node:child_process.execFile to simulate CLI subprocess behavior.
+ * Mocks node:child_process.spawn to simulate CLI subprocess behavior, and
+ * the process-tree kill (its own tests are kill-process-tree.test.ts).
  * Tests output parsing (stream-json, jsonl, raw-stdout), error handling,
  * abort signal, warmup/cooldown, and session strategies.
  *
@@ -34,8 +35,12 @@ vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return {
     ...actual,
-    execFile: vi.fn(),
+    spawn: vi.fn(),
   };
+});
+vi.mock('../kill-process-tree', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../kill-process-tree')>();
+  return { ...actual, killProcessTree: vi.fn() };
 });
 
 import { ChatCliSessionMissingError, CliProvider, type CliRuntimeConfig, type CliProviderInit } from '../cli-provider';
@@ -45,6 +50,7 @@ import {
 } from '../cli-workspace';
 import { ClaudePermissionAdapter, CodexPermissionAdapter } from '../permission-adapter';
 import { ProviderUsageLimitError } from '../../provider-usage-limit-error';
+import { killProcessTree } from '../kill-process-tree';
 import type { CompletionOptions } from '../../../../shared/provider-types';
 import { createTmpDir } from '../../../../test-utils/integration-helpers';
 
@@ -71,10 +77,11 @@ interface FakeChildProcess {
   stdin: EventEmitter & { write: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn>; destroyed?: boolean };
   stdout: EventEmitter & { setEncoding: ReturnType<typeof vi.fn> };
   stderr: EventEmitter & { setEncoding: ReturnType<typeof vi.fn> };
-  killed: boolean;
+  exitCode: number | null;
+  signalCode: NodeJS.Signals | null;
   pid: number;
-  kill: ReturnType<typeof vi.fn>;
   on: (event: string, cb: (...args: unknown[]) => void) => FakeChildProcess;
+  once: (event: string, cb: (...args: unknown[]) => void) => FakeChildProcess;
   /**
    * 실제 ChildProcess 와 동일하게 listener 를 뗄 수 있어야 한다. persistent
    * 읽기 (`CliStreamer.readPersistentResponse`) 의 finally 가 이 메서드를
@@ -106,15 +113,15 @@ function createFakeProcess(): FakeChildProcess {
     stdin,
     stdout,
     stderr,
-    killed: false,
+    exitCode: null,
+    signalCode: null,
     pid: Math.floor(Math.random() * 100000) + 1000,
-    kill: vi.fn().mockImplementation(() => {
-      proc.killed = true;
-      processEvents.emit('exit', 0, null);
-      return true;
-    }),
     on(event: string, cb: (...args: unknown[]) => void) {
       processEvents.on(event, cb);
+      return this;
+    },
+    once(event: string, cb: (...args: unknown[]) => void) {
+      processEvents.once(event, cb);
       return this;
     },
     removeListener(event: string, cb: (...args: unknown[]) => void) {
@@ -123,8 +130,25 @@ function createFakeProcess(): FakeChildProcess {
     },
     _processEvents: processEvents,
   };
+  // Like a real ChildProcess: the exit state is set before listeners run.
+  processEvents.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
+    proc.exitCode = code;
+    proc.signalCode = signal;
+  });
 
   return proc;
+}
+
+/** Fake `--version` probe (execWithTreeTimeout): exits 0 on the next tick. */
+function createVersionProbe(): FakeChildProcess {
+  const proc = createFakeProcess();
+  setTimeout(() => proc._processEvents.emit('close', 0, null), 0);
+  return proc;
+}
+
+/** On Windows a bare command goes through cmd.exe as one command-line string. */
+function isVersionProbe(args: unknown[]): boolean {
+  return Array.isArray(args[1]) && (args[1] as string[]).some((arg) => arg.includes('--version'));
 }
 
 function makeCliConfig(overrides: Partial<CliRuntimeConfig> = {}): CliRuntimeConfig {
@@ -193,28 +217,26 @@ const MESSAGES = [{ role: 'user' as const, content: 'Hello' }];
 // ── Tests ────────────────────────────────────────────────────────────
 
 describe('CliProvider Subprocess Integration', () => {
-  let mockExecFile: ReturnType<typeof vi.fn>;
+  let mockSpawn: ReturnType<typeof vi.fn>;
   let spawnedProcesses: FakeChildProcess[];
 
   beforeEach(async () => {
     const cp = await import('node:child_process');
-    mockExecFile = cp.execFile as unknown as ReturnType<typeof vi.fn>;
-    mockExecFile.mockReset();
+    mockSpawn = cp.spawn as unknown as ReturnType<typeof vi.fn>;
+    mockSpawn.mockReset();
     spawnedProcesses = [];
 
-    // Default: execFile returns a fake process
-    mockExecFile.mockImplementation((...args: unknown[]) => {
-      const lastArg = args[args.length - 1];
-      // Check if this is the ping call (with callback) vs spawn call (without callback)
-      if (typeof lastArg === 'function') {
-        // This is execFile with callback (ping, spawnPersistent)
-        const proc = createFakeProcess();
-        return proc as unknown as ChildProcess;
-      }
-      // This is execFile without callback (spawnPerTurn) — returns ChildProcess
+    // Default: spawn returns a fake process; turn processes are recorded.
+    mockSpawn.mockImplementation((...args: unknown[]) => {
+      if (isVersionProbe(args)) return createVersionProbe() as unknown as ChildProcess;
       const proc = createFakeProcess();
       spawnedProcesses.push(proc);
       return proc as unknown as ChildProcess;
+    });
+    // The tree kill ends the fake process the way taskkill / a group signal would.
+    vi.mocked(killProcessTree).mockReset();
+    vi.mocked(killProcessTree).mockImplementation(async (proc) => {
+      (proc as unknown as FakeChildProcess)._processEvents.emit('exit', null, 'SIGTERM');
     });
   });
 
@@ -311,9 +333,7 @@ describe('CliProvider Subprocess Integration', () => {
       emitOutputAndExit(proc, ['{"text":"ok"}']);
 
       await expect(tokenPromise).resolves.toEqual(['ok']);
-      const spawnCall = mockExecFile.mock.calls.find(
-        (call) => typeof call[call.length - 1] !== 'function',
-      );
+      const spawnCall = mockSpawn.mock.calls.find((call: unknown[]) => !isVersionProbe(call));
       expect(spawnCall?.[2]).toEqual(
         expect.objectContaining({
           cwd: path.resolve(cwd),
@@ -363,9 +383,7 @@ describe('CliProvider Subprocess Integration', () => {
       emitOutputAndExit(spawnedProcesses[0], ['{"text":"ok"}']);
       await expect(tokenPromise).resolves.toEqual(['ok']);
 
-      const spawnCall = mockExecFile.mock.calls.find(
-        (call) => typeof call[call.length - 1] !== 'function',
-      );
+      const spawnCall = mockSpawn.mock.calls.find((call: unknown[]) => !isVersionProbe(call));
       expect(spawnCall?.[2]).toEqual(
         expect.objectContaining({ cwd: path.resolve(consensus), shell: false }),
       );
@@ -681,32 +699,20 @@ describe('CliProvider Subprocess Integration', () => {
     const tokens = await tokenPromise;
     // May have collected 0 or 1 token before abort
     expect(tokens.length).toBeLessThanOrEqual(1);
-    expect(proc.kill).toHaveBeenCalled();
+    expect(killProcessTree).toHaveBeenCalledWith(proc);
   });
 
   // ── 9. Warmup validates CLI exists ─────────────────────────────────
 
-  it('warmup validates CLI exists via ping (execFile --version)', async () => {
-    // Override execFile to handle the ping callback
-    mockExecFile.mockImplementation((...args: unknown[]) => {
-      const cb = args.find(a => typeof a === 'function') as
-        | ((err: null, stdout: string, stderr: string) => void)
-        | undefined;
-      if (cb) {
-        // Ping callback: simulate successful --version
-        cb(null, 'test-cli v1.0.0', '');
-        return createFakeProcess() as unknown as ChildProcess;
-      }
-      const proc = createFakeProcess();
-      spawnedProcesses.push(proc);
-      return proc as unknown as ChildProcess;
-    });
-
+  it('warmup validates CLI exists via ping (spawn --version)', async () => {
     const config = makeCliConfig();
     const provider = new CliProvider(makeProviderInit(config));
 
     await provider.warmup();
     expect(provider.getStatus()).toBe('ready');
+    expect(mockSpawn.mock.calls.some((call: unknown[]) => isVersionProbe(call))).toBe(true);
+    expect(mockSpawn).toHaveBeenCalledWith(expect.any(String), expect.any(Array),
+      expect.objectContaining({ shell: false }));
   });
 
   // ── 10. Cooldown cleans up ─────────────────────────────────────────
@@ -716,19 +722,6 @@ describe('CliProvider Subprocess Integration', () => {
     const provider = new CliProvider(makeProviderInit(config));
 
     // Force ready status via warmup
-    mockExecFile.mockImplementation((...args: unknown[]) => {
-      const cb = args.find(a => typeof a === 'function') as
-        | ((err: null, stdout: string, stderr: string) => void)
-        | undefined;
-      if (cb) {
-        cb(null, 'v1.0', '');
-        return createFakeProcess() as unknown as ChildProcess;
-      }
-      const proc = createFakeProcess();
-      spawnedProcesses.push(proc);
-      return proc as unknown as ChildProcess;
-    });
-
     await provider.warmup();
     expect(provider.getStatus()).toBe('ready');
 

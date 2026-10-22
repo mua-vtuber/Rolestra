@@ -6,7 +6,7 @@
  * to keep state mutations explicit and testable.
  */
 
-import type { CliRuntimeConfig } from './cli-provider';
+import type { CliRuntimeConfig } from './cli-runtime-config';
 
 export class CliSessionState {
   /** Session ID captured from CLI response events (for persistent session continuity). */

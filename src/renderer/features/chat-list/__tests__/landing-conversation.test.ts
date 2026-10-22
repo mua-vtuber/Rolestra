@@ -22,7 +22,7 @@ describe('isActiveConversation', () => {
     expect(isActiveConversation(room('a'))).toBe(true);
     expect(isActiveConversation(room('old', 5))).toBe(false);
     expect(isActiveConversation(chatChannelForTest({
-      id: 'dm', projectId: null, name: 'dm', kind: 'dm', readOnly: false, createdAt: 1,
+      id: 'plain', projectId: null, name: 'not a room', kind: 'user', readOnly: false, createdAt: 1,
     }))).toBe(false);
   });
 

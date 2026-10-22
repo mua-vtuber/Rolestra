@@ -1,5 +1,5 @@
 /**
- * ChannelService — DM channel creation + channel reads.
+ * ChannelService — channel reads.
  *
  * D1 (2026-09-28): this service used to also own project-scoped channel
  * CRUD (create/rename/delete/addMember/removeMember/listByProject),
@@ -32,44 +32,22 @@
  * branch that listed every registered AI for that channel were removed.
  * The constructor is now `(repo)`.
  *
- * Responsibilities that remain:
- *   - `createDm(providerId)` — create a DM channel (project_id=NULL,
- *     kind='dm') + one `channel_members` row for the provider. The
- *     partial unique index `idx_dm_unique_per_provider` enforces the
- *     "one DM per provider" invariant.
- *   - `listDms()` / `listMembers(channelId)` / `get(id)` — reads used by
- *     the chat handlers and the whisper/opinion flows.
- *   - `delete(id)` — the DM delete path's row removal.
+ * 2026-10-22 (spec 2026-10-22 dm-removal): DMs are gone (migration 045
+ * deletes their rows), so DM creation (`createDm`), the DM list, the member
+ * list that only DMs read and the DM-only delete were removed. Chat rooms
+ * are created and deleted by `ChatRoomService`.
  *
- * Naming:
- *   DM channels use `name = `dm:${providerId}`` so the UNIQUE (project_id,
- *   name) constraint serves as a second line of defence alongside the
- *   partial unique index on members.
- *
- * Error mapping:
- *   All domain errors extend {@link ChannelError}. SQLite UNIQUE / FK
- *   violations are caught at the call sites that can identify the cause
- *   unambiguously and translated into specific error classes.
+ * Responsibility that remains:
+ *   - `get(id)` — the channel row lookup used by the IPC boundary, the
+ *     responder and the whisper/pass/vote-proposal flows.
  */
 
-import { randomUUID } from 'node:crypto';
 import type { Channel } from '../../shared/channel-types';
-import { catalogDefaultForNullRole } from '../../shared/permission-set-types';
 import { ChannelRepository } from './channel-repository';
-import {
-  ChannelNotFoundError,
-  DuplicateDmError,
-  SystemChannelProtectedError,
-} from './channel-errors';
-import {
-  isChannelNameUniqueViolation,
-  isDmUniqueViolation,
-} from './channel-sqlite-errors';
 
 export {
   ChannelError,
   ChannelNotFoundError,
-  DuplicateDmError,
   SystemChannelProtectedError,
 } from './channel-errors';
 
@@ -78,86 +56,8 @@ export {
 export class ChannelService {
   constructor(private readonly repo: ChannelRepository) {}
 
-  /**
-   * Create a DM channel for the given provider. `project_id` is NULL
-   * and the DB index `idx_dm_unique_per_provider` is the source of
-   * truth for "one DM per provider".
-   *
-   * @throws {DuplicateDmError} when a DM for this provider already exists.
-   */
-  createDm(providerId: string): Channel {
-    const channel: Channel = {
-      id: randomUUID(),
-      projectId: null,
-      name: `dm:${providerId}`,
-      kind: 'dm',
-      readOnly: false,
-      createdAt: Date.now(),
-      // R12-C — Task 2 임시 default. DM 은 role NULL (부서 X).
-      role: null,
-      purpose: null,
-      handoffMode: 'check',
-      // R12-C2 — DM 은 회의 X (개별 지시 방) 라 NULL.
-      maxRounds: null,
-      // R12-W T5 — DM 도 회의 X 라 권한 단락이 surface 되지 않지만 schema
-      // 일관성 위해 D2 안전 측 값 (읽기만) 으로 채움.
-      permissions: catalogDefaultForNullRole(),
-    };
-
-    try {
-      this.repo.transaction(() => {
-        this.repo.insert(channel);
-        // DM members have project_id = NULL too so the composite FK is
-        // skipped (SQL-92: any NULL in referencing set suppresses check).
-        this.repo.addMember(channel.id, null, providerId);
-      });
-    } catch (err) {
-      if (isDmUniqueViolation(err)) {
-        throw new DuplicateDmError(providerId);
-      }
-      if (isChannelNameUniqueViolation(err)) {
-        // UNIQUE(project_id, name) with project_id=NULL is not enforced
-        // by SQLite (NULLs compare unequal), so this branch shouldn't
-        // fire for DMs — but keep it defensive for forward compatibility.
-        throw new DuplicateDmError(providerId);
-      }
-      throw err;
-    }
-
-    return channel;
-  }
-
-  /** Returns channel-members for `channelId` ordered by provider id. */
-  listMembers(channelId: string) {
-    return this.repo.listMembers(channelId);
-  }
-
-  /** List every DM channel. */
-  listDms(): Channel[] {
-    return this.repo.listDms();
-  }
-
   /** Per-channel lookup. Returns `null` when `id` is unknown. */
   get(id: string): Channel | null {
     return this.repo.get(id);
-  }
-
-  /**
-   * Delete a channel row. System channels are locked — this exists for
-   * {@link DmChannelService.delete}, which already asserts
-   * `channel.kind === 'dm'` before calling here, so the system-channel
-   * guard below is defence-in-depth rather than a reachable branch on
-   * that call path.
-   *
-   * @throws {ChannelNotFoundError}        unknown id.
-   * @throws {SystemChannelProtectedError} channel.kind startsWith system_.
-   */
-  delete(id: string): void {
-    const existing = this.repo.get(id);
-    if (!existing) throw new ChannelNotFoundError(id);
-    if (existing.kind.startsWith('system_')) {
-      throw new SystemChannelProtectedError(id, existing.kind, 'delete');
-    }
-    this.repo.delete(id);
   }
 }

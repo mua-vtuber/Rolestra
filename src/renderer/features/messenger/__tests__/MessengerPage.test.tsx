@@ -3,7 +3,7 @@
 /**
  * MessengerPage — the chat list column next to the open conversation
  * (spec 2026-10-01-messenger-redesign.md R2/R3). The room-info drawer
- * (members and opinion cards) is closed until the header toggle opens it.
+ * (members and votes) is closed until the header toggle opens it.
  */
 
 import { readFileSync } from 'node:fs';

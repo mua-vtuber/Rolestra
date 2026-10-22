@@ -5,7 +5,7 @@
  *
  * Responsibilities:
  *   - Map the SQL snake_case columns to the shared camelCase `Channel` /
- *     `ChannelMember` interfaces (`src/shared/channel-types.ts`).
+ *     `ChannelMember` interfaces (`channel-row-mapping.ts`).
  *   - Expose CRUD primitives the {@link ChannelService} composes into
  *     atomic transactions. No filesystem work, no policy logic.
  *   - Preserve the `read_only` INTEGER ↔ boolean mapping at the boundary
@@ -22,54 +22,14 @@
  */
 
 import type Database from 'better-sqlite3';
-import type {
-  Channel,
-  ChannelKind,
-  ChannelMember,
-} from '../../shared/channel-types';
-import type {
-  ChannelPurpose,
-  ChannelRole,
-  HandoffMode,
-} from '../../shared/channel-role-types';
-import { isHandoffMode } from '../../shared/channel-role-types';
-import { isRoleId } from '../../shared/role-types';
-import type {
-  PermissionSet,
-  PermissionSetRow,
-} from '../../shared/permission-set-types';
+import type { Channel, ChannelMember } from '../../shared/channel-types';
+import type { ChannelPurpose, ChannelRole, HandoffMode } from '../../shared/channel-role-types';
+import type { PermissionSet, PermissionSetRow } from '../../shared/permission-set-types';
+import { permissionSetFromRow, permissionSetToRow } from '../../shared/permission-set-types';
 import {
-  permissionSetFromRow,
-  permissionSetToRow,
-} from '../../shared/permission-set-types';
-
-/** Snake-case row shape as returned by better-sqlite3. */
-interface ChannelRow {
-  id: string;
-  project_id: string | null;
-  name: string;
-  kind: ChannelKind;
-  read_only: number; // 0|1
-  created_at: number;
-  role: string | null;
-  purpose: string | null;
-  handoff_mode: string;
-  /** R12-C2 (migration 019) — 회의 자유 토론 라운드 cap. NULL = 무제한. */
-  max_rounds: number | null;
-  /** R12-W (migration 023) — 권한 5 axis. INTEGER 0|1. */
-  file_read: number;
-  file_write: number;
-  command_exec: number;
-  web_search: number;
-  db_read: number;
-}
-
-interface ChannelMemberRow {
-  channel_id: string;
-  project_id: string | null;
-  provider_id: string;
-  drag_order: number | null;
-}
+  CHANNEL_COLUMNS, MEMBER_COLUMNS, PERMISSION_COLUMNS, rowToChannel, rowToMember,
+  type ChannelMemberRow, type ChannelRow,
+} from './channel-row-mapping';
 
 /**
  * Columns `update()` is allowed to mutate. Everything else — `id`,
@@ -113,65 +73,6 @@ const PATCH_KEY_TO_COLUMN: Record<keyof ChannelUpdatePatch, UpdatableColumn> = {
   handoffMode: 'handoff_mode',
   maxRounds: 'max_rounds',
 };
-
-/** SELECT projection — keep in sync between get/listByProject/listDms/getDmByProvider. */
-const CHANNEL_COLUMNS =
-  'id, project_id, name, kind, read_only, created_at, role, purpose, handoff_mode, max_rounds, ' +
-  'file_read, file_write, command_exec, web_search, db_read';
-
-/** SELECT projection — 권한 5 axis 만 (getPermissions / sanity). */
-const PERMISSION_COLUMNS =
-  'file_read, file_write, command_exec, web_search, db_read';
-
-const MEMBER_COLUMNS = 'channel_id, project_id, provider_id, drag_order';
-
-function parseRole(raw: string | null, channelId: string): ChannelRole {
-  if (raw === null) return null;
-  if (isRoleId(raw)) return raw;
-  throw new Error(
-    `ChannelRepository: unknown role '${raw}' for channel '${channelId}'. ` +
-      `Add to RoleId union or migrate row.`,
-  );
-}
-
-function parseHandoffMode(raw: string, channelId: string): HandoffMode {
-  if (isHandoffMode(raw)) return raw;
-  throw new Error(
-    `ChannelRepository: unknown handoff_mode '${raw}' for channel '${channelId}'. ` +
-      `Allowed: 'check' | 'auto'.`,
-  );
-}
-
-function rowToChannel(row: ChannelRow): Channel {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    name: row.name,
-    kind: row.kind,
-    readOnly: row.read_only === 1,
-    createdAt: row.created_at,
-    role: parseRole(row.role, row.id),
-    purpose: row.purpose,
-    handoffMode: parseHandoffMode(row.handoff_mode, row.id),
-    maxRounds: row.max_rounds,
-    permissions: permissionSetFromRow({
-      file_read: row.file_read,
-      file_write: row.file_write,
-      command_exec: row.command_exec,
-      web_search: row.web_search,
-      db_read: row.db_read,
-    }),
-  };
-}
-
-function rowToMember(row: ChannelMemberRow): ChannelMember {
-  return {
-    channelId: row.channel_id,
-    projectId: row.project_id,
-    providerId: row.provider_id,
-    dragOrder: row.drag_order,
-  };
-}
 
 export class ChannelRepository {
   constructor(private readonly db: Database.Database) {}
@@ -219,41 +120,6 @@ export class ChannelRepository {
       )
       .all(projectId) as ChannelRow[];
     return rows.map(rowToChannel);
-  }
-
-  /** Lists every DM channel (project_id IS NULL, kind = 'dm'). */
-  listDms(): Channel[] {
-    const rows = this.db
-      .prepare(
-        `SELECT ${CHANNEL_COLUMNS}
-         FROM channels
-         WHERE project_id IS NULL AND kind = 'dm'
-         ORDER BY created_at ASC`,
-      )
-      .all() as ChannelRow[];
-    return rows.map(rowToChannel);
-  }
-
-  /**
-   * Returns the DM channel for the given provider, or `null` when no DM
-   * exists. Relies on the partial unique index `idx_dm_unique_per_provider`
-   * which guarantees at most one row.
-   */
-  getDmByProvider(providerId: string): Channel | null {
-    const row = this.db
-      .prepare(
-        `SELECT ${CHANNEL_COLUMNS
-          .split(', ')
-          .map((c) => `c.${c}`)
-          .join(', ')}
-         FROM channels c
-         JOIN channel_members cm ON cm.channel_id = c.id
-         WHERE c.project_id IS NULL
-           AND c.kind = 'dm'
-           AND cm.provider_id = ?`,
-      )
-      .get(providerId) as ChannelRow | undefined;
-    return row ? rowToChannel(row) : null;
   }
 
   /**
@@ -375,15 +241,10 @@ export class ChannelRepository {
   /**
    * Inserts a member row. The composite FK `(project_id, provider_id) →
    * project_members` is enforced by SQLite when `project_id` is non-null.
-   * For DM channels both `channelProjectId` and the DM row itself are
-   * NULL, so the composite FK is skipped (SQL-92 behaviour: any NULL in
-   * the referenced set suppresses the check).
    *
-   * Uses plain `INSERT` (not `INSERT OR IGNORE`) because the DM
-   * partial-unique index (`idx_dm_unique_per_provider`) must surface as
-   * a constraint violation for the service layer to translate into
-   * {@link DuplicateDmError}. Idempotency is the service layer's job
-   * when it needs it — see `ChannelService.addMember`.
+   * Uses plain `INSERT` (not `INSERT OR IGNORE`) so a duplicate surfaces
+   * as a constraint violation; idempotency is the caller's job when it
+   * needs it.
    */
   addMember(
     channelId: string,

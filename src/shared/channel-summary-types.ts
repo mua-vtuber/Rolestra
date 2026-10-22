@@ -1,7 +1,7 @@
 /**
  * Chat list summaries (spec 2026-10-01-messenger-redesign.md R4): one row
  * per conversation the user sees — every chat room
- * (archived ones flagged) and every DM — with what the chat list needs to
+ * (archived ones flagged) — with what the chat list needs to
  * draw it, read in a fixed number of SQL statements.
  *
  * The last message is shown as the observer (the user) sees it, with two
@@ -21,19 +21,18 @@ import type {
 import type { ChatVoteResult } from './chat-vote-types';
 import type { ProviderFailureCause } from './provider-failure-types';
 
-export type ChannelSummaryKind = 'room' | 'dm';
+export type ChannelSummaryKind = 'room';
 
 /** Someone the list can draw an avatar or a name colour for. */
 export interface ChannelSummaryParticipant {
   providerId: string;
-  /** Room snapshot name, or the DM AI's current name. */
+  /** Room snapshot name. */
   displayName: string;
 }
 
 /** The code fields of an observer notice or a pass row (`MessageMeta` subset). */
 export interface ChannelSummaryNoticeMeta {
   chatError?: ChatErrorCode;
-  chatErrorDetail?: string;
   chatErrorCause?: ProviderFailureCause;
   chatErrorCauseDetail?: string;
   chatErrorSpeakerName?: string;
@@ -50,7 +49,7 @@ export interface ChannelSummaryNoticeMeta {
  * these, so a streamed preview reads the same as a reloaded one.
  */
 export const CHANNEL_SUMMARY_NOTICE_META_KEYS = [
-  'chatError', 'chatErrorDetail', 'chatErrorCause', 'chatErrorCauseDetail', 'chatErrorSpeakerName',
+  'chatError', 'chatErrorCause', 'chatErrorCauseDetail', 'chatErrorSpeakerName',
   'chatSilence', 'chatPass', 'chatVoteResult', 'chatMemberInvited',
 ] as const satisfies ReadonlyArray<keyof ChannelSummaryNoticeMeta>;
 
@@ -81,11 +80,11 @@ export interface ChannelSummaryLastMessage {
 export interface ChannelSummary {
   channelId: string;
   kind: ChannelSummaryKind;
-  /** Stored channel name (room name; the renderer labels DMs itself). */
+  /** Stored channel name (the room name). */
   name: string;
   /** Rooms only: when the room was archived, else `null`. */
   archivedAt: number | null;
-  /** Room participants in seat order, or the DM's AI. */
+  /** Room participants in seat order. */
   participants: ChannelSummaryParticipant[];
   lastMessage: ChannelSummaryLastMessage | null;
   /** Newest message time, or the channel's creation time when it has none. */

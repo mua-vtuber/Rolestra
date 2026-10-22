@@ -92,14 +92,4 @@ describe('all-silent round notice (F3)', () => {
 
     expect(rt.silences(room.id)).toEqual(['turn_passed:alice']);
   });
-
-  it('never applies to a DM', async () => {
-    const rt = runtime = createChatRuntime({ api: ['bob'] });
-    const dm = rt.channels.createDm('bob');
-    rt.script('bob', reply('plain answer'));
-
-    await rt.sendUser(dm, 'hello');
-
-    expect(rt.silences(dm.id)).toEqual([]);
-  });
 });

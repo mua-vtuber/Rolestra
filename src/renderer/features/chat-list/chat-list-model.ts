@@ -4,10 +4,8 @@
  *
  * - Order: newest activity first; the channel id breaks ties so the order
  *   never flickers.
- * - Filters: 전체/채팅방 = active rooms and the general channel;
- *   보관함 = archived rooms only. Legacy DMs have no user-facing entry.
- * - Preview: "이름: 내용" for rooms and general, plain content for a DM's AI,
- *   "나: 내용" for the user; a whisper shows only "A → B 귓속말"; notice and
+ * - Filters: 전체/채팅방 = active rooms; 보관함 = archived rooms only.
+ * - Preview: "이름: 내용" for an AI, "나: 내용" for the user; a whisper shows only "A → B 귓속말"; notice and
  *   pass rows are translated from their codes (`chat-notice.ts`).
  */
 import type { TFunction } from 'i18next';
@@ -29,7 +27,6 @@ export function isArchivedRoom(summary: ChannelSummary): boolean {
 }
 
 export function matchesFilter(summary: ChannelSummary, filter: ChatListFilter): boolean {
-  if (summary.kind === 'dm') return false;
   switch (filter) {
     case 'all': return !isArchivedRoom(summary);
     case 'rooms': return !isArchivedRoom(summary);
@@ -43,11 +40,8 @@ export function sortByActivity(list: readonly ChannelSummary[]): ChannelSummary[
 }
 
 /** The conversation's name as the list and the room header show it. */
-export function conversationLabel(t: TFunction, summary: ChannelSummary): string {
-  switch (summary.kind) {
-    case 'dm': return summary.participants[0]?.displayName ?? t('chatList.deletedAi');
-    case 'room': return summary.name;
-  }
+export function conversationLabel(summary: ChannelSummary): string {
+  return summary.name;
 }
 
 function speakerName(t: TFunction, summary: ChannelSummary, authorId: string): string {
@@ -73,7 +67,6 @@ export function previewText(t: TFunction, summary: ChannelSummary): string {
   if (notice !== null) return notice;
   const content = last.content ?? '';
   if (last.authorKind === 'user') return t('chatList.preview.mine', { text: content });
-  if (summary.kind === 'dm') return content;
   return t('chatList.preview.named', { name: speakerName(t, summary, last.authorId), text: content });
 }
 
@@ -104,7 +97,7 @@ export function unreadLabel(count: number): string | null {
 export function matchesQuery(t: TFunction, summary: ChannelSummary, query: string): boolean {
   const needle = query.trim().toLocaleLowerCase();
   if (needle.length === 0) return true;
-  return conversationLabel(t, summary).toLocaleLowerCase().includes(needle) ||
+  return conversationLabel(summary).toLocaleLowerCase().includes(needle) ||
     previewText(t, summary).toLocaleLowerCase().includes(needle);
 }
 

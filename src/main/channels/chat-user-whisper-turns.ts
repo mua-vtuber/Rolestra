@@ -10,7 +10,7 @@
  *
  * The call runs outside the round queue and is never retried. The provider
  * call itself (CLI session or API stream, response clock, abort, writing
- * indicator and failure notices) belongs to `DmAutoResponder.callTurn`.
+ * indicator and failure notices) belongs to `RoomAutoResponder.callTurn`.
  */
 import type { Channel } from '../../shared/channel-types';
 import type { ChatRoomMember } from '../../shared/chat-room-types';
@@ -46,7 +46,7 @@ export interface ChatUserWhisperTurnsDeps {
   /**
    * The user's name for the call, checked against the room's AI names (spec
    * 2026-10-22 user-nickname 6-1, 6-4). A throw ends the call with its
-   * failure notice (`DmAutoResponder.replyToUserWhisper`).
+   * failure notice (`RoomAutoResponder.replyToUserWhisper`).
    */
   turnUserName(roomMembers: ChatRoomMember[] | null, providerId: string): string;
 }
@@ -80,7 +80,7 @@ export class ChatUserWhisperTurns {
     // Filled by `consume`; an object so the flow after the await reads what the closure wrote.
     const decided: { outcome: 'replied' | 'declined' | null } = { outcome: null };
     const completed = await this.deps.callTurn({
-      channel, providerId, roomMembers, group: true, userName,
+      channel, providerId, roomMembers, userName,
       // A live CLI session may already have read the whisper during a round
       // turn; the reply then runs from the hint alone (spec 8-3).
       requiresNewInput: false,

@@ -232,7 +232,25 @@ export class ChatVoteRunner {
         if (timer) clearTimeout(timer);
         if (onAbort) controller.signal.removeEventListener('abort', onAbort);
         this.controllers.delete(key);
-        if (isolated) await isolated.cooldown().catch(() => undefined);
+        // A failed cleanup (e.g. the CLI process tree could not be killed) must
+        // not stop the next participant, but it is logged with its cause.
+        if (isolated) {
+          await isolated.cooldown().catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error);
+            const logger = tryGetLogger();
+            if (logger) {
+              logger.error({
+                component: 'chat-vote',
+                action: 'cooldown-failed',
+                result: 'failure',
+                metadata: { channelId, providerId: part.providerId,
+                  cause: maskSecrets(message).slice(0, LOG_ERROR_CAUSE_MAX_CHARS) },
+              });
+            } else {
+              console.error('[chat-vote] cooldown failed', error);
+            }
+          });
+        }
       }
     }
     // Completes only when the user's ballot is not pending either (spec 5-5).

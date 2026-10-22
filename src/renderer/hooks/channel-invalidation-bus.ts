@@ -1,7 +1,7 @@
 /**
  * Channel invalidation bus — Task 10 CRUD 동기화.
  *
- * R5 는 `useChannels(projectId)` 와 `useDms()` 를 소비 측에서 **각 컴포넌트가
+ * R5 는 `useChannels(projectId)` 를 소비 측에서 **각 컴포넌트가
  * 독립 인스턴스**로 생성한다(D10). ChannelRail / Thread / MessengerPage 가
  * 같은 프로젝트 채널 리스트를 바라봐도 서로의 state 를 공유하지 않는다는
  * 뜻이다. R10 shared cache 도입 전까지는 CRUD 이벤트가 발생했을 때 살아있는

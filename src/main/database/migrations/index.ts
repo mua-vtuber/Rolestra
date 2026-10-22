@@ -53,6 +53,7 @@ import { migration as m041 } from './041-user-whispers';
 import { migration as m042 } from './042-default-room-and-invites';
 import { migration as m043 } from './043-unified-vote';
 import { migration as m044 } from './044-cli-session-user-name';
+import { migration as m045 } from './045-remove-dm-channels';
 
 /**
  * Ordered list of all v3 migrations.
@@ -103,4 +104,5 @@ export const migrations: Migration[] = [
   m042,
   m043,
   m044,
+  m045,
 ];

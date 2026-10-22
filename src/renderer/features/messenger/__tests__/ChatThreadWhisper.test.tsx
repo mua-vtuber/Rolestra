@@ -45,7 +45,6 @@ function stubBridge(
     switch (channel) {
       case 'room:list': return { rooms: options.rooms ?? [{ ...roomA }, { ...roomB }] };
       case 'channel:get-global-general': throw new Error('retired channel');
-      case 'channel:list': return { channels: [] };
       case 'channel:list-members': return membersFor((data as { channelId: string }).channelId);
       case 'vote:list': return { result: [] };
       case 'vote:listProposals': return { result: [] };

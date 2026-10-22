@@ -14,11 +14,11 @@
  * `'permission-changed'` event) was deleted outright — every test in it
  * exercised removed code.
  *
+ * 2026-10-22 (spec 2026-10-22 dm-removal): DM creation and the DM-only
+ * member list left ChannelService with DMs, so their tests went too.
+ *
  * Coverage that remains:
- *   - createDm: partial-unique index enforcement → DuplicateDmError;
- *     channel_members row created with project_id=NULL
- *   - listMembers: a legacy general-channel row lists only its stored
- *     member rows — no longer every registered AI (spec 2026-10-20 6-1).
+ *   - get: the stored row for a known id, `null` for an unknown one.
  *
  * D1 follow-up (2026-09-29): the constructor's `ProjectMemberLookup`
  * parameter was residue from the same removal (only the deleted
@@ -34,7 +34,7 @@ import Database from 'better-sqlite3';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   ArenaRootService,
   type ArenaRootConfigAccessor,
@@ -42,9 +42,7 @@ import {
 import { runMigrations } from '../../database/migrator';
 import { migrations } from '../../database/migrations/index';
 import { ChannelRepository } from '../channel-repository';
-import { ChannelService, DuplicateDmError } from '../channel-service';
-import type { BaseProvider } from '../../providers/provider-interface';
-import { providerRegistry } from '../../providers/registry';
+import { ChannelService } from '../channel-service';
 
 function makeTmpDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -62,13 +60,6 @@ function createConfigStub(arenaRoot: string): ArenaRootConfigAccessor {
       if (patch.arenaRoot !== undefined) state.arenaRoot = patch.arenaRoot;
     },
   };
-}
-
-function seedProvider(db: Database.Database, id: string): void {
-  db.prepare(
-    `INSERT INTO providers (id, display_name, kind, config_json, created_at, updated_at)
-     VALUES (?, ?, 'api', '{}', ?, ?)`,
-  ).run(id, `Provider ${id}`, 1700000000000, 1700000000000);
 }
 
 describe('ChannelService', () => {
@@ -97,53 +88,17 @@ describe('ChannelService', () => {
     cleanupDir(arenaRoot);
   });
 
-  // ── DM ──────────────────────────────────────────────────────────────
-
-  describe('createDm', () => {
-    it('creates a DM channel with project_id=NULL and a single member row', () => {
-      seedProvider(db, 'dm-prov');
-      const channel = channelService.createDm('dm-prov');
-      expect(channel.projectId).toBeNull();
-      expect(channel.kind).toBe('dm');
-      expect(channel.name).toBe('dm:dm-prov');
-      const members = channelService.listMembers(channel.id);
-      expect(members).toHaveLength(1);
-      expect(members[0]).toMatchObject({
-        providerId: 'dm-prov',
-        projectId: null,
-        channelId: channel.id,
-      });
-    });
-
-    it('throws DuplicateDmError when called twice for the same provider', () => {
-      seedProvider(db, 'dm-twice');
-      channelService.createDm('dm-twice');
-      expect(() => channelService.createDm('dm-twice')).toThrow(DuplicateDmError);
-    });
-
-    it('allows DMs for different providers to coexist', () => {
-      seedProvider(db, 'dm-a');
-      seedProvider(db, 'dm-b');
-      const a = channelService.createDm('dm-a');
-      const b = channelService.createDm('dm-b');
-      expect(a.id).not.toBe(b.id);
-      expect(channelService.listDms().map((c) => c.id).sort()).toEqual(
-        [a.id, b.id].sort(),
-      );
-    });
-  });
-
-  describe('listMembers', () => {
-    it('lists only stored member rows for a system_general row, never every registered AI', () => {
-      providerRegistry.register({ id: 'registered-ai', toInfo: () => ({ id: 'registered-ai' }) } as unknown as BaseProvider);
-      onTestFinished(() => providerRegistry.discardUnstarted('registered-ai'));
-      expect(providerRegistry.listAll().map((provider) => provider.id)).toContain('registered-ai');
+  describe('get', () => {
+    it('returns the stored row for a known id and null for an unknown one', () => {
       db.prepare(
         `INSERT INTO channels
            (id, project_id, name, kind, read_only, created_at, role, purpose, handoff_mode)
-         VALUES ('legacy-general', NULL, '#일반', 'system_general', 0, 1, NULL, NULL, 'check')`,
+         VALUES ('room-1', NULL, 'Room', 'user', 0, 1, NULL, NULL, 'check')`,
       ).run();
-      expect(channelService.listMembers('legacy-general')).toEqual([]);
+      expect(channelService.get('room-1')).toMatchObject({
+        id: 'room-1', projectId: null, name: 'Room', kind: 'user', readOnly: false,
+      });
+      expect(channelService.get('missing')).toBeNull();
     });
   });
 });
