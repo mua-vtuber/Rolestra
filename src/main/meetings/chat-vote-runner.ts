@@ -1,6 +1,6 @@
 import type { AbsolutePath } from '../../shared/absolute-path';
 import type { ChatVoteError, ChatVoteValue } from '../../shared/chat-vote-types';
-import type { Message, MessageViewer } from '../../shared/message-types';
+import { isChatMemberInvitedMessage, type Message, type MessageViewer } from '../../shared/message-types';
 import type { Message as ProviderMessage } from '../../shared/provider-types';
 import type { BaseProvider } from '../providers/provider-interface';
 import type { ChatVoteRepository, VoteParticipantSnapshot } from './chat-vote-repository';
@@ -10,7 +10,9 @@ import { maskSecrets } from '../log/mask-secrets';
 import {
   CHAT_HISTORY_LIMIT, CHAT_RESPONSE_MAX_BYTES, LOG_ERROR_CAUSE_MAX_CHARS,
 } from '../channels/chat-limits';
-import { MODEL_USER_SPEAKER_NAME, modelFacingBody, unwrapSingleJsonFence } from '../channels/chat-whisper-output';
+import {
+  memberJoinedModelLine, modelFacingBody, unwrapSingleJsonFence, userNameHintLine,
+} from '../channels/chat-whisper-output';
 import { withChatRuntimeRules } from '../members/persona-builder';
 import { participantAlias } from '../channels/participant-alias';
 import { describeChatFailure } from '../channels/chat-failure';
@@ -35,11 +37,13 @@ const VOTE_RESPONSE_FORMAT_LINE = 'Respond with only JSON {"opinion":"non-empty 
  * The question every AI participant receives (spec 2026-10-21 unified-vote
  * 5-2). `detail` is the body of an old opinion card, present only when such
  * a vote is restarted; a new vote has none. The user's ballot never enters
- * this text or anything else a model reads (5-7).
+ * this text or anything else a model reads (5-7). It ends with the line
+ * naming the human user (spec 2026-10-22 user-nickname 6-3).
  */
-export function voteQuestionPrompt(question: string, detail: string | null): ProviderMessage {
+export function voteQuestionPrompt(question: string, detail: string | null, userName: string): ProviderMessage {
   return { role: 'user', content:
-    `Vote question: ${question}\n${detail !== null ? `${detail}\n` : ''}${VOTE_RESPONSE_FORMAT_LINE}` };
+    `Vote question: ${question}\n${detail !== null ? `${detail}\n` : ''}${VOTE_RESPONSE_FORMAT_LINE}\n` +
+    userNameHintLine(userName) };
 }
 
 /** W9: the same single-code-fence tolerance as the room-turn and private-reply parsers. */
@@ -61,26 +65,33 @@ function parseResponse(raw: string): { opinion: string; vote: ChatVoteValue } | 
  * public rows after it joined, an original member sees the same rows as the
  * public viewer. The question itself goes to everyone; an empty post-join
  * context is normal and leaves the question alone. The viewer already leaves
- * out stored system rows (observer notices, invite notices and legacy
- * failure lines); one that still arrives is refused, never sent. A speaker
- * without a snapshot name is labelled by its opaque alias, never its
- * provider id (spec 2026-09-29 §C). Messages are the only source: the user's
- * vote ballot is not a message and cannot reach this context (unified-vote 5-1).
+ * out stored system rows (observer notices and legacy failure lines) except
+ * the invite notice, which reads as a join line (spec 2026-10-22 7-2); any
+ * other one that still arrives is refused, never sent. A speaker without a
+ * snapshot name is labelled by its opaque alias, never its provider id (spec
+ * 2026-09-29 §C); the user is `userName`, read once for the whole vote.
+ * Messages are the only source: the user's vote ballot is not a message and
+ * cannot reach this context (unified-vote 5-1).
  */
 export function buildVoteContexts(channelId: string, snapshots: readonly VoteParticipantSnapshot[],
-  messages: ChatVoteMessageLookup, prompt: ProviderMessage): Map<string, ProviderMessage[]> {
+  messages: ChatVoteMessageLookup, prompt: ProviderMessage, userName: string): Map<string, ProviderMessage[]> {
   const messagesByProvider = new Map<string, ProviderMessage[]>();
+  const nameOf = (providerId: string): string =>
+    snapshots.find((other) => other.providerId === providerId)?.displayName ?? participantAlias(channelId, providerId);
   for (const part of snapshots) {
     const history = messages.listByChannel(channelId, { limit: CHAT_HISTORY_LIMIT },
       { kind: 'member-public', providerId: part.providerId })
       .slice().reverse().filter((item) => item.role !== 'tool')
       .map((item): ProviderMessage => {
-        if (item.role === 'system') throw new SystemRowInModelInputError(channelId, null);
+        if (item.role === 'system') {
+          const invited = isChatMemberInvitedMessage(item) ? item.meta?.chatMemberInvited : undefined;
+          if (invited === undefined) throw new SystemRowInModelInputError(channelId, null);
+          return { role: 'user', content: memberJoinedModelLine(nameOf(invited.providerId)) };
+        }
         return {
           role: item.role === 'assistant' ? 'assistant' : 'user',
-          content: `[Speaker: ${JSON.stringify(item.authorKind === 'user' ? MODEL_USER_SPEAKER_NAME :
-            snapshots.find((other) => other.providerId === item.authorId)?.displayName
-              ?? participantAlias(channelId, item.authorId))}]\n${modelFacingBody(item)}`,
+          content: `[Speaker: ${JSON.stringify(item.authorKind === 'user' ? userName : nameOf(item.authorId))}]\n` +
+            modelFacingBody(item),
         };
       });
     messagesByProvider.set(part.providerId, [...history, prompt]);

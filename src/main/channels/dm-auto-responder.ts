@@ -73,6 +73,9 @@ import {
   InvalidChatOutputError, collectChatOutput, directMessageTurnHint, isEmptyChatOutput,
   roomOutputPersona, toModelInputMessage,
 } from './chat-whisper-output';
+import { readTurnUserName, withUserNameHint } from '../user-profile/turn-user-name';
+import { InvalidUserNicknameSettingError } from '../user-profile/model-user-name';
+import { UserNameInUseError } from '../user-profile/user-name-collision';
 
 /** DM only: the first non-empty line of the cause, secrets masked, then shortened. */
 function dmErrorDetail(message: string): string | undefined {
@@ -101,6 +104,11 @@ export interface DmAutoResponderDeps {
   };
   /** Reply-call state of user whispers (spec 2026-10-18 8-6). */
   userWhisperReplies: Pick<ChatUserWhisperReplyRepository, 'finish' | 'interruptChannel'>;
+  /**
+   * The user's current model name (`readModelUserName`, spec 2026-10-22
+   * user-nickname 4-2): the nickname or `User`. Read once per call.
+   */
+  readUserName: () => string;
 }
 
 /**
@@ -146,6 +154,7 @@ export class DmAutoResponder extends EventEmitter {
         this.reportFailure(channelId, senderId, error, { group: true, timedOut: false, action: 'whisper-store-failed' }),
       reportTurnFailure: (channelId, senderId, error) =>
         this.reportFailure(channelId, senderId, error, { group: true, timedOut: false, action: 'turn-start-failed' }),
+      turnUserName: (roomMembers, providerId) => this.turnUserName(roomMembers, providerId),
     });
     this.userWhisperTurns = deps.roomService ? new ChatUserWhisperTurns({
       roomService: deps.roomService, messageService: deps.messageService,
@@ -153,6 +162,7 @@ export class DmAutoResponder extends EventEmitter {
       callTurn: (turn) => this.callTurn(turn),
       isChannelClosed: (channelId) => this.isChannelClosed(channelId),
       assertChannelActive: (channelId) => this.assertChannelActive(channelId),
+      turnUserName: (roomMembers, providerId) => this.turnUserName(roomMembers, providerId),
     }) : null;
   }
 
@@ -292,9 +302,19 @@ export class DmAutoResponder extends EventEmitter {
 
     const member = members[0];
     if (member === undefined) return;
+    let userName: string;
+    try {
+      userName = this.turnUserName(roomMembers, member.providerId);
+    } catch (error) {
+      // The user's name is broken or equals this AI's name: no call, a notice (spec 2026-10-22 6-4).
+      if (!(error instanceof UserNameInUseError) && !(error instanceof InvalidUserNicknameSettingError)) throw error;
+      this.reportFailure(channel.id, member.providerId, error,
+        { group: false, timedOut: false, action: 'turn-start-failed' });
+      return;
+    }
     // DMs always answer in plain text: no JSON contract, no silence.
     await this.callTurn({
-      channel, providerId: member.providerId, roomMembers, group: false, requiresNewInput: false,
+      channel, providerId: member.providerId, roomMembers, group: false, requiresNewInput: false, userName,
       activity: { kind: 'turn' }, hint: directMessageTurnHint(),
       consume: (raw) => {
         this.deps.messageService.append({ channelId: channel.id, meetingId: null,
@@ -412,6 +432,8 @@ export class DmAutoResponder extends EventEmitter {
       // Runtime rules join here, never the stored snapshot (spec 2026-10-01 F4-6).
       const persona = withChatRuntimeRules(group ? roomOutputPersona(basePersona) : basePersona);
       const options = this.buildCompletionOptions(provider);
+      // The user-name line joins every turn kind's hint here, the one place (spec 2026-10-22 6-3).
+      const hint = withUserNameHint(turn.hint, turn.userName);
       const persist = (raw: string): void => {
         this.assertChannelActive(channel.id);
         if (!this.deps.providerLookup.get(providerId)) throw new Error('provider_unavailable');
@@ -421,8 +443,8 @@ export class DmAutoResponder extends EventEmitter {
         if (!this.deps.cliSessionCoordinator) throw new Error('Chat CLI session coordinator unavailable');
         const result = await this.deps.cliSessionCoordinator.respond({
           channelId: channel.id, provider, persona,
-          options: options ?? {}, currentStateHint: turn.hint,
-          requiresNewInput: turn.requiresNewInput,
+          options: options ?? {}, currentStateHint: hint,
+          requiresNewInput: turn.requiresNewInput, userName: turn.userName,
           speakerName: (id) => this.speakerName(channel.id, id, roomMembers),
           assertActive: () => this.assertChannelActive(channel.id),
           appendReply: persist,
@@ -432,8 +454,9 @@ export class DmAutoResponder extends EventEmitter {
         // A closed room is sorted out in the catch below; an open one gets a notice.
         if (result === null) throw new InvalidChatOutputError('empty_response');
       } else {
-        const providerMessages = this.buildProviderMessages(channel.id, roomMembers, providerId);
-        if (group) providerMessages.push({ role: 'system', content: turn.hint });
+        const providerMessages = this.buildProviderMessages(channel.id, roomMembers, providerId, turn.userName);
+        // DMs get it too, so a DM model also learns who the human is (6-3).
+        providerMessages.push({ role: 'system', content: hint });
         provider.resetConversationContext();
         startClock();
         // Only API/local calls carry the output schema (spec 2026-10-08 F2):
@@ -640,12 +663,13 @@ export class DmAutoResponder extends EventEmitter {
    * out `tool` rows since the provider message shape only carries
    * user/assistant. Stored system rows must never arrive here (the provider
    * viewer excludes them in SQL: observer notices and legacy pre-pivot failure
-   * lines alike); one that does is refused by {@link toModelInputMessage}
+   * lines alike), except the invite notice, which reads as a join line (spec
+   * 2026-10-22 7-2); any other one is refused by {@link toModelInputMessage}
    * (`SystemRowInModelInputError`), which gives every other row its
    * model-facing labels without changing the stored DB content.
    */
   private buildProviderMessages(channelId: string, roomMembers: ChatRoomMember[] | null,
-    providerId: string): ProviderMessage[] {
+    providerId: string, userName: string): ProviderMessage[] {
     const recent = this.deps.messageService.listByChannel(channelId, {
       limit: CHAT_HISTORY_LIMIT,
     }, { kind: 'provider', providerId });
@@ -653,7 +677,12 @@ export class DmAutoResponder extends EventEmitter {
       .slice()
       .reverse()
       .filter((m) => m.role !== 'tool')
-      .map((m) => toModelInputMessage(m, (authorId) => this.speakerName(channelId, authorId, roomMembers)));
+      .map((m) => toModelInputMessage(m, (authorId) => this.speakerName(channelId, authorId, roomMembers), userName));
+  }
+
+  /** The user's name for one call, checked against the conversation's AI names (spec 2026-10-22 6-4). */
+  private turnUserName(roomMembers: ChatRoomMember[] | null, providerId: string): string {
+    return readTurnUserName(this.deps.readUserName, roomMembers, this.deps.providerLookup.get(providerId)?.displayName);
   }
 
   /**

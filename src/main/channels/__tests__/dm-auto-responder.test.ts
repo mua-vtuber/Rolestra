@@ -13,6 +13,11 @@ import {
   yieldThenThrow,
   mkProvider,
 } from './dm-auto-responder-fixtures';
+import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
+import { directMessageTurnHint, userNameHintLine } from '../chat-whisper-output';
+
+/** What every DM API call ends with: the DM hint and the user-name line (spec 2026-10-22 6-3). */
+const DM_API_HINT = `${directMessageTurnHint()}\n${userNameHintLine(MODEL_USER_DEFAULT_NAME)}`;
 
 describe('DmAutoResponder', () => {
   let channelService: { listMembers: ReturnType<typeof vi.fn> };
@@ -52,6 +57,7 @@ describe('DmAutoResponder', () => {
       cliWorkspaceResolver,
       consensusPath,
       userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
+      readUserName: () => MODEL_USER_DEFAULT_NAME,
     } as unknown as DmAutoResponderDeps);
   });
 
@@ -98,6 +104,7 @@ describe('DmAutoResponder', () => {
     const roomResponder = new DmAutoResponder({
       channelService, messageService, providerLookup, memberProfileLookup,
       consensusPath, roomService, userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
+      readUserName: () => MODEL_USER_DEFAULT_NAME,
     } as unknown as DmAutoResponderDeps);
     await roomResponder.handle(mkChannelMessage('hi'), dmChannel);
     expect(messageService.append).not.toHaveBeenCalled();
@@ -136,6 +143,7 @@ describe('DmAutoResponder', () => {
     const roomResponder = new DmAutoResponder({
       channelService, messageService, providerLookup, memberProfileLookup,
       consensusPath, roomService, userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
+      readUserName: () => MODEL_USER_DEFAULT_NAME,
     } as unknown as DmAutoResponderDeps);
     await roomResponder.handle(mkChannelMessage('hi'), room);
     expect(stream.mock.calls[0]?.[1]).toContain('Frozen persona at creation');
@@ -169,6 +177,7 @@ describe('DmAutoResponder', () => {
     const roomResponder = new DmAutoResponder({
       channelService, messageService, providerLookup, memberProfileLookup,
       consensusPath, roomService, userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
+      readUserName: () => MODEL_USER_DEFAULT_NAME,
     } as unknown as DmAutoResponderDeps);
     await roomResponder.handle(userMessage, roomChannel);
     expect(roomService.listRoundMembers).toHaveBeenCalledWith(roomChannel.id, userMessage.id);
@@ -239,11 +248,14 @@ describe('DmAutoResponder', () => {
       '[Speaker: "User"]\noldest',
       '[Speaker: "Claude"]\nmiddle',
       '[Speaker: "User"]\nnewest',
+      // The DM hint with the user-name line goes last on every API call (spec 2026-10-22 6-3).
+      DM_API_HINT,
     ]);
     expect(messages.map((m) => m.role)).toEqual([
       'user',
       'assistant',
       'user',
+      'system',
     ]);
     expect(callArgs[1]).toContain('Name: Claude');
     expect(callArgs[1]).toContain('Personality: curious');
@@ -319,6 +331,7 @@ describe('DmAutoResponder', () => {
         role: 'assistant',
         content: `[Speaker: "${participantAlias(dmChannel.id, 'removed-provider')}"]\nprevious AI reply`,
       },
+      { role: 'system', content: DM_API_HINT },
     ]);
   });
 
@@ -467,6 +480,6 @@ describe('DmAutoResponder', () => {
 
     await responder.handle(mkChannelMessage('hi'), dmChannel);
     const messages = stream.mock.calls[0]![0] as Array<{ content: string }>;
-    expect(messages.map((m) => m.content)).toEqual(['[Speaker: "User"]\nhi']);
+    expect(messages.map((m) => m.content)).toEqual(['[Speaker: "User"]\nhi', DM_API_HINT]);
   });
 });

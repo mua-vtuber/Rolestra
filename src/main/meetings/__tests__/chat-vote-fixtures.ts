@@ -16,6 +16,7 @@ import { ChatRoomRepository } from '../../channels/chat-room-repository';
 import { ChannelRepository } from '../../channels/channel-repository';
 import type { Message } from '../../../shared/message-types';
 import type { ChatVote } from '../../../shared/chat-vote-types';
+import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
 
 export type MockResponse = string | Error | Promise<string> | { partial: string; rest: Promise<string> };
 export type HistoryRow = Pick<Message, 'role' | 'content' | 'authorKind' | 'authorId' | 'meta'>;
@@ -34,6 +35,8 @@ export interface VoteRoomFixture {
   available: Set<string>;
   open(input?: Partial<OpenVoteInput>): ChatVote;
   count(table: string): number;
+  /** The user's model name the service reads at vote start; set `current` to change it. */
+  userName: { current: string };
 }
 
 export function setupVoteRoom(responses: Record<string, MockResponse> = {}, timeoutMs = 60_000,
@@ -50,6 +53,7 @@ export function setupVoteRoom(responses: Record<string, MockResponse> = {}, time
   const calls: Array<{ id: string; persona: string; messages: Array<{ role: string; content: string }> }> = [];
   const viewers: unknown[] = [];
   const available = new Set(['a', 'b', 'c']);
+  const userName = { current: MODEL_USER_DEFAULT_NAME };
   const providerLookup = { get: (id: string) => available.has(id) ? ({
     id, displayName: id.toUpperCase(), config: { type: 'local' },
   } as unknown as BaseProvider) : undefined };
@@ -77,6 +81,7 @@ export function setupVoteRoom(responses: Record<string, MockResponse> = {}, time
       viewers.push(viewer);
       return history;
     } },
+    () => userName.current,
     providerLookup, createIsolatedProvider as never, () => 'C:/test-consensus',
     asAbsolutePath('C:/test-app-data/chat-cli-instructions', 'vote test'),
     timeoutMs,
@@ -86,7 +91,7 @@ export function setupVoteRoom(responses: Record<string, MockResponse> = {}, time
     channelId: 'room', question: 'Proposal', participate: false, proposalId: null, ...input,
   });
   const count = (table: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
-  return { db, repo, service, calls, viewers, roomService, available, open, count };
+  return { db, repo, service, calls, viewers, roomService, available, open, count, userName };
 }
 
 /** A stalled model response; the vote waits on it until the test ends the run. */

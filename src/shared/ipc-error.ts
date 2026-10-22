@@ -46,11 +46,18 @@ export function formatIpcError(err: unknown): string {
  * - `local-ai-not-ready`: Ollama was no longer running (or had no models)
  *   at the resolved address when the add was attempted.
  * - `local-model-missing`: Ollama is running but lacks the chosen model.
+ * - `user-name-in-use`: the nickname (or the default name it falls back to)
+ *   equals a name an AI uses somewhere (spec 2026-10-22 user-nickname 4-5).
+ * - `display-name-is-user-name`: an AI name equals the user's current name.
+ * - `invalid-user-nickname`: main's own nickname check refused the value.
  */
 export const IPC_ERROR_CAUSES = [
   'duplicate-display-name',
   'local-ai-not-ready',
   'local-model-missing',
+  'user-name-in-use',
+  'display-name-is-user-name',
+  'invalid-user-nickname',
 ] as const;
 
 export type IpcErrorCause = (typeof IPC_ERROR_CAUSES)[number];

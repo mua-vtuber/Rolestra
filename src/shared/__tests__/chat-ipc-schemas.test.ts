@@ -4,6 +4,28 @@ import { LIVE_IPC_CHANNELS } from '../ipc-types';
 import { CHAT_USER_MESSAGE_MAX_CHARS } from '../chat-message-limits';
 
 describe('live chat IPC schemas', () => {
+  it('validates user:set-nickname with the shared nickname rule (spec 2026-10-22 10-2)', () => {
+    const schema = v3ChannelSchemas['user:set-nickname'];
+    expect(() => schema.parse({ nickname: 'Mina' })).not.toThrow();
+    expect(() => schema.parse({ nickname: null })).not.toThrow();
+    expect(() => schema.parse({ nickname: 'a'.repeat(32) })).not.toThrow();
+    expect(() => schema.parse({ nickname: 'a'.repeat(33) })).toThrow();
+    expect(() => schema.parse({ nickname: 'Mi\nna' })).toThrow();
+    expect(() => schema.parse({ nickname: '   ' })).toThrow();
+    expect(() => schema.parse({ nickname: 42 })).toThrow();
+    expect(() => schema.parse({ nickname: 'Mina', extra: true })).toThrow();
+    expect(() => schema.parse({})).toThrow();
+    expect(() => v3ChannelSchemas['user:get-nickname'].parse(undefined)).not.toThrow();
+    expect(LIVE_IPC_CHANNELS).toEqual(expect.arrayContaining(['user:get-nickname', 'user:set-nickname']));
+  });
+
+  it('keeps the nickname out of config:update-settings, whose patch would skip the name checks', () => {
+    expect(() => v3ChannelSchemas['config:update-settings'].parse({ patch: { userNickname: 'Mina' } })).toThrow();
+    expect(() => v3ChannelSchemas['config:update-settings'].parse({
+      patch: { language: 'ko', userNickname: null },
+    })).toThrow();
+  });
+
   it('validates chat:send-whisper and refuses blank, oversized or extra fields', () => {
     const schema = v3ChannelSchemas['chat:send-whisper'];
     expect(() => schema.parse({ channelId: 'room', recipientProviderId: 'x', content: 'hi' })).not.toThrow();

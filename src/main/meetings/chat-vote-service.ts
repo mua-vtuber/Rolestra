@@ -14,6 +14,7 @@ import {
   buildVoteContexts, ChatVoteRunner, voteQuestionPrompt,
   type ChatVoteMessageLookup, type ChatVoteProviderLookup, type IsolatedVoteProviderFactory,
 } from './chat-vote-runner';
+import { assertUserNameFree, UserNameInUseError } from '../user-profile/user-name-collision';
 
 export type { ChatVoteMessageLookup, ChatVoteProviderLookup, IsolatedVoteProviderFactory } from './chat-vote-runner';
 
@@ -48,6 +49,8 @@ export class ChatVoteService {
     private readonly repo: ChatVoteRepository,
     private readonly rooms: ChatVoteRoomLookup,
     private readonly messages: ChatVoteMessageLookup,
+    /** The user's current model name (`readModelUserName`, spec 2026-10-22 user-nickname 4-2). */
+    private readonly readUserName: () => string,
     providers: ChatVoteProviderLookup,
     createIsolatedProvider: IsolatedVoteProviderFactory,
     consensusPath: () => string,
@@ -99,7 +102,9 @@ export class ChatVoteService {
       throw new Error(`Vote question must have 1-${CHAT_VOTE_QUESTION_MAX_CHARS} characters after trimming`);
     }
     const snapshots = this.snapshotsOf(input.channelId);
-    const contexts = buildVoteContexts(input.channelId, snapshots, this.messages, voteQuestionPrompt(question, null));
+    const userName = this.voteUserName(input.channelId, snapshots);
+    const contexts = buildVoteContexts(input.channelId, snapshots, this.messages,
+      voteQuestionPrompt(question, null, userName), userName);
     const voteId = randomUUID();
     const questionId = randomUUID();
     this.repo.open({ voteId, questionId, channelId: input.channelId, question,
@@ -118,8 +123,9 @@ export class ChatVoteService {
     this.requireWritableRoom(existing.channelId);
     if (existing.status !== 'interrupted') return existing;
     const snapshots = this.snapshotsOf(existing.channelId);
+    const userName = this.voteUserName(existing.channelId, snapshots);
     const contexts = buildVoteContexts(existing.channelId, snapshots, this.messages,
-      voteQuestionPrompt(existing.question, existing.questionDetail));
+      voteQuestionPrompt(existing.question, existing.questionDetail, userName), userName);
     const voteId = randomUUID();
     try {
       if (!this.repo.replaceInterrupted(existing.id, voteId, questionId, existing.channelId, snapshots)) {
@@ -233,6 +239,20 @@ export class ChatVoteService {
       .map((item) => ({ providerId: item.providerId, displayName: item.displayName, persona: item.effectivePersona }));
     if (!snapshots.length) throw new ChatVoteOpenRejectedError('no_participants', channelId);
     return snapshots;
+  }
+
+  /**
+   * The user's name for the whole vote, read once (spec 2026-10-22 6-1). A
+   * name an AI of the room uses refuses the vote; a broken stored name
+   * throws `InvalidUserNicknameSettingError` naming the settings key.
+   */
+  private voteUserName(channelId: string, snapshots: readonly VoteParticipantSnapshot[]): string {
+    try {
+      return assertUserNameFree(this.readUserName(), snapshots.map((item) => item.displayName));
+    } catch (error) {
+      if (error instanceof UserNameInUseError) throw new ChatVoteOpenRejectedError('user_name_in_use', channelId);
+      throw error;
+    }
   }
 
   private started(voteId: string, questionId: string, channelId: string, snapshots: VoteParticipantSnapshot[],

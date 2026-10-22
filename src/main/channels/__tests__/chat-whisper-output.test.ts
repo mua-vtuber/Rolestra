@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   chatErrorCodeFor, InvalidChatOutputError, isEmptyChatOutput, parsePrivateReplyOutput, parseRoomTurnOutput,
   directMessageTurnHint, privateReplyHint, roomOutputPersona, roomTurnHint, unwrapSingleJsonFence,
-  toModelInputMessage, userWhisperReplyHint, whisperThreadReplyHint, MODEL_USER_SPEAKER_NAME,
+  toModelInputMessage, userWhisperReplyHint, whisperThreadReplyHint, userNameHintLine, userRenamedModelLine,
+  memberJoinedModelLine,
 } from '../chat-whisper-output';
 import type { Message as ChannelMessage } from '../../../shared/message-types';
 import { SystemRowInModelInputError } from '../message-visibility';
 import { ChatCliInstructionsInsideWorkspaceError } from '../../files/chat-cli-instructions';
 import { ParticipantAliasCollisionError } from '../participant-alias';
+import { InvalidUserNicknameSettingError } from '../../user-profile/model-user-name';
+import { UserNameInUseError } from '../../user-profile/user-name-collision';
 
 /** Eligible recipients by the opaque alias a model sees (spec 2026-09-29 §C). */
 const ELIGIBLE = new Map([['p-bob', 'bob'], ['p-carol', 'carol']]);
@@ -211,26 +214,69 @@ describe('toModelInputMessage (spec 2026-10-18 8-5)', () => {
     replyToMessageId: null, threadSeq: 1,
   });
 
-  it('names the user "User" as speaker and as whisper recipient, and others by current name', () => {
-    expect(MODEL_USER_SPEAKER_NAME).toBe('User');
-    expect(toModelInputMessage(row({ authorId: 'user', authorKind: 'user', role: 'user' }), names))
+  it('names the user by the call\'s user name as speaker and as whisper recipient, and others by current name', () => {
+    expect(toModelInputMessage(row({ authorId: 'user', authorKind: 'user', role: 'user' }), names, 'User'))
       .toEqual({ role: 'user', content: '[Speaker: "User"]\nhello' });
     expect(toModelInputMessage(row({ authorId: 'user', authorKind: 'user', role: 'user', visibility: 'whisper',
-      whisper: whisper('alice', 'member') }), names))
+      whisper: whisper('alice', 'member') }), names, 'User'))
       .toEqual({ role: 'user', content: '[Speaker: "User"]\n[Private "User" → "Alice"]\nhello' });
-    expect(toModelInputMessage(row({ visibility: 'whisper', whisper: whisper('user', 'user') }), names))
+    expect(toModelInputMessage(row({ visibility: 'whisper', whisper: whisper('user', 'user') }), names, 'User'))
       .toEqual({ role: 'assistant', content: '[Speaker: "Alice"]\n[Private "Alice" → "User"]\nhello' });
-    expect(toModelInputMessage(row({ visibility: 'whisper', whisper: whisper('bob', 'member') }), names))
+    expect(toModelInputMessage(row({ visibility: 'whisper', whisper: whisper('bob', 'member') }), names, 'User'))
       .toEqual({ role: 'assistant', content: '[Speaker: "Alice"]\n[Private "Alice" → "Bob"]\nhello' });
   });
 
+  it('uses the nickname on every user side and never "User" (spec 2026-10-22 10-1 #6)', () => {
+    const outputs = [
+      toModelInputMessage(row({ authorId: 'user', authorKind: 'user', role: 'user' }), names, 'Mina'),
+      toModelInputMessage(row({ authorId: 'user', authorKind: 'user', role: 'user', visibility: 'whisper',
+        whisper: whisper('alice', 'member') }), names, 'Mina'),
+      toModelInputMessage(row({ visibility: 'whisper', whisper: whisper('user', 'user') }), names, 'Mina'),
+    ].map((message) => message.content);
+    expect(outputs).toEqual([
+      '[Speaker: "Mina"]\nhello',
+      '[Speaker: "Mina"]\n[Private "Mina" → "Alice"]\nhello',
+      '[Speaker: "Alice"]\n[Private "Alice" → "Mina"]\nhello',
+    ]);
+    expect(outputs.join('\n')).not.toContain('"User"');
+  });
+
   it('treats an AI registered with the id "user" as a member, not as the user', () => {
-    expect(toModelInputMessage(row({ visibility: 'whisper', whisper: whisper('user', 'member') }), names).content)
+    expect(toModelInputMessage(row({ visibility: 'whisper', whisper: whisper('user', 'member') }), names, 'Mina').content)
       .toBe('[Speaker: "Alice"]\n[Private "Alice" → "p-user"]\nhello');
   });
 
-  it('refuses a stored system row', () => {
-    expect(() => toModelInputMessage(row({ role: 'system' }), names)).toThrow(SystemRowInModelInputError);
+  it('reads an invite notice as a join line with the current name only, never the provider id (spec 7-3)', () => {
+    const notice = row({ id: 'n1', authorId: 'system', authorKind: 'system', role: 'system', content: 'member_invited',
+      meta: { chatMemberInvited: { providerId: 'bob', displayName: 'Old Bob' } } });
+    const joined = toModelInputMessage(notice, names, 'Mina');
+    expect(joined).toEqual({ role: 'user', content: '[Room notice]\n"Bob" joined the room.' });
+    expect(joined.content).not.toContain('bob"');
+    expect(joined.content).not.toContain('[Speaker:');
+  });
+
+  it('refuses every other stored system row', () => {
+    expect(() => toModelInputMessage(row({ role: 'system' }), names, 'User')).toThrow(SystemRowInModelInputError);
+    expect(() => toModelInputMessage(row({ authorKind: 'system', role: 'system', content: 'member_invited' }), names,
+      'User')).toThrow(SystemRowInModelInputError);
+    expect(() => toModelInputMessage(row({ role: 'system', meta: { chatError: 'timeout' } }), names, 'User'))
+      .toThrow(SystemRowInModelInputError);
+  });
+});
+
+describe('user-name model lines (spec 2026-10-22 6-2, 6-3)', () => {
+  it('names the human user in the hint line', () => {
+    expect(userNameHintLine('Mina')).toBe(
+      'The human user appears as "Mina" in speaker labels, private-message labels and participant lists.');
+  });
+
+  it('says once who the renamed user was, with both of the user\'s own names only', () => {
+    expect(userRenamedModelLine('Mina', 'Rin')).toBe('[Notice]\nThe human user previously shown as "Mina" is now ' +
+      'shown as "Rin". Messages labelled "Mina" before this notice came from the same person.');
+  });
+
+  it('quotes names with JSON so quotes and backslashes cannot break the line', () => {
+    expect(memberJoinedModelLine('A "B"')).toBe('[Room notice]\n"A \\"B\\"" joined the room.');
   });
 });
 
@@ -252,5 +298,10 @@ describe('chatErrorCodeFor (spec 2026-09-29 QA)', () => {
       .toBe('consensus_folder_contains_app_data');
     expect(chatErrorCodeFor(new Error('boom'), false)).toBe('provider_error');
     expect(chatErrorCodeFor(new ParticipantAliasCollisionError('room', 'p-0'), true)).toBe('timeout');
+  });
+
+  it("names the user's own name as the cause (spec 2026-10-22 6-4)", () => {
+    expect(chatErrorCodeFor(new UserNameInUseError(), false)).toBe('user_name_in_use');
+    expect(chatErrorCodeFor(new InvalidUserNicknameSettingError(), false)).toBe('user_name_invalid');
   });
 });

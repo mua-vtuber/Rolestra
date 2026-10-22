@@ -22,6 +22,12 @@ export function addFailureText(t: TFunction, reason: unknown, attempt: AddAttemp
       return t('providerConnect.error.localNotReady');
     case 'local-model-missing':
       return t('providerConnect.error.localModelMissing', { model: attempt.model ?? '' });
+    // The AI name equals the user's name (spec 2026-10-22 user-nickname 8-5).
+    case 'display-name-is-user-name':
+      return t('providerConnect.error.sameAsUserName');
+    // Causes of the nickname save path; an AI add never raises them, so main's own line is shown.
+    case 'user-name-in-use':
+    case 'invalid-user-nickname':
     case null:
       return t('providerConnect.error.addFailed', { message: ipcErrorText(reason) });
   }

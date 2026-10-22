@@ -392,6 +392,15 @@ describe('failure causes', () => {
     expect(error.textContent).not.toContain(GENERIC);
   });
 
+  it('says an AI cannot take my own name (spec 2026-10-22 user-nickname 8-5)', async () => {
+    stubBridge({ addError: transported('provider:add',
+      '[INTERNAL_ERROR] {cause:display-name-is-user-name} Display name equals the user name') });
+    renderDialog();
+    fireEvent.click(await enabled('provider-connect-cli-claude'));
+    const error = await screen.findByTestId('provider-connect-error');
+    expect(error.textContent).toBe('내 이름(설정 › 일반)과 같은 이름은 AI 에게 쓸 수 없어요.');
+  });
+
   it("shows main's own message for any other failure", async () => {
     stubBridge({ addError: transported('provider:add', '[INTERNAL_ERROR] database is locked') });
     renderDialog();

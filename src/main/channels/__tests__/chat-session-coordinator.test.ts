@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Message as ChannelMessage } from '../../../shared/message-types';
 import { asAbsolutePath } from '../../../shared/absolute-path';
+import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
 import type { BaseProvider } from '../../providers/provider-interface';
 import { ChatCliSessionMissingError } from '../../providers/cli/cli-provider';
 import { CliPromptBuilder } from '../../providers/cli/cli-prompt-builder';
@@ -40,8 +41,8 @@ describe('ChatSessionCoordinator', () => {
       whisper_source_message_id TEXT, whisper_reply_to_message_id TEXT);
       CREATE TABLE cli_chat_sessions (channel_id TEXT NOT NULL, provider_id TEXT NOT NULL,
       session_id TEXT NOT NULL, context_fingerprint TEXT NOT NULL,
-      last_message_id TEXT NOT NULL, updated_at INTEGER NOT NULL,
-      PRIMARY KEY(channel_id,provider_id));
+      last_message_id TEXT NOT NULL, user_name_delivered TEXT NOT NULL DEFAULT 'User',
+      updated_at INTEGER NOT NULL, PRIMARY KEY(channel_id,provider_id));
       CREATE TABLE chat_room_members (channel_id TEXT NOT NULL, provider_id TEXT NOT NULL,
       joined_after_message_rowid INTEGER, PRIMARY KEY(channel_id,provider_id));`);
     repo = new ChatSessionRepository(db);
@@ -101,7 +102,7 @@ describe('ChatSessionCoordinator', () => {
   function turn(room: string, hint = 'Continue this room.', requiresNewInput = false) {
     return {
       channelId: room, provider, persona: 'Frozen Alice', options: {},
-      currentStateHint: hint, requiresNewInput, speakerName: (id: string) => id,
+      currentStateHint: hint, requiresNewInput, userName: MODEL_USER_DEFAULT_NAME, speakerName: (id: string) => id,
       assertActive: () => undefined, onStart: vi.fn(),
       appendReply: (content: string) => insert(`reply-${room}-${calls.length}:${content}`, room, 'alice', 'assistant'),
     };

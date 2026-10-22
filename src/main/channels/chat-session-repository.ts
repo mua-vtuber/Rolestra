@@ -10,6 +10,12 @@ export interface ChatSessionCheckpoint {
   contextFingerprint: string;
   /** Latest input shown to this provider, excluding its own generated reply. */
   lastMessageId: string | null;
+  /**
+   * The user's name the last delivered input used (migration 044, spec
+   * 2026-10-22 user-nickname 6-2). A resumed session whose value differs from
+   * the current name gets one rename notice.
+   */
+  userNameDelivered: string;
 }
 
 interface CheckpointRow {
@@ -18,6 +24,7 @@ interface CheckpointRow {
   session_id: string;
   context_fingerprint: string;
   last_message_id: string | null;
+  user_name_delivered: string;
 }
 
 interface MessageRow extends StoredWhisperColumns {
@@ -57,13 +64,13 @@ export class ChatSessionRepository {
 
   load(channelId: string, providerId: string): ChatSessionCheckpoint | null {
     const row = this.db.prepare(`SELECT channel_id, provider_id, session_id,
-      context_fingerprint, last_message_id FROM cli_chat_sessions
+      context_fingerprint, last_message_id, user_name_delivered FROM cli_chat_sessions
       WHERE channel_id = ? AND provider_id = ?`)
       .get(channelId, providerId) as CheckpointRow | undefined;
     return row ? {
       channelId: row.channel_id, providerId: row.provider_id,
       sessionId: row.session_id, contextFingerprint: row.context_fingerprint,
-      lastMessageId: row.last_message_id,
+      lastMessageId: row.last_message_id, userNameDelivered: row.user_name_delivered,
     } : null;
   }
 
@@ -79,15 +86,16 @@ export class ChatSessionRepository {
 
   save(value: ChatSessionCheckpoint): void {
     this.db.prepare(`INSERT INTO cli_chat_sessions
-      (channel_id, provider_id, session_id, context_fingerprint, last_message_id, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+      (channel_id, provider_id, session_id, context_fingerprint, last_message_id, user_name_delivered, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(channel_id, provider_id) DO UPDATE SET
         session_id = excluded.session_id,
         context_fingerprint = excluded.context_fingerprint,
         last_message_id = excluded.last_message_id,
+        user_name_delivered = excluded.user_name_delivered,
         updated_at = excluded.updated_at`)
       .run(value.channelId, value.providerId, value.sessionId,
-        value.contextFingerprint, value.lastMessageId, Date.now());
+        value.contextFingerprint, value.lastMessageId, value.userNameDelivered, Date.now());
   }
 
   /** Null means the cursor is missing, hidden from the provider, or belongs to another room. */

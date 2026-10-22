@@ -86,9 +86,11 @@ function ProfileForm({ profile, displayName, customAvatarSrc, onClose }: {
   const [avatarData, setAvatarData] = useState(profile.avatarData);
 
   const saving = savingProfile || savingName;
-  // A duplicate-name failure surfaces its own dedicated message; any other
-  // rename failure falls back to the generic save-error banner.
+  // A duplicate-name or same-as-my-name failure surfaces its own dedicated
+  // message; any other rename failure falls back to the generic save-error banner.
   const duplicateName = nameError !== null && isDuplicateDisplayName(nameError);
+  // The new name equals the user's own name (spec 2026-10-22 user-nickname 8-5).
+  const userNameTaken = nameError !== null && readIpcErrorCause(nameError) === 'display-name-is-user-name';
 
   const save = async (): Promise<void> => {
     const trimmedName = name.trim();
@@ -136,6 +138,9 @@ function ProfileForm({ profile, displayName, customAvatarSrc, onClose }: {
         {duplicateName ? <p data-testid="profile-editor-name-duplicate-error" role="alert" className="text-sm text-danger-text">
           {t('profile.editor.nameDuplicateError', { name: name.trim() })}
         </p> : null}
+        {userNameTaken ? <p data-testid="profile-editor-name-user-error" role="alert" className="text-sm text-danger-text">
+          {t('profile.editor.nameIsUserNameError')}
+        </p> : null}
         <label className="block text-sm">{t('profile.editor.fields.characterSheet')}
           <textarea data-testid="profile-editor-character-sheet" value={characterSheet}
             onChange={(event) => setCharacterSheet(event.target.value)} rows={8}
@@ -149,7 +154,7 @@ function ProfileForm({ profile, displayName, customAvatarSrc, onClose }: {
         {(() => {
           // nameError (non-duplicate) and profileError never coexist — a
           // failed rename returns before the profile patch is attempted.
-          const genericError = !duplicateName && nameError ? nameError : profileError;
+          const genericError = !duplicateName && !userNameTaken && nameError ? nameError : profileError;
           return genericError ? (
             <p data-testid="profile-editor-save-error" role="alert" className="text-sm text-danger-text">
               {t('profile.editor.saveError', { message: genericError.message })}

@@ -106,7 +106,11 @@ export interface ChatVoteProposal {
   createdAt: number;
 }
 
-export const CHAT_VOTE_OPEN_REJECTIONS = ['vote_running', 'no_participants', 'proposal_closed'] as const;
+/**
+ * `user_name_in_use`: the user's name equals an AI name of the room, so the
+ * vote is not opened (spec 2026-10-22 user-nickname 6-4).
+ */
+export const CHAT_VOTE_OPEN_REJECTIONS = ['vote_running', 'no_participants', 'proposal_closed', 'user_name_in_use'] as const;
 export type ChatVoteOpenRejection = (typeof CHAT_VOTE_OPEN_REJECTIONS)[number];
 export const CHAT_VOTE_BALLOT_REJECTIONS = ['not_participating', 'already_answered', 'vote_not_running'] as const;
 export type ChatVoteBallotRejection = (typeof CHAT_VOTE_BALLOT_REJECTIONS)[number];

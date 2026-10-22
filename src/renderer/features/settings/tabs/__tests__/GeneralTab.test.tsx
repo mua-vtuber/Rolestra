@@ -21,6 +21,7 @@ function setupArena(overrides: Routes = {}): ReturnType<typeof vi.fn> {
     'arena-root:open-folder': () => ({ success: true }),
     'config:update-settings': () => ({ settings: {} }),
     'notification:set-locale': (data) => data,
+    'user:get-nickname': () => ({ nickname: null, modelName: 'User' }),
     ...overrides,
   };
   const invoke = vi.fn((channel: string, data: unknown) => {
@@ -66,9 +67,13 @@ afterEach(() => {
 });
 
 describe('GeneralTab — sections', () => {
-  it('shows language, theme, brightness, the conversation-log folder and notifications', async () => {
+  it('shows my name first, then language, theme, brightness, the conversation-log folder and notifications', async () => {
     setupArena();
     renderTab();
+
+    const nickname = screen.getByTestId('settings-nickname');
+    expect(nickname.compareDocumentPosition(screen.getByTestId('settings-language'))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     expect(screen.getByTestId('settings-language')).toBeTruthy();
     expect(screen.getByTestId('settings-theme')).toBeTruthy();

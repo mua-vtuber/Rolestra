@@ -115,7 +115,7 @@ describe('AI identity hiding (spec 2026-09-29 §C)', () => {
     // Vote context and personas, through the real vote service.
     const voteCalls: Array<{ messages: ProviderMessage[]; persona: string }> = [];
     const votes = new ChatVoteService(new ChatVoteRepository(rt.db),
-      rt.rooms, rt.messages, { get: (id: string) => rt.providers.get(id) },
+      rt.rooms, rt.messages, rt.readUserName, { get: (id: string) => rt.providers.get(id) },
       (_provider: BaseProvider) => ({
         async *streamCompletion(messages: ProviderMessage[], persona: string) {
           voteCalls.push({ messages, persona });

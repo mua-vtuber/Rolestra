@@ -19,7 +19,9 @@
  * observer-only notice, excluded from all model input like failure notices.
  *
  * In a chat room the list ends with the user (spec 2026-10-18 8-5-3): the
- * user's opaque alias under the name "User". A whisper to the user is stored
+ * user's opaque alias under the user's name — the nickname, or `User` while
+ * none is chosen (spec 2026-10-22 user-nickname 6-1), read once per turn
+ * together with the collision check (6-4). A whisper to the user is stored
  * as an AI -> user root and has no reply turn (user decision 4); the user
  * answers it, if at all, by sending a whisper of their own.
  *
@@ -39,11 +41,13 @@ import type { ChatRoomService } from './chat-room-service';
 import type { MessageService } from './message-service';
 import { CHAT_WHISPER_THREAD_MAX_MESSAGES } from './chat-limits';
 import {
-  InvalidChatOutputError, MODEL_USER_SPEAKER_NAME, parsePrivateReplyOutput, parseRoomTurnOutput, privateReplyHint, privateReplyOutputSpec,
+  InvalidChatOutputError, parsePrivateReplyOutput, parseRoomTurnOutput, privateReplyHint, privateReplyOutputSpec,
   roomTurnHint, roomTurnOutputSpec, whisperThreadReplyHint, WhisperRecipientUnavailableError,
   type ChatRoundSourceKind, type RoomWhisper,
 } from './chat-whisper-output';
 import { ParticipantAliasCollisionError, participantAlias, participantAliasMap } from './participant-alias';
+import { InvalidUserNicknameSettingError } from '../user-profile/model-user-name';
+import { UserNameInUseError } from '../user-profile/user-name-collision';
 import { WHISPER_THREAD_FIRST_REPLY_SEQ, whisperThreadStep, type WhisperThreadPair } from './whisper-thread';
 
 /** One provider call of a chat turn. `consume` validates and stores its output. */
@@ -54,6 +58,11 @@ export interface ChatTurnCall {
   /** Rooms and the general channel use the JSON room contract; DMs reply in plain text. */
   group: boolean;
   hint: string;
+  /**
+   * The user's name for this call (spec 2026-10-22 user-nickname 6-1): the
+   * recipient list, the user-name hint line and every history label use it.
+   */
+  userName: string;
   /** Private replies answer a new root whisper; regular turns may resume with the hint alone. */
   requiresNewInput: boolean;
   /** What the writing indicator shows for this call (spec 2026-10-01 F5). */
@@ -86,6 +95,18 @@ export interface ChatRoomTurnsDeps {
   reportWhisperFailure(channelId: string, senderId: string, error: unknown): void;
   /** Stores the failure notice for a regular turn that could not start. */
   reportTurnFailure(channelId: string, senderId: string, error: unknown): void;
+  /**
+   * The user's name for one call, checked against the room's AI names. Throws
+   * `UserNameInUseError` or `InvalidUserNicknameSettingError` (spec
+   * 2026-10-22 6-4); the call is then not run.
+   */
+  turnUserName(roomMembers: ChatRoomMember[] | null, providerId: string): string;
+}
+
+/** Errors that mean "this call cannot be built", stored as the turn's failure notice. */
+function isTurnSetupError(error: unknown): boolean {
+  return error instanceof ParticipantAliasCollisionError || error instanceof UserNameInUseError ||
+    error instanceof InvalidUserNicknameSettingError;
 }
 
 /**
@@ -112,15 +133,18 @@ export class ChatRoomTurns {
     // Models address recipients by opaque alias only (spec 2026-09-29 §C). The
     // sender is part of the collision check but never an eligible recipient.
     let recipientsByAlias: Map<string, string>;
+    let userName: string;
     try {
       if (offersUser) this.assertNoUserLiteralParticipant(channel.id, senderId, recipients);
       recipientsByAlias = participantAliasMap(channel.id, [senderId, ...recipients.map((item) => item.providerId),
         ...(offersUser ? [USER_AUTHOR_LITERAL] : [])]);
+      userName = this.deps.turnUserName(roomMembers, senderId);
     } catch (error) {
       // Two participants of this room share an alias, so a whisper could not
-      // be routed. The turn is not run; its notice names the cause and the
-      // round goes on with the next member.
-      if (!(error instanceof ParticipantAliasCollisionError)) throw error;
+      // be routed; or the user's name equals an AI name of this room or is
+      // broken in the settings. The turn is not run; its notice names the
+      // cause and the round goes on with the next member.
+      if (!isTurnSetupError(error)) throw error;
       this.deps.reportTurnFailure(channel.id, senderId, error);
       return 'failed';
     }
@@ -132,9 +156,9 @@ export class ChatRoomTurns {
     // the AIs, then the user last.
     const listed = recipients.map((item) => ({
       id: participantAlias(channel.id, item.providerId), name: item.displayName }));
-    if (offersUser) listed.push({ id: participantAlias(channel.id, USER_AUTHOR_LITERAL), name: MODEL_USER_SPEAKER_NAME });
+    if (offersUser) listed.push({ id: participantAlias(channel.id, USER_AUTHOR_LITERAL), name: userName });
     const completed = await this.deps.callTurn({
-      channel, providerId: senderId, roomMembers, group: true, requiresNewInput: false,
+      channel, providerId: senderId, roomMembers, group: true, requiresNewInput: false, userName,
       activity: { kind: 'turn' },
       hint: roomTurnHint(listed, round.kind),
       structuredOutput: roomTurnOutputSpec(listed.map((item) => item.id)),
@@ -211,9 +235,18 @@ export class ChatRoomTurns {
     thread: WhisperThread, seq: number): Promise<boolean> {
     const { authorId, recipientId } = whisperThreadStep(thread.pair, seq);
     const otherName = this.nameFor(channel.id, recipientId, roomMembers);
+    let userName: string;
+    try {
+      userName = this.deps.turnUserName(roomMembers, authorId);
+    } catch (error) {
+      // The reply is not asked for; its notice names the cause and the thread ends.
+      if (!isTurnSetupError(error)) throw error;
+      this.deps.reportTurnFailure(channel.id, authorId, error);
+      return false;
+    }
     const stored = { reply: false };
     const completed = await this.deps.callTurn({
-      channel, providerId: authorId, roomMembers, group: true, requiresNewInput: true,
+      channel, providerId: authorId, roomMembers, group: true, requiresNewInput: true, userName,
       activity: { kind: 'whisper', peerProviderId: recipientId },
       hint: seq === WHISPER_THREAD_FIRST_REPLY_SEQ ? privateReplyHint(otherName) : whisperThreadReplyHint(otherName),
       structuredOutput: privateReplyOutputSpec(),

@@ -11,6 +11,11 @@ import { UserWhisperRejectedError } from '../user-whisper-service';
 import {
   createChatRuntime, hang, hintOf, insertLegacyGeneralRow, privateReply, publicReply, type ChatRuntime, type ModelStep,
 } from './chat-runtime-harness';
+import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
+import { withUserNameHint } from '../../user-profile/turn-user-name';
+
+/** The reply call's hint: the user-whisper hint plus the user-name line (spec 2026-10-22 6-3). */
+const USER_WHISPER_HINT = withUserNameHint(userWhisperReplyHint(), MODEL_USER_DEFAULT_NAME);
 
 let runtime: ChatRuntime | null = null;
 afterEach(() => {
@@ -118,7 +123,7 @@ describe('UserWhisperService.send', () => {
     expect(rt.observer(room.id).at(-1)?.id).toBe(message.id);
     expect(rt.userReplies.status(message.id)).toBe('running');
     await settleUntil(() => rt.callsFor('x').length === 1);
-    expect(hintOf(rt.callsFor('x')[0])).toBe(userWhisperReplyHint());
+    expect(hintOf(rt.callsFor('x')[0])).toBe(USER_WHISPER_HINT);
     expect(rt.userReplies.status(message.id)).toBe('running');
   });
 
@@ -141,7 +146,7 @@ describe('UserWhisperService.send', () => {
     await round;
 
     expect(rt.responder.hasActiveRound(room.id)).toBe(false);
-    const roundCalls = rt.calls.filter((call) => hintOf(call) !== userWhisperReplyHint());
+    const roundCalls = rt.calls.filter((call) => hintOf(call) !== USER_WHISPER_HINT);
     expect(roundCalls.map((call) => call.providerId)).toEqual(['x', 'y']);
     expect(rt.publicReplies(room.id, 'x')).toEqual(['x public']);
     expect(rt.publicReplies(room.id, 'y')).toEqual(['y public']);

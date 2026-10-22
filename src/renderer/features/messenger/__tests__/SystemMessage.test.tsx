@@ -325,3 +325,26 @@ describe('SystemMessage — user whisper notices (spec 2026-10-18 10-4)', () => 
     expect(screen.getByTestId('system-message-body').textContent).toBe('앱이 다시 시작되어 귓속말 답장이 중단되었습니다.');
   });
 });
+
+describe('SystemMessage — user name notices (spec 2026-10-22 user-nickname 6-4)', () => {
+  it.each([
+    ['user_name_in_use', '내 이름이 이 대화의 AI 이름과 같아 차례를 건너뛰었어요. 설정 › 일반에서 내 이름을 바꿔 주세요.',
+      'Your name is the same as an AI name in this conversation'],
+    ['user_name_invalid', '저장된 내 이름이 올바르지 않아 차례를 건너뛰었어요. 설정 › 일반에서 다시 저장해 주세요.',
+      'Your saved name is not valid'],
+  ] as const)('renders %s as a failure line in ko and en', (code, ko, en) => {
+    void i18next.changeLanguage('ko');
+    const notice = makeSystemMessage({
+      authorId: 'p-bob', authorKind: 'member', content: code, meta: { chatError: code },
+    });
+    renderWithTheme('tactical', <SystemMessage message={notice} />);
+    expect(screen.getByTestId('system-message').getAttribute('data-tone')).toBe('normal');
+    expect(screen.getByTestId('system-message-body').textContent).toBe(ko);
+    cleanup();
+    void i18next.changeLanguage('en');
+    renderWithTheme('retro', <SystemMessage message={notice} />);
+    expect(screen.getByTestId('system-message-body').textContent).toContain(en);
+    expect(screen.getByTestId('system-message-body').textContent).not.toContain(code);
+    void i18next.changeLanguage('ko');
+  });
+});

@@ -91,13 +91,16 @@ vi.mock('../../../providers/model-registry', async (importOriginal) => ({
   getModelsForProvider: mockGetModelsForProvider,
 }));
 
+/** The user's nickname setting the AI name check reads (spec 2026-10-22 4-5). */
+const userSettings = vi.hoisted(() => ({ userNickname: null as string | null }));
+
 vi.mock('../../../config/instance', () => ({
   getConfigService: vi.fn(() => ({
     getSecret: vi.fn((key: string) => (key === 'valid-key' ? 'sk-secret' : null)),
     // F4-Task1: provider-handler reads `ollamaEndpoint` from settings to
     // resolve the local-provider catalog default. Empty string keeps the
     // resolver on the env → fallback path so the tests stay env-agnostic.
-    getSettings: vi.fn(() => ({ ollamaEndpoint: '' })),
+    getSettings: vi.fn(() => ({ ollamaEndpoint: '', userNickname: userSettings.userNickname })),
   })),
 }));
 
@@ -223,6 +226,33 @@ describe('provider-handler', () => {
     // model's own input — a duplicate (even case-different) would make
     // transcripts ambiguous about who said what.
     describe('display-name uniqueness (F2-3)', () => {
+      afterEach(() => { userSettings.userNickname = null; });
+
+      it.each([
+        ['the default user name while no nickname is chosen', null, ' user '],
+        ['the nickname, ignoring case', 'Mina', 'MINA'],
+      ])('refuses %s with the display-name-is-user-name cause (spec 2026-10-22 4-5)', async (_label, nickname, wanted) => {
+        userSettings.userNickname = nickname;
+        // Refused before the registry is read, so no registry answer is queued.
+        const refused = await handleProviderAdd({
+          displayName: wanted,
+          config: { type: 'api', apiKeyRef: 'k', model: 'gpt-4', endpoint: 'https://api.openai.com' } as never,
+        }).catch((error: unknown) => error);
+        expect(refused).toMatchObject({ name: 'DisplayNameIsUserNameError', ipcCause: 'display-name-is-user-name' });
+        expect(mockCreateProvider).not.toHaveBeenCalled();
+        expect(mockRegister).not.toHaveBeenCalled();
+        expect(mockSaveProvider).not.toHaveBeenCalled();
+      });
+
+      it('allows "User" as an AI name once the user picked another nickname', async () => {
+        userSettings.userNickname = 'Mina';
+        mockListAll.mockReturnValueOnce([]);
+        await expect(handleProviderAdd({
+          displayName: 'User',
+          config: { type: 'api', apiKeyRef: 'k', model: 'gpt-4', endpoint: 'https://api.openai.com' } as never,
+        })).resolves.toBeDefined();
+      });
+
       it('rejects a name that collides case-insensitively with an already-registered provider', async () => {
         mockListAll.mockReturnValueOnce([
           { id: 'existing', type: 'api', displayName: 'Claude', model: 'claude-3', isActive: true },

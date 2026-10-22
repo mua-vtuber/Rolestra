@@ -1,7 +1,17 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// createChatServices reads the user's nickname through the app config (spec
+// 2026-10-22 user-nickname 4-2); Electron's app paths do not exist here.
+vi.mock('../../config/instance', () => {
+  const settings: Record<string, unknown> = { userNickname: null };
+  return { getConfigService: () => ({
+    getSettings: () => ({ ...settings }),
+    updateSettings: (patch: Record<string, unknown>) => { Object.assign(settings, patch); },
+  }) };
+});
 import { ArenaRootService } from '../../arena/arena-root-service';
 import { ChannelRepository } from '../../channels/channel-repository';
 import { closeDatabase, getDatabase, initDatabaseRoot } from '../../database/connection';

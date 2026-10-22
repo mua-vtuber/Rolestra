@@ -155,7 +155,7 @@ describe.each<Kind>(['cli', 'api'])('invited AI never receives pre-join rows (%s
 
     const seenBy = new Map<string, string>();
     const votes = new ChatVoteService(
-      new ChatVoteRepository(rt.db), rt.rooms, rt.messages,
+      new ChatVoteRepository(rt.db), rt.rooms, rt.messages, rt.readUserName,
       { get: (id: string) => rt.providers.get(id) },
       (provider: BaseProvider) => ({
         async *streamCompletion(messages: Array<{ content: string }>, persona: string) {

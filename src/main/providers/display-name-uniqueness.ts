@@ -11,9 +11,15 @@
  *
  * Kept in its own module (rather than inlined in provider-handler.ts) so
  * member-handler.ts can import it without an import cycle.
+ *
+ * The same three paths (`provider:add`, `provider:add-local`,
+ * `member:rename`) also refuse the user's name (spec 2026-10-22 4-5).
  */
 
 import type { IpcCausedError } from '../../shared/ipc-error';
+import { getConfigService } from '../config/instance';
+import { readModelUserName } from '../user-profile/model-user-name';
+import { isUserNameTaken } from '../user-profile/user-name-collision';
 import { providerRegistry } from './registry';
 
 /**
@@ -31,7 +37,23 @@ export class DuplicateDisplayNameError extends Error implements IpcCausedError {
 }
 
 /**
- * Throws {@link DuplicateDisplayNameError} when `displayName` (compared
+ * The AI name equals the user's current model name (the nickname, or `User`
+ * when none is chosen; spec 2026-10-22 user-nickname 4-5). Carries the cause
+ * only; the renderer picks the sentence.
+ */
+export class DisplayNameIsUserNameError extends Error implements IpcCausedError {
+  readonly ipcCause = 'display-name-is-user-name' as const;
+
+  constructor() {
+    super("Display name equals the user's name");
+    this.name = 'DisplayNameIsUserNameError';
+  }
+}
+
+/**
+ * Throws {@link DisplayNameIsUserNameError} when `displayName` equals the
+ * user's current model name (room-name normalization), and
+ * {@link DuplicateDisplayNameError} when `displayName` (compared
  * case-insensitively) already belongs to a REGISTERED provider other than
  * `excludeProviderId`.
  *
@@ -44,6 +66,9 @@ export function assertDisplayNameAvailable(
   displayName: string,
   excludeProviderId?: string,
 ): void {
+  if (isUserNameTaken(readModelUserName(getConfigService()), [displayName])) {
+    throw new DisplayNameIsUserNameError();
+  }
   const normalized = displayName.toLowerCase();
   const collision = providerRegistry
     .listAll()

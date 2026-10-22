@@ -7,7 +7,7 @@ import { ChatCliSessionMissingError, CliProvider } from '../providers/cli/cli-pr
 import { createProvider } from '../providers/factory';
 import { CHAT_HISTORY_LIMIT } from './chat-limits';
 import { ChatSessionRepository, type VisibleMessageSlice } from './chat-session-repository';
-import { collectChatOutput, isEmptyChatOutput, toModelInputMessage } from './chat-whisper-output';
+import { collectChatOutput, isEmptyChatOutput, toModelInputMessage, userRenamedModelLine } from './chat-whisper-output';
 
 const MAX_IDLE_CLI_SESSIONS = 8;
 // W11: the real version marker of the room output contract is the
@@ -19,6 +19,11 @@ const MAX_IDLE_CLI_SESSIONS = 8;
 // raw provider ids it already saw, so every v1 session is rebuilt once.
 const PROMPT_SCHEMA = 'room-whisper-json-v2';
 // v2: stored system rows (legacy failure lines included) left model input.
+// The meaning of v2 gained one exception — the invite notice row reaches
+// models as a join line — but it was deliberately NOT raised, so no session
+// is rebuilt by that update (spec 2026-10-22 user-nickname 7-4). A resumed
+// session simply never sees invite notices from before its checkpoint; the
+// per-turn recipient list already tells it who is in the room.
 const VISIBILITY_SCHEMA = 'room-provider-v2';
 
 type ScopedCliProvider = Pick<CliProvider,
@@ -36,6 +41,12 @@ export interface ChatSessionTurn {
    * the current state hint alone instead of being skipped.
    */
   requiresNewInput: boolean;
+  /**
+   * The user's name for this whole turn (spec 2026-10-22 user-nickname 6-1),
+   * read once where the turn is built. Never part of the fingerprint: a
+   * rename keeps the session and sends one notice instead (6-2).
+   */
+  userName: string;
   speakerName(authorId: string): string;
   assertActive(): void;
   /** Validates and stores the output; throwing keeps the checkpoint unsaved. */
@@ -48,11 +59,13 @@ export interface ChatSessionTurn {
 /**
  * CLI input rows in the one model-facing form shared with the API history
  * (`toModelInputMessage`): current names in labels (the observer UI keeps
- * showing the stored names), "User" for the user, and a stored system row
- * refused instead of passed to the CLI.
+ * showing the stored names), the turn's user name for the user, the invite
+ * notice as a join line, and any other stored system row refused instead of
+ * passed to the CLI.
  */
-function toProviderMessages(messages: ChannelMessage[], speakerName: (id: string) => string): ProviderMessage[] {
-  return messages.map((message) => toModelInputMessage(message, speakerName));
+function toProviderMessages(messages: ChannelMessage[], speakerName: (id: string) => string,
+  userName: string): ProviderMessage[] {
+  return messages.map((message) => toModelInputMessage(message, speakerName, userName));
 }
 
 /** Room-scoped CLI clones and crash-safe durable continuation checkpoints. */
@@ -112,6 +125,13 @@ export class ChatSessionCoordinator {
     // Nothing unseen: a live session still takes a regular turn from the hint
     // alone (already delivered messages are never re-sent).
     if (slice.messages.length === 0 && (sessionId === null || input.requiresNewInput)) return null;
+    // A resumed session that last received another user name gets one notice
+    // ahead of its new input (spec 2026-10-22 6-2). A new or recovered session
+    // gets the recent rows under the current name instead, so no notice. The
+    // notice is not new input: the skip check above already ran without it.
+    const delivered = sessionId !== null ? checkpoint?.userNameDelivered : undefined;
+    const renameNotice: ProviderMessage | null = delivered !== undefined && delivered !== input.userName
+      ? { role: 'user', content: userRenamedModelLine(delivered, input.userName) } : null;
     // A crash or cancellation cannot leave a durable session pointing past the app transcript.
     this.repository.invalidate(channelId, providerId);
     const clone = await this.getClone(channelId, provider, fingerprint);
@@ -119,7 +139,9 @@ export class ChatSessionCoordinator {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       content = '';
       try {
-        const messages = toProviderMessages(slice.messages, input.speakerName);
+        const messages = toProviderMessages(slice.messages, input.speakerName, input.userName);
+        // First item of the resumed input; a recovery attempt (sessionId null) drops it.
+        if (sessionId !== null && renameNotice !== null) messages.unshift(renameNotice);
         // The persistent CLI adapter uses the hint on resume. Fresh/recovered
         // sessions need it as a current instruction too; persona stays stable.
         if (sessionId === null) messages.push({ role: 'system', content: input.currentStateHint });
@@ -150,7 +172,7 @@ export class ChatSessionCoordinator {
     const newSessionId = clone.getChatSessionId();
     if (newSessionId && slice.lastInputMessageId) {
       this.repository.save({ channelId, providerId, sessionId: newSessionId,
-        contextFingerprint: fingerprint, lastMessageId: slice.lastInputMessageId });
+        contextFingerprint: fingerprint, lastMessageId: slice.lastInputMessageId, userNameDelivered: input.userName });
     }
     return content;
   }

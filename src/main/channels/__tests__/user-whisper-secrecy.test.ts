@@ -186,7 +186,7 @@ describe('user whispers stay out of the other AI input', () => {
       const { rt, room } = c;
       const seen: Array<{ providerId: string; messages: string[] }> = [];
       const votes = new ChatVoteService(
-        new ChatVoteRepository(rt.db), rt.rooms, rt.messages,
+        new ChatVoteRepository(rt.db), rt.rooms, rt.messages, rt.readUserName,
         { get: (id: string) => rt.providers.get(id) },
         (provider: BaseProvider) => ({
           async *streamCompletion(messages: Array<{ content: string }>) {

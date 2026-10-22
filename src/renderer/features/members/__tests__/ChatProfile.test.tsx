@@ -164,4 +164,31 @@ describe('chat character profile', () => {
     fireEvent.click(screen.getByTestId('profile-editor-save'));
     expect(await screen.findByTestId('profile-editor-name-duplicate-error')).toBeTruthy();
   });
+
+  it('says an AI cannot take my own name (spec 2026-10-22 user-nickname 8-5)', async () => {
+    const transported = new Error(
+      "Error invoking remote method 'member:rename': IpcError: [INTERNAL_ERROR] {cause:display-name-is-user-name} Display name equals the user name",
+    );
+    const invoke = vi.fn(async (channel: string) => {
+      switch (channel) {
+        case 'member:get-profile': return { profile: {
+          providerId: 'ai-1', characterSheet: '',
+          avatarKind: 'default', avatarData: null, statusOverride: null, updatedAt: 1,
+        } };
+        case 'member:list-avatars': return { avatars: [] };
+        case 'provider:list': return { providers: [] };
+        case 'member:rename': throw transported;
+        default: throw new Error(`unexpected IPC: ${channel}`);
+      }
+    });
+    vi.stubGlobal('arena', { platform: 'linux', invoke });
+    render(<MemberProfileEditModal open onOpenChange={() => {}}
+      providerId="ai-1" displayName="AI One" />);
+    fireEvent.change(await screen.findByTestId('profile-editor-name'), { target: { value: 'Mina' } });
+    fireEvent.click(screen.getByTestId('profile-editor-save'));
+    expect((await screen.findByTestId('profile-editor-name-user-error')).textContent)
+      .toBe('내 이름(설정 › 일반)과 같은 이름은 AI 에게 쓸 수 없어요.');
+    expect(screen.queryByTestId('profile-editor-name-duplicate-error')).toBeNull();
+    expect(screen.queryByTestId('profile-editor-save-error')).toBeNull();
+  });
 });

@@ -1,15 +1,14 @@
-import type { MessageViewer } from '../../shared/message-types';
+import { CHAT_MEMBER_INVITED_CODE, type MessageViewer } from '../../shared/message-types';
 
 export const PUBLIC_MESSAGE_VIEWER: MessageViewer = { kind: 'public' };
 
 interface SqlPolicy { predicate: string; params: string[] }
 
 /**
- * Stored system rows are written for the human observer only. No
- * model-facing viewer receives them: CLI initial, delta and recovery input,
- * API history, vote context and model search all read through
- * {@link messageVisibilitySql}, so the filter runs in SQL before LIMIT,
- * cursors and search snippets.
+ * Stored system rows are written for the human observer. No model-facing
+ * viewer receives them: CLI initial, delta and recovery input, API history,
+ * vote context and model search all read through {@link messageVisibilitySql},
+ * so the filter runs in SQL before LIMIT, cursors and search snippets.
  *
  * - Chat notices — failures (`meta.chatError`) and silences
  *   (`meta.chatSilence`, `OBSERVER_NOTICE_META_KEYS`). Hiding silence keeps a
@@ -21,10 +20,19 @@ interface SqlPolicy { predicate: string; params: string[] }
  *   a shared conversation every AI would read another AI's failure line, which
  *   tells it what that participant runs on.
  *
+ * One narrow exception (spec 2026-10-22 user-nickname 7-2): the invite notice
+ * — a system-authored row whose content is exactly `member_invited` and whose
+ * meta names the invited AI's display name. Models read it as a join line
+ * (`memberJoinedModelLine`, display name only). The join boundary and the
+ * audience rules still apply to it; every other system row stays out, and a
+ * legacy row can never match (the code was introduced with migration 042).
+ *
  * Model-facing turn hints are never stored; callers add them per call.
  */
 function storedSystemRowSql(alias: string): string {
-  return `(${alias}.role = 'system')`;
+  return `(${alias}.role = 'system' AND NOT (` +
+    `${alias}.author_kind = 'system' AND ${alias}.content = '${CHAT_MEMBER_INVITED_CODE}' ` +
+    `AND json_extract(${alias}.meta_json, '$.chatMemberInvited.displayName') IS NOT NULL))`;
 }
 
 /**

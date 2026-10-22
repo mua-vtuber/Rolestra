@@ -32,6 +32,7 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
     roomService: chatRoomService,
     roundRepository,
     userWhisperReplies: services.chatUserWhisperReplyRepository,
+    readUserName: services.readModelUserName,
     cliSessionCoordinator: chatRoomService
       ? new ChatSessionCoordinator(new ChatSessionRepository(getDatabase()), services.chatCliInstructionsDir)
       : undefined,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildMessageRows } from '../message-rows';
+import { buildMessageRows, isNoticeRow } from '../message-rows';
 import type { Message } from '../../../../shared/message-types';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -93,5 +93,17 @@ describe('buildMessageRows — log', () => {
     ], 'log');
     expect(rows.filter((row) => row.kind === 'log-block')
       .map((row) => row.kind === 'log-block' ? row.messages[0]!.id : '')).toEqual(['w-root', 'w2', 'w3']);
+  });
+});
+
+describe('isNoticeRow — the invite notice (spec 2026-10-22 user-nickname 7-2)', () => {
+  it.each(['bubbles', 'log'] as const)('keeps the invite notice a notice row in %s although it is no longer observer-only', (layout) => {
+    const invited = msg('invited', 'system', BASE, {
+      authorKind: 'system', role: 'system', content: 'member_invited',
+      meta: { chatMemberInvited: { providerId: 'ai-c', displayName: 'C' } },
+    });
+    expect(isNoticeRow(invited)).toBe(true);
+    expect(buildMessageRows([invited], layout).filter((row) => row.kind !== 'date'))
+      .toEqual([{ kind: 'notice', key: 'invited', message: invited }]);
   });
 });
