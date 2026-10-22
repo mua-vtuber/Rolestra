@@ -22,6 +22,7 @@ import {
   handleConfigSetSecret, handleConfigDeleteSecret,
   handleConfigTakeStartupDiagnostics,
 } from './handlers/config-handler';
+import { handleUserGetNickname, handleUserSetNickname } from './handlers/user-profile-handler';
 import {
   handleChannelList, handleChannelDelete,
   handleChannelListMembers, handleDmList, handleDmCreate,
@@ -173,6 +174,8 @@ export function registerIpcHandlers(
   handle('config:set-secret', (data) => handleConfigSetSecret(data));
   handle('config:delete-secret', (data) => handleConfigDeleteSecret(data));
   handle('config:take-startup-diagnostics', () => handleConfigTakeStartupDiagnostics());
+  handle('user:get-nickname', () => handleUserGetNickname());
+  handle('user:set-nickname', (data) => handleUserSetNickname(data));
 
   handle('channel:list', (data) => {
     if (data.projectId !== null) throw new Error('Project channels are archived');

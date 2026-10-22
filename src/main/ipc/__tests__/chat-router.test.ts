@@ -21,6 +21,10 @@ import { setDmChannelServiceAccessor } from '../handlers/channel-handler';
 import { setUserWhisperServiceAccessor } from '../handlers/chat-user-whisper-handler';
 import { setChatRoomInviteServiceAccessor, setDefaultRoomServiceAccessor } from '../handlers/room-handler';
 import { CHAT_ROOM_MAX_PARTICIPANTS } from '../../../shared/chat-room-types';
+import type { SettingsConfig } from '../../../shared/config-types';
+import { readIpcErrorCause } from '../../../shared/ipc-error';
+import { setUserNicknameServiceAccessor } from '../handlers/user-profile-handler';
+import { UserNicknameService } from '../../user-profile/user-nickname-service';
 import type { EnsureDefaultRoomResponse } from '../../../shared/chat-room-types';
 import Database from 'better-sqlite3';
 import { runMigrations } from '../../database/migrator';
@@ -81,6 +85,31 @@ describe('live chat IPC registrations', () => {
       expect(registered.has(name)).toBe(false);
       expect((LIVE_IPC_CHANNELS as readonly string[]).includes(name)).toBe(false);
     }
+  });
+
+  it('routes user:get-nickname / user:set-nickname to the nickname service with their causes (spec 2026-10-22 §5)', async () => {
+    registerIpcHandlers(channels, votes);
+    const settings: { userNickname: string | null } = { userNickname: null };
+    const service = new UserNicknameService({
+      config: {
+        getSettings: () => settings as unknown as SettingsConfig,
+        updateSettings: (patch) => { Object.assign(settings, patch); },
+      },
+      providers: { listAll: () => [{ displayName: 'Ari' }] },
+      rooms: { listAllSnapshotNames: () => [] },
+    });
+    setUserNicknameServiceAccessor(() => service);
+    const get = registered.get('user:get-nickname')!;
+    const set = registered.get('user:set-nickname')!;
+    await expect(get(null, { meta, data: undefined })).resolves.toEqual({ nickname: null, modelName: 'User' });
+    await expect(set(null, { meta, data: { nickname: ' Mina ' } })).resolves.toEqual({ nickname: 'Mina', modelName: 'Mina' });
+    expect(settings.userNickname).toBe('Mina');
+    const refused = await set(null, { meta, data: { nickname: 'ARI' } }).catch((error: unknown) => error);
+    expect(readIpcErrorCause(refused)).toBe('user-name-in-use');
+    // The schema refuses a broken name before the handler runs.
+    await expect(set(null, { meta, data: { nickname: 'a'.repeat(33) } })).rejects.toThrow();
+    await expect(set(null, { meta, data: { nickname: 'Mina', extra: 1 } })).rejects.toThrow();
+    expect(settings.userNickname).toBe('Mina');
   });
 
   it('rejects work-channel message and channel mutations', async () => {

@@ -24,6 +24,7 @@ import {
   chatVotePhase, voteOpenRejectionOf, type ChatVote, type ChatVoteOpenRejection,
 } from '../../../shared/chat-vote-types';
 import type { VoteAction } from '../../hooks/use-room-votes';
+import { useUserDisplayName } from '../../hooks/use-user-display-name';
 import { failureCauseText } from '../messenger/failure-cause-text';
 import { UserBallotForm } from './UserBallotForm';
 
@@ -46,6 +47,7 @@ export function VoteItem({ vote, readOnly, perform }: VoteItemProps): ReactEleme
   const phase = chatVotePhase(vote);
   const hidden = hidesAiChoices(vote);
   const ballot = vote.userBallot;
+  const userName = useUserDisplayName();
   const [busy, setBusy] = useState<'restart' | 'sendResult' | null>(null);
   // A refused restart keeps main's reason code (another vote running, no AI
   // left), so the row can say why instead of only "try again".
@@ -127,7 +129,8 @@ export function VoteItem({ vote, readOnly, perform }: VoteItemProps): ReactEleme
         <div data-testid="vote-user-row" data-status={ballot.status}
           className="rounded border border-border-soft bg-sunk px-1.5 py-1">
           <div className="flex justify-between gap-2 font-medium text-fg">
-            <span>{t('messenger.vote.me')}</span>
+            <span data-testid="vote-user-name" data-user-name-status={userName.status}
+              className="min-w-0 break-words">{userName.text}</span>
             <span>{ballot.status === 'submitted' && ballot.vote ? t(`messenger.vote.choice.${ballot.vote}`)
               : ballot.status === 'skipped' ? t('messenger.vote.skippedLine') : t('messenger.vote.meNotYet')}</span>
           </div>

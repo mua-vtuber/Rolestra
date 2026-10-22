@@ -170,18 +170,24 @@
       "serviceBusy": "The AI service is overloaded right now. Wait a moment and send again."
     },
     "log": {
-      "me": "Me",
       "time": "[{{time}}]"
+    },
+    "me": {
+      "loading": "Me (loading name)",
+      "named": "{{name}} (me)",
+      "nameLoadFailed": "Me (name failed to load)"
     },
     "memberPanel": {
       "empty": "No participants.",
       "error": "Could not load participants.",
       "loading": "Loading participants…",
+      "nicknameLoadFailed": "Could not load your name",
       "noActiveChannel": "Select a channel to see participants.",
       "participantsTitle": "Participants",
       "participantsTitleCount_one": "Participants · {{count}}",
       "participantsTitleCount_other": "Participants · {{count}}",
-      "removeMember": "Remove {{name}}"
+      "removeMember": "Remove {{name}}",
+      "setNickname": "Set my name"
     },
     "notice": {
       "memberInvited": "{{name}} was invited."
@@ -258,7 +264,6 @@
       "heading": "Votes",
       "hiddenUntilMyBallot": "Cast your ballot to see the AIs' choices and reasons.",
       "loading": "Loading votes...",
-      "me": "Me",
       "meNotYet": "Not cast yet",
       "open": {
         "cancel": "Cancel",
@@ -277,6 +282,7 @@
       "openRejected": {
         "no_participants": "There is no AI in this room.",
         "proposal_closed": "This proposal was already handled.",
+        "user_name_in_use": "Your name is the same as an AI name in this room, so the vote cannot open. Change your name in Settings › General.",
         "vote_running": "A new vote can open once the running vote in this room ends."
       },
       "participantStatus": {
@@ -325,6 +331,8 @@
         "reply_interrupted": "The whisper reply stopped because the app restarted.",
         "timeout": "An AI response timed out.",
         "usage_limit": "{{name}} is too exhausted to respond. The usage limit has been reached.",
+        "user_name_in_use": "Your name is the same as an AI name in this conversation, so this turn was skipped. Change your name in Settings › General.",
+        "user_name_invalid": "Your saved name is not valid, so this turn was skipped. Save it again in Settings › General.",
         "vote_proposal_failed": "Saving an AI vote proposal failed.",
         "whisper_limit": "The response was too long to store."
       },
@@ -382,6 +390,7 @@
       },
       "loading": "Loading profile…",
       "nameDuplicateError": "The name \"{{name}}\" is already used by another AI.",
+      "nameIsUserNameError": "An AI cannot use the same name as yours (Settings › General).",
       "save": "Save",
       "saveError": "Save failed: {{message}}",
       "title": "Edit profile — {{name}}"
@@ -436,7 +445,8 @@
       "keyStoreFailed": "Could not save the API key: {{message}}",
       "localModelMissing": "Ollama does not have the {{model}} model, so the AI was not added.",
       "localNotReady": "Ollama changed, so the AI was not added. Check the new search result.",
-      "modelListFailed": "Could not get the model list: {{message}}"
+      "modelListFailed": "Could not get the model list: {{message}}",
+      "sameAsUserName": "An AI cannot use the same name as yours (Settings › General)."
     },
     "found": {
       "rescan": "Search again",
@@ -541,6 +551,7 @@
         "room_not_found": "Could not find this chat room.",
         "too_many": "A chat room can hold up to {{max}} AIs."
       },
+      "sameAsUser": "Same as your name",
       "submit": "Invite",
       "title": "Invite AIs to this chat room"
     },
@@ -667,6 +678,21 @@
         "failed": "Could not change the language: {{message}}",
         "ko": "한국어",
         "title": "Language"
+      },
+      "nickname": {
+        "help": "The AIs call you by this name in conversations. A change shows from the next AI reply. Leave it empty and the AIs see you as {{name}}.",
+        "inputLabel": "My name",
+        "loadFailed": "Could not load your name: {{message}}",
+        "nameInUse": "An AI already uses this name. Please choose another one.",
+        "problem": {
+          "invalid_character": "Control characters such as line breaks cannot be used",
+          "too_long": "Up to {{max}} characters"
+        },
+        "reset": "Use default",
+        "save": "Save",
+        "saved": "Saved",
+        "saveFailed": "Could not save: {{message}}",
+        "title": "My name"
       },
       "theme": {
         "preview": {

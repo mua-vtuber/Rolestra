@@ -128,6 +128,14 @@ export interface SettingsConfig {
    *   summarize capability 가 없으면 MeetingSummaryService 가 throw (loud).
    */
   summaryModelProviderId: string | null;
+  /**
+   * The human user's nickname (spec 2026-10-22 user-nickname §4-1). null =
+   * not chosen; models then see `MODEL_USER_DEFAULT_NAME`. Written only by
+   * `user:set-nickname` (name collision checks), never by
+   * `config:update-settings`. Main reads it on every model call
+   * (`main/user-profile/model-user-name.ts`).
+   */
+  userNickname: string | null;
 }
 
 /** Default settings values. */
@@ -149,6 +157,7 @@ export const DEFAULT_SETTINGS: SettingsConfig = {
   ollamaEndpoint: '',
   llmCostUsdPerMillionTokens: {},
   summaryModelProviderId: null,
+  userNickname: null,
 };
 
 // ── Secrets Layer ──────────────────────────────────────────────────

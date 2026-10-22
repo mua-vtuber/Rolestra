@@ -6,7 +6,7 @@ import type { BaseProvider } from '../../providers/provider-interface';
 import { asAbsolutePath } from '../../../shared/absolute-path';
 import { SystemRowInModelInputError } from '../../channels/message-visibility';
 import { CHAT_RUNTIME_ENVIRONMENT_RULE, withChatRuntimeRules } from '../../members/persona-builder';
-import { CHAT_PASS_MODEL_LINE } from '../../channels/chat-whisper-output';
+import { CHAT_PASS_MODEL_LINE, userNameHintLine } from '../../channels/chat-whisper-output';
 import { CHAT_PASS_CODE, type MessageViewer } from '../../../shared/message-types';
 import { ProviderCallError } from '../../providers/provider-call-error';
 import type { Message as ProviderMessage } from '../../../shared/provider-types';
@@ -48,6 +48,38 @@ describe('chat vote runtime', () => {
     expect(context).not.toContain(CHAT_PASS_CODE);
   });
 
+  it('labels the user by the nickname and names them in the question, never "User" (spec 2026-10-22 6-1, 6-3)', async () => {
+    const { calls, open, userName } = setup();
+    userName.current = 'Mina';
+    open();
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    for (const call of calls) {
+      expect(call.messages[0]?.content).toBe('[Speaker: "Mina"]\nroom history');
+      expect(call.messages.at(-1)?.content.endsWith(userNameHintLine('Mina'))).toBe(true);
+      expect(JSON.stringify(call.messages)).not.toContain('"User"');
+    }
+  });
+
+  it('refuses to open a vote while the user is named like an AI of the room (spec 2026-10-22 6-4)', () => {
+    const { service, calls, open, count, userName } = setup();
+    userName.current = ' b ';
+    expect(() => open()).toThrow('vote_open_rejected:user_name_in_use');
+    expect(service.listVotes('room')).toEqual([]);
+    expect(count('opinion')).toBe(0);
+    expect(calls).toEqual([]);
+  });
+
+  it('reads an invite notice as the join line and still refuses any other system row (spec 2026-10-22 7-2)', async () => {
+    const invite: HistoryRow = { role: 'system', content: 'member_invited', authorKind: 'system', authorId: 'system',
+      meta: { chatMemberInvited: { providerId: 'c', displayName: 'Old C' } } };
+    const { calls, open } = setup({}, 60_000, [invite]);
+    open();
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls[0]?.messages[0]).toEqual({ role: 'user', content: '[Room notice]\n"C" joined the room.' });
+    const broken = setup({}, 60_000, [{ ...invite, meta: { chatError: 'timeout' } }]);
+    expect(() => broken.open()).toThrow(SystemRowInModelInputError);
+  });
+
   it('runs every AI once and counts three votes separately', async () => {
     const { service, calls, viewers, open } = setup({
       a: '{"opinion":"yes","vote":"agree"}',
@@ -74,7 +106,8 @@ describe('chat vote runtime', () => {
     await vi.waitFor(() => expect(calls).toHaveLength(3));
     const prompt = calls[0]!.messages.at(-1)!;
     expect(prompt).toEqual({ role: 'user', content: 'Vote question: Should we adopt plan B?\n' +
-      'Respond with only JSON {"opinion":"non-empty opinion","vote":"agree|oppose|abstain"}. No other fields or text.' });
+      'Respond with only JSON {"opinion":"non-empty opinion","vote":"agree|oppose|abstain"}. No other fields or text.\n' +
+      userNameHintLine('User') });
     for (const call of calls) expect(JSON.stringify(call)).not.toContain('[##');
   });
 
@@ -232,6 +265,7 @@ function invitedVoteRoom() {
       viewers.push(viewer);
       return rt.messages.listByChannel(channelId, options, viewer);
     } },
+    rt.readUserName,
     { get: (id: string) => rt.providers.get(id) },
     (provider: BaseProvider) => ({
       async *streamCompletion(messages: ProviderMessage[]) {
@@ -264,14 +298,15 @@ describe('chat vote context per participant (spec 2026-10-20 §8)', () => {
     expect(viewers).toHaveLength(2);
   });
 
-  it('gives an invited participant with no post-join rows the question only', async () => {
+  it('gives an invited participant with no post-join rows its own join notice and the question (spec 2026-10-22 7-3)', async () => {
     const { rt, room, say, open, service, completed, contextOf } = invitedVoteRoom();
     say('PRE_JOIN_MARK_0');
     rt.invite(room, ['late']);
     const vote = open('Earlier question'); await completed(vote.questionId);
     const late = contextOf('late');
-    expect(late).toHaveLength(1);
-    expect(late[0]).toContain('Vote question: Earlier question');
+    expect(late).toHaveLength(2);
+    expect(late[0]).toBe('[Room notice]\n"LATE" joined the room.');
+    expect(late[1]).toContain('Vote question: Earlier question');
     expect(service.getVote(vote.questionId)?.participants.find((p) => p.providerId === 'late')?.status).toBe('submitted');
   });
 
@@ -387,7 +422,8 @@ describe('restarting an interrupted vote (spec 2026-10-21 §1)', () => {
     service.restartVote('old-card');
     await vi.waitFor(() => expect(calls).toHaveLength(3));
     expect(calls[0]!.messages.at(-1)!.content).toBe('Vote question: Card title\nCard body\n' +
-      'Respond with only JSON {"opinion":"non-empty opinion","vote":"agree|oppose|abstain"}. No other fields or text.');
+      'Respond with only JSON {"opinion":"non-empty opinion","vote":"agree|oppose|abstain"}. No other fields or text.\n' +
+      userNameHintLine('User'));
     await vi.waitFor(() => expect(service.getVote('old-card')?.status).toBe('completed'));
     expect(service.getVote('old-card')?.userBallot).toBeNull();
   });

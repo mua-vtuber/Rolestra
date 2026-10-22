@@ -101,7 +101,8 @@ export default {
     // timeout, whisper_limit, opinion_registration_failed (old rows only),
     // vote_proposal_failed,
     // recipient_unavailable, participant_alias_collision,
-    // consensus_folder_contains_app_data — see src/shared/message-types.ts
+    // consensus_folder_contains_app_data, user_name_in_use, user_name_invalid
+    // (spec 2026-10-22 user-nickname 6-4) — see src/shared/message-types.ts
     // CHAT_ERROR_CODES). New codes must be added to BOTH catalogs when
     // added there. messenger.whisper.label/replyLabel used to need this
     // anchor too but are now selected via `cond ? t('a') : t('b')` in

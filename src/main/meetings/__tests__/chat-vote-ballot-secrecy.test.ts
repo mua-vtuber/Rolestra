@@ -43,7 +43,7 @@ function voteRoom() {
   const room = rt.createRoom('Room', ['a1', 'c1', 'a2']);
   const voteCalls: VoteCall[] = [];
   const holds = new Map<string, Promise<void>>();
-  const votes = new ChatVoteService(new ChatVoteRepository(rt.db), rt.rooms, rt.messages,
+  const votes = new ChatVoteService(new ChatVoteRepository(rt.db), rt.rooms, rt.messages, rt.readUserName,
     { get: (id: string) => rt.providers.get(id) },
     (provider: BaseProvider) => ({
       async *streamCompletion(messages: Array<{ content: string }>, persona: string) {

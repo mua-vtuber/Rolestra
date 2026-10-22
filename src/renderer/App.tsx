@@ -20,6 +20,7 @@ import { useActiveChannelStore } from './stores/active-channel-store';
 import { useAppViewStore, type AppView } from './stores/app-view-store';
 import { useChannelSummaryStore } from './stores/channel-summary-store';
 import { useDefaultRoomStore } from './stores/default-room-store';
+import { useUserProfileStore } from './stores/user-profile-store';
 import { notifyError } from './components/ErrorBoundary';
 
 function readLegacyActiveProjectId(): string | null {
@@ -54,6 +55,10 @@ export function App() {
   useEnsureDefaultRoom(view === 'messenger');
   const defaultRoomStatus = useDefaultRoomStore((state) => state.status);
   const defaultRoomFailure = useDefaultRoomStore((state) => state.failureMessage);
+  // The user's nickname, read once here for every screen that shows it
+  // (spec 2026-10-22 user-nickname 8-3); the settings field reads it again.
+  const loadUserProfile = useUserProfileStore((state) => state.load);
+  useEffect(() => { void loadUserProfile(); }, [loadUserProfile]);
   const [search, setSearch] = useState<{ open: boolean; query: string }>({ open: false, query: '' });
   const legacyProjectId = useMemo(() => readLegacyActiveProjectId(), []);
   const legacyChannelId = legacyProjectId === null

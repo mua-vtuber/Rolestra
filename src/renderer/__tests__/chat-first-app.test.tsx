@@ -11,6 +11,7 @@ import en from '../i18n/locales/en.json';
 import { useActiveChannelStore } from '../stores/active-channel-store';
 import { DEFAULT_APP_VIEW, useAppViewStore } from '../stores/app-view-store';
 import { useDefaultRoomStore } from '../stores/default-room-store';
+import { useUserProfileStore } from '../stores/user-profile-store';
 import ko from '../i18n/locales/ko.json';
 import type { Channel } from '../../shared/channel-types';
 import { chatChannelForTest } from '../../test-utils/channel-fixture';
@@ -58,6 +59,7 @@ function stubBridge(options: {
       case 'onboarding:get-state':
         return { state: { completed: false, currentStep: 1, selections: {}, updatedAt: 1 } };
       case 'config:take-startup-diagnostics': return { settingsCorruption: null };
+      case 'user:get-nickname': return { nickname: 'Mina', modelName: 'Mina' };
       case 'channel:get-global-general': throw new Error('retired channel');
       case 'channel:list':
         return { channels: (data as { projectId: string | null }).projectId === null
@@ -87,6 +89,7 @@ beforeEach(() => {
     channelIdByProject: {}, globalChannelId: null, selectedScope: 'project', userSelectionCount: 0,
   });
   useDefaultRoomStore.setState({ status: 'idle', failureMessage: null });
+  useUserProfileStore.setState({ state: null, error: null, loading: false });
   void i18next.changeLanguage('ko');
 });
 
@@ -97,6 +100,13 @@ afterEach(() => {
 });
 
 describe('chat-first shell', () => {
+  it('reads the user nickname once at startup for every screen that shows it (spec 2026-10-22 8-3)', async () => {
+    const invoke = stubBridge();
+    render(<App />);
+    await waitFor(() => expect(useUserProfileStore.getState().state).toEqual({ nickname: 'Mina', modelName: 'Mina' }));
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'user:get-nickname')).toHaveLength(1);
+  });
+
   it.each([
     ['restore_incomplete', 'default-room-restore-incomplete', { status: 'restore_incomplete' }],
     ['failed', 'default-room-failed', new Error('main failed')],

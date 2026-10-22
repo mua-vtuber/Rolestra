@@ -11,6 +11,11 @@ import {
   createChatRuntime, emptyReply, hang, hintOf, privateReply, publicReply, reply, silentTurn,
   type ChatRuntime, type ModelStep,
 } from './chat-runtime-harness';
+import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
+import { withUserNameHint } from '../../user-profile/turn-user-name';
+
+/** The reply call's hint: the user-whisper hint plus the user-name line (spec 2026-10-22 6-3). */
+const USER_WHISPER_HINT = withUserNameHint(userWhisperReplyHint(), MODEL_USER_DEFAULT_NAME);
 
 let runtime: ChatRuntime | null = null;
 afterEach(() => {
@@ -61,7 +66,7 @@ describe.each<RuntimeKind>(['api', 'cli'])('user whisper reply call (%s)', (kind
     expect(rt.observer(room.id).at(-1)).toMatchObject({ authorId: 'x', content: 'ANSWER',
       whisper: { recipientId: 'user', recipientKind: 'user', replyToMessageId: whisper.id, threadSeq: 2 } });
     expect(rt.userReplies.status(whisper.id)).toBe('finished');
-    expect(hintOf(rt.callsFor('x')[0])).toBe(userWhisperReplyHint());
+    expect(hintOf(rt.callsFor('x')[0])).toBe(USER_WHISPER_HINT);
     expect(rt.notices(room.id)).toEqual([]);
   });
 
@@ -320,7 +325,7 @@ describe('user whisper reply call (cli only)', () => {
     expect(turn?.messages.map((m) => m.content).join('\n')).toContain('Q');
     expect(answer?.resumed).not.toBeNull();
     expect(answer?.messages).toEqual([]);
-    expect(hintOf(answer)).toBe(userWhisperReplyHint());
+    expect(hintOf(answer)).toBe(USER_WHISPER_HINT);
     expect(rt.observer(room.id).at(-1)).toMatchObject({ authorId: 'x', content: 'ANSWER' });
     expect(rt.notices(room.id)).toEqual([]);
     expect(rt.userReplies.status(whisper.id)).toBe('finished');
@@ -341,7 +346,7 @@ describe('user whisper reply call (cli only)', () => {
     await Promise.all([round, replyPromise]);
 
     expect(rt.calls.map((call) => call.providerId)).toEqual(['w', 'x', 'x']);
-    expect(hintOf(rt.calls[1])).toBe(userWhisperReplyHint());
+    expect(hintOf(rt.calls[1])).toBe(USER_WHISPER_HINT);
     expect(hintOf(rt.calls[2])).toContain('Room turn:');
     expect(rt.publicReplies(room.id, 'x')).toEqual(['x public']);
   });

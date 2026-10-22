@@ -93,6 +93,21 @@ describe('SettingsStore', () => {
     expect(settings.version).toBe(1);
   });
 
+  // Spec 2026-10-22 user-nickname 4-1: the merge must replace null with a
+  // string and a string with null (clearing), in memory and on disk.
+  it('replaces the null userNickname with a string and back with null, across reloads', () => {
+    const store = new SettingsStore(tmpDir);
+    expect(store.getSettings().userNickname).toBeNull();
+    store.updateSettings({ userNickname: 'Mina' });
+    expect(store.getSettings().userNickname).toBe('Mina');
+    expect(new SettingsStore(tmpDir).getSettings().userNickname).toBe('Mina');
+    store.updateSettings({ userNickname: null });
+    expect(store.getSettings().userNickname).toBeNull();
+    expect(new SettingsStore(tmpDir).getSettings().userNickname).toBeNull();
+    store.updateSettings({ language: 'en' });
+    expect(store.getSettings().userNickname).toBeNull();
+  });
+
   it('writes valid JSON to disk', () => {
     const store = new SettingsStore(tmpDir);
     store.updateSettings({ language: 'en' });

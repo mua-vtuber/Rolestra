@@ -102,6 +102,17 @@ export class ChatRoomRepository {
   }
 
   /**
+   * Every room snapshot name in the app: archived rooms and removed AIs
+   * included (spec 2026-10-22 user-nickname 4-5). The user's nickname may
+   * not equal any of them.
+   */
+  listAllSnapshotNames(): string[] {
+    const rows = this.db.prepare('SELECT DISTINCT display_name FROM chat_room_members')
+      .all() as Array<{ display_name: string }>;
+    return rows.map((row) => row.display_name);
+  }
+
+  /**
    * Members who take a regular turn in the round started by `sourceMessageId`
    * (spec 2026-10-20 7-5): original members, and invited members whose
    * boundary lies before the round source. A member invited after the source

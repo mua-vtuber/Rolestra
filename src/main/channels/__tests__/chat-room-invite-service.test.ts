@@ -30,6 +30,8 @@ let roomId: string;
 let fullRoomId: string;
 const names = new Map<string, string>();
 const sheets = new Map<string, string>();
+/** The user's current model name the invite check reads (spec 2026-10-22 user-nickname 4-5). */
+let userName = 'User';
 
 const def = (providerId: string): CreateChatRoomParticipant => ({ providerId, personaSource: 'default' });
 const custom = (providerId: string, customPersona: string): CreateChatRoomParticipant =>
@@ -76,7 +78,8 @@ beforeEach(() => {
   repo = new ChatRoomRepository(db, channelRepo);
   rooms = new ChatRoomService(repo, channelRepo, providers, profiles);
   messages = new MessageService(new MessageRepository(db), rooms);
-  service = new ChatRoomInviteService(repo, providers, profiles, messages);
+  userName = 'User';
+  service = new ChatRoomInviteService(repo, providers, profiles, messages, () => userName);
   roomId = rooms.create({ name: 'Room', participants: [def('p1'), def('p2')] }).id;
   const fullIds = Array.from({ length: CHAT_ROOM_MAX_PARTICIPANTS }, (_, n) => `f${n}`);
   for (const id of fullIds) names.set(id, `Full ${id}`);
@@ -169,11 +172,25 @@ describe('ChatRoomInviteService.invite — stored rows', () => {
       ]);
   });
 
-  it('keeps the notices out of the invited AI and other AI model input', () => {
+  it('lets the invited AI and the original members read the join notice (spec 2026-10-22 7-1)', () => {
+    appendUser(roomId, 'before the invite');
     service.invite(roomId, [def('p3')]);
-    for (const providerId of ['p1', 'p3']) {
-      expect(messages.listByChannel(roomId, { limit: 200 }, { kind: 'provider', providerId })).toEqual([]);
-    }
+    const seen = (providerId: string) => messages.listByChannel(roomId, { limit: 200 }, { kind: 'provider', providerId })
+      .reverse().map((m) => m.content);
+    expect(seen('p1')).toEqual(['before the invite', 'member_invited']);
+    // The invitee reads its own join notice but nothing from before its boundary.
+    expect(seen('p3')).toEqual(['member_invited']);
+  });
+
+  it.each([
+    ['the default name', null, 'user'],
+    ['a nickname, compared trimmed and case-insensitively', 'Mina', ' mina '],
+  ])('refuses an AI named like the user (%s) with name_in_use and stores nothing', (_label, nickname, aiName) => {
+    if (nickname !== null) userName = nickname;
+    names.set('p5', aiName);
+    const before = snapshotRows();
+    expect(() => service.invite(roomId, [def('p5')])).toThrow(roomInviteRejectedMessage('name_in_use'));
+    expect(snapshotRows()).toEqual(before);
   });
 
   it('keeps no member row when storing the notice fails', () => {

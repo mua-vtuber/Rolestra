@@ -33,6 +33,7 @@ vi.mock('../../providers/registry', () => ({
 
 import { createChatStreamBridge, wireChatMessageFlows } from '../chat-event-bridges';
 import { DmChannelService } from '../../channels/dm-channel-service';
+import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
 
 const room = { id: 'room', kind: 'user', projectId: null } as Channel;
 const work = { id: 'work', kind: 'user', projectId: 'old-project' } as Channel;
@@ -79,6 +80,7 @@ function roomServices(messages: EventEmitter, append: ReturnType<typeof vi.fn>,
     chatVoteService: { interruptChannel: vi.fn() },
     chatUserWhisperReplyRepository: replies,
     arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
+    readModelUserName: () => MODEL_USER_DEFAULT_NAME,
   } as unknown as ChatServices;
 }
 
@@ -145,7 +147,8 @@ describe('active chat event wiring', () => {
       chatVoteService: { interruptChannel: vi.fn() },
       chatUserWhisperReplyRepository: noUserWhisperReplies(),
       arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
-    } as unknown as ChatServices;
+      readModelUserName: () => MODEL_USER_DEFAULT_NAME,
+  } as unknown as ChatServices;
     const responder = wireChatMessageFlows(services);
     createChatStreamBridge(services, responder);
     services.messageService.emit('message', userMessage('room'));
@@ -204,7 +207,8 @@ describe('active chat event wiring', () => {
       chatVoteService: { interruptChannel: vi.fn() },
       chatUserWhisperReplyRepository: noUserWhisperReplies(),
       arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
-    } as unknown as ChatServices;
+      readModelUserName: () => MODEL_USER_DEFAULT_NAME,
+  } as unknown as ChatServices;
     const responder = wireChatMessageFlows(services);
     createChatStreamBridge(services, responder);
 
@@ -255,7 +259,8 @@ describe('active chat event wiring', () => {
       chatVoteService: { interruptChannel: vi.fn() },
       chatUserWhisperReplyRepository: noUserWhisperReplies(),
       arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
-    } as unknown as ChatServices;
+      readModelUserName: () => MODEL_USER_DEFAULT_NAME,
+  } as unknown as ChatServices;
     wireChatMessageFlows(services);
 
     services.messageService.emit('message', userMessage('dm'));

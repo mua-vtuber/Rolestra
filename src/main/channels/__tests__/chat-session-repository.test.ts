@@ -22,8 +22,8 @@ describe('ChatSessionRepository', () => {
       CREATE TABLE cli_chat_sessions (
         channel_id TEXT NOT NULL, provider_id TEXT NOT NULL,
         session_id TEXT NOT NULL, context_fingerprint TEXT NOT NULL,
-        last_message_id TEXT NOT NULL, updated_at INTEGER NOT NULL,
-        PRIMARY KEY (channel_id, provider_id)
+        last_message_id TEXT NOT NULL, user_name_delivered TEXT NOT NULL DEFAULT 'User',
+        updated_at INTEGER NOT NULL, PRIMARY KEY (channel_id, provider_id)
       );
       CREATE TABLE chat_room_members (
         channel_id TEXT NOT NULL, provider_id TEXT NOT NULL, joined_after_message_rowid INTEGER,
@@ -133,14 +133,16 @@ describe('ChatSessionRepository', () => {
 
   it('invalidates an in-flight checkpoint before saving a completed turn', () => {
     repo.save({ channelId: 'room-a', providerId: 'alice', sessionId: 'sid',
-      contextFingerprint: 'fp', lastMessageId: 'm-1' });
+      contextFingerprint: 'fp', lastMessageId: 'm-1', userNameDelivered: 'User' });
     expect(repo.load('room-a', 'alice')?.sessionId).toBe('sid');
     expect(repo.load('room-a', 'bob')).toBeNull();
     repo.invalidate('room-a', 'alice');
     expect(repo.load('room-a', 'alice')).toBeNull();
     repo.save({ channelId: 'room-a', providerId: 'alice', sessionId: 'sid-2',
-      contextFingerprint: 'fp', lastMessageId: 'm-2' });
+      contextFingerprint: 'fp', lastMessageId: 'm-2', userNameDelivered: 'Mina' });
     expect(repo.load('room-a', 'alice')?.lastMessageId).toBe('m-2');
+    // The user's name the session last received round-trips (spec 2026-10-22 6-2).
+    expect(repo.load('room-a', 'alice')?.userNameDelivered).toBe('Mina');
   });
 });
 

@@ -1,10 +1,13 @@
 import {
-  isChatPassMessage, isChatVoteResultMessage, type ChatErrorCode, type Message as ChannelMessage,
+  isChatMemberInvitedMessage, isChatPassMessage, isChatVoteResultMessage, type ChatErrorCode,
+  type Message as ChannelMessage,
 } from '../../shared/message-types';
 import type { Message as ProviderMessage } from '../../shared/provider-types';
 import type { JsonSchema, StructuredOutputSpec } from '../../shared/structured-output-types';
 import { ChatCliInstructionsInsideWorkspaceError } from '../files/chat-cli-instructions';
 import { ProviderUsageLimitError } from '../providers/provider-usage-limit-error';
+import { InvalidUserNicknameSettingError } from '../user-profile/model-user-name';
+import { UserNameInUseError } from '../user-profile/user-name-collision';
 import { CHAT_RESPONSE_MAX_BYTES } from './chat-limits';
 import { SystemRowInModelInputError } from './message-visibility';
 import { ParticipantAliasCollisionError } from './participant-alias';
@@ -67,6 +70,9 @@ export function chatErrorCodeFor(error: unknown, timedOut: boolean): ChatErrorCo
   // looking at the AI instead of at the room or the app folder layout.
   if (error instanceof ParticipantAliasCollisionError) return 'participant_alias_collision';
   if (error instanceof ChatCliInstructionsInsideWorkspaceError) return 'consensus_folder_contains_app_data';
+  // The user's name, not the provider (spec 2026-10-22 user-nickname 6-4).
+  if (error instanceof UserNameInUseError) return 'user_name_in_use';
+  if (error instanceof InvalidUserNicknameSettingError) return 'user_name_invalid';
   return 'provider_error';
 }
 
@@ -271,7 +277,7 @@ const PASS_ROUND_LINE = 'The user passed without adding anything. Speak only if 
  * Model-facing text of a stored pass row (spec 2026-10-01 F1-4). The row
  * itself stores only `CHAT_PASS_CODE`; every model input builder (CLI, API
  * history, vote context) shows this line in its place, after the usual
- * `[Speaker: "User"]` label.
+ * speaker label with the user's name.
  */
 export const CHAT_PASS_MODEL_LINE = 'The user added nothing and let the conversation continue.';
 
@@ -325,11 +331,33 @@ export function userWhisperReplyHint(): string {
 }
 
 /**
- * The one name every model input gives the user (spec 2026-10-18 8-5-1): the
- * speaker label, both sides of a whisper label and the room-turn recipient
- * list. The raw `user` id never reaches a model.
+ * The line that ties the persona's "human user" to the name every model input
+ * shows them under (spec 2026-10-22 user-nickname 6-3). It joins the per-call
+ * turn hint (`dm-auto-responder.ts`) and the vote question, never the
+ * persona: the persona is part of the CLI session fingerprint, so a rename
+ * would otherwise rebuild every session.
  */
-export const MODEL_USER_SPEAKER_NAME = 'User';
+export function userNameHintLine(userName: string): string {
+  return `The human user appears as ${JSON.stringify(userName)} in speaker labels, private-message labels and participant lists.`;
+}
+
+/**
+ * The one-time notice a resumed CLI session gets after the user's name
+ * changed (spec 2026-10-22 6-2). Both names are the user's own (nickname or
+ * `User`); no provider id or alias. No `[Speaker: ...]` head: nobody said it.
+ */
+export function userRenamedModelLine(previousName: string, currentName: string): string {
+  return `[Notice]\nThe human user previously shown as ${JSON.stringify(previousName)} is now shown as ` +
+    `${JSON.stringify(currentName)}. Messages labelled ${JSON.stringify(previousName)} before this notice came from the same person.`;
+}
+
+/**
+ * Model-facing form of a stored invite notice (spec 2026-10-22 7-3): the
+ * invited AI's current display name only, never its provider id or alias.
+ */
+export function memberJoinedModelLine(name: string): string {
+  return `[Room notice]\n${JSON.stringify(name)} joined the room.`;
+}
 
 /**
  * The single model-facing form of a stored row, shared by the API history
@@ -338,20 +366,28 @@ export const MODEL_USER_SPEAKER_NAME = 'User';
  * Whisper labels name both sides the same way as the speaker label, not by
  * the names stored with the row: a stored name can predate a rename (e.g. the
  * default "Claude Code") and would tell a model what the participant runs on
- * (spec 2026-09-29 §C). The user side is {@link MODEL_USER_SPEAKER_NAME},
- * chosen by the row's kind columns (`authorKind`, `whisper.recipientKind`),
- * never by the id, so an AI registered as `user` is still named as a member.
- * Stored system rows are excluded by the viewer SQL; one that still arrives
- * is refused. A pass or vote-result row reads as its model line
+ * (spec 2026-09-29 §C). The user side is `userName` — the nickname or `User`,
+ * read once for the whole call (spec 2026-10-22 6-1) — chosen by the row's
+ * kind columns (`authorKind`, `whisper.recipientKind`), never by the id, so
+ * an AI registered as `user` is still named as a member.
+ *
+ * A stored invite notice is the one system row the viewer SQL lets through
+ * (spec 2026-10-22 7-2); it reads as {@link memberJoinedModelLine} with the
+ * same speaker-name rule. Any other system row that still arrives is
+ * refused. A pass or vote-result row reads as its model line
  * ({@link modelFacingBody}).
  */
 export function toModelInputMessage(message: ChannelMessage,
-  speakerName: (authorId: string) => string): ProviderMessage {
-  if (message.role === 'system') throw new SystemRowInModelInputError(message.channelId, message.id);
-  const speaker = message.authorKind === 'user' ? MODEL_USER_SPEAKER_NAME : speakerName(message.authorId);
+  speakerName: (authorId: string) => string, userName: string): ProviderMessage {
+  if (message.role === 'system') {
+    const invited = isChatMemberInvitedMessage(message) ? message.meta?.chatMemberInvited : undefined;
+    if (invited === undefined) throw new SystemRowInModelInputError(message.channelId, message.id);
+    return { role: 'user', content: memberJoinedModelLine(speakerName(invited.providerId)) };
+  }
+  const speaker = message.authorKind === 'user' ? userName : speakerName(message.authorId);
   const whisper = message.visibility === 'whisper' ? message.whisper : undefined;
   const recipient = whisper === undefined ? null
-    : whisper.recipientKind === 'user' ? MODEL_USER_SPEAKER_NAME : speakerName(whisper.recipientId);
+    : whisper.recipientKind === 'user' ? userName : speakerName(whisper.recipientId);
   const privacy = recipient === null ? '' : `[Private ${JSON.stringify(speaker)} → ${JSON.stringify(recipient)}]\n`;
   return { role: message.role as 'user' | 'assistant',
     content: `[Speaker: ${JSON.stringify(speaker)}]\n${privacy}${modelFacingBody(message)}` };

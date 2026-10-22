@@ -28,6 +28,9 @@ import { providerRegistry } from '../providers/registry';
 import { createProvider } from '../providers/factory';
 import { resolveStoredApiKey } from '../providers/api-key-resolver';
 import type { ProviderRestoreReport } from '../providers/provider-restore';
+import { getConfigService } from '../config/instance';
+import { readModelUserName } from '../user-profile/model-user-name';
+import { UserNicknameService } from '../user-profile/user-nickname-service';
 
 export interface ChatServices {
   arenaRoot: ArenaRootService;
@@ -55,6 +58,10 @@ export interface ChatServices {
   /** AI vote proposals; the proposal flow stores them (spec 2026-10-21 unified-vote §6). */
   chatVoteProposalRepository: ChatVoteProposalRepository;
   memberProfileService: MemberProfileService;
+  /** The user's nickname: its only writer (spec 2026-10-22 user-nickname §5). */
+  userNicknameService: UserNicknameService;
+  /** The user's current model name, read fresh on every call (spec 4-2). */
+  readModelUserName: () => string;
   avatarStore: AvatarStore;
   notificationService: NotificationService;
 }
@@ -66,6 +73,8 @@ export function createChatServices(
   restoreReport: ProviderRestoreReport,
 ): ChatServices {
   const db = getDatabase();
+  const config = getConfigService();
+  const readUserName = (): string => readModelUserName(config);
   const messageRepository = new MessageRepository(db);
   const channelRepository = new ChannelRepository(db);
   const channelService = new ChannelService(channelRepository);
@@ -98,7 +107,7 @@ export function createChatServices(
     assertAppendAllowed: (channelId) => chatRoomService.assertAppendAllowed(channelId),
   });
   const chatRoomInviteService = new ChatRoomInviteService(
-    chatRoomRepository, providerRegistry, memberProfileService, messageService,
+    chatRoomRepository, providerRegistry, memberProfileService, messageService, readUserName,
   );
   const defaultRoomService = new DefaultRoomService(
     new InstallMarkerRepository(db), chatRoomService, providerRegistry, restoreReport,
@@ -131,7 +140,7 @@ export function createChatServices(
   };
   const chatVoteRepository = new ChatVoteRepository(db);
   const chatVoteService = new ChatVoteService(
-    chatVoteRepository, chatRoomService, messageService,
+    chatVoteRepository, chatRoomService, messageService, readUserName,
     providerRegistry,
     // F3 (QA defect 1): no `persona` passed — this clone is only ever used
     // for a single vote-turn streamCompletion call, whose actual persona
@@ -171,6 +180,10 @@ export function createChatServices(
     chatVoteService,
     chatVoteProposalRepository: chatVoteRepository.proposals,
     memberProfileService,
+    userNicknameService: new UserNicknameService({
+      config, providers: providerRegistry, rooms: chatRoomRepository,
+    }),
+    readModelUserName: readUserName,
     avatarStore: new AvatarStore(arenaRoot),
     notificationService,
   };

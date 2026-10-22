@@ -12,6 +12,7 @@ import { InviteMembers } from '../InviteMembers';
 import { i18next } from '../../../i18n';
 import ko from '../../../i18n/locales/ko.json';
 import { notifyChannelsChanged } from '../../../hooks/channel-invalidation-bus';
+import { useUserProfileStore } from '../../../stores/user-profile-store';
 import type { UseMembersResult } from '../../../hooks/use-members';
 import {
   ROOM_INVITE_REJECTION_CODES, roomInviteRejectedMessage,
@@ -66,7 +67,11 @@ beforeEach(async () => {
     }
   }) });
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  useUserProfileStore.setState({ state: null, error: null, loading: false });
+});
 
 /** Disabled directly or through a disabled fieldset. */
 function isDisabled(element: HTMLElement): boolean { return element.matches(':disabled'); }
@@ -90,6 +95,26 @@ describe('InviteMembers', () => {
     expect(screen.getByTestId('room-invite-participant-reason-p4').textContent).toContain(ko.rooms.invite.nameInUse);
     expect(screen.queryByTestId('room-invite-participant-reason-p3')).toBeNull();
     expect(screen.getByTestId('room-invite-dialog').textContent).toContain(ko.rooms.invite.hint);
+  });
+
+  it('disables an AI whose name equals my name with its own reason (spec 2026-10-22 user-nickname 8-5)', async () => {
+    useUserProfileStore.setState({ state: { nickname: ' cid', modelName: ' cid' }, error: null });
+    render(<InviteMembers open channelId="room" onOpenChange={vi.fn()} />);
+    const cid = await screen.findByTestId('room-invite-participant-p3');
+    expect(isDisabled(cid)).toBe(true);
+    expect(screen.getByTestId('room-invite-participant-reason-p3').textContent).toContain(ko.rooms.invite.sameAsUser);
+    // A name used in the room keeps the room reason.
+    expect(screen.getByTestId('room-invite-participant-reason-p4').textContent).toContain(ko.rooms.invite.nameInUse);
+    expect(isDisabled(screen.getByTestId('room-invite-submit'))).toBe(true);
+  });
+
+  it('blocks the default name "User" while no nickname is chosen', async () => {
+    useUserProfileStore.setState({ state: { nickname: null, modelName: 'User' }, error: null });
+    mockMembers([view('p3', 'Cid'), view('p5', 'user')]);
+    render(<InviteMembers open channelId="room" onOpenChange={vi.fn()} />);
+    expect(isDisabled(await screen.findByTestId('room-invite-participant-p5'))).toBe(true);
+    expect(screen.getByTestId('room-invite-participant-reason-p5').textContent).toContain(ko.rooms.invite.sameAsUser);
+    expect(isDisabled(screen.getByTestId('room-invite-participant-p3'))).toBe(false);
   });
 
   it('shows the loading state until both lists arrive', async () => {

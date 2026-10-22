@@ -32,6 +32,12 @@ vi.mock('../../../providers/provider-repository', () => ({
   saveProvider: mockSaveProvider,
 }));
 
+/** The user's nickname setting the rename check reads (spec 2026-10-22 4-5). */
+const settings = vi.hoisted(() => ({ userNickname: null as string | null }));
+vi.mock('../../../config/instance', () => ({
+  getConfigService: () => ({ getSettings: () => settings }),
+}));
+
 import { providerRegistry } from '../../../providers/registry';
 import { handleMemberRename } from '../member-handler';
 import type { BaseProvider } from '../../../providers/provider-interface';
@@ -65,6 +71,23 @@ describe('handleMemberRename (F2)', () => {
     // Drain whatever this test registered so state never leaks across tests.
     for (const provider of providerRegistry.listInstances()) {
       providerRegistry.discardUnstarted(provider.id);
+    }
+  });
+
+  it.each([
+    ['the default user name while no nickname is chosen', null, 'User'],
+    ['the nickname, ignoring case and spaces', 'Mina', ' mina '],
+  ])('refuses renaming an AI to %s, without touching it (spec 2026-10-22 4-5)', (_label, nickname, wanted) => {
+    settings.userNickname = nickname;
+    try {
+      const provider = makeProvider('p1', 'Ada');
+      providerRegistry.register(provider);
+      expect(() => handleMemberRename({ providerId: 'p1', displayName: wanted }))
+        .toThrow(expect.objectContaining({ ipcCause: 'display-name-is-user-name' }));
+      expect(provider.displayName).toBe('Ada');
+      expect(mockSaveProvider).not.toHaveBeenCalled();
+    } finally {
+      settings.userNickname = null;
     }
   });
 

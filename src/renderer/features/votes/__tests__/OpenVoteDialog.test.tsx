@@ -90,6 +90,7 @@ describe('OpenVoteDialog', () => {
     ['vote_running', 'A new vote can open once the running vote in this room ends.'],
     ['no_participants', 'There is no AI in this room.'],
     ['proposal_closed', 'This proposal was already handled.'],
+    ['user_name_in_use', 'Your name is the same as an AI name in this room, so the vote cannot open. Change your name in Settings › General.'],
   ] as [ChatVoteOpenRejection, string][])('reads the %s refusal as its sentence and keeps the input', async (code, text) => {
     stubVoteBridge({ 'vote:open': () => {
       throw new Error(`Error invoking remote method 'vote:open': Error: ${voteOpenRejectedMessage(code)}`);

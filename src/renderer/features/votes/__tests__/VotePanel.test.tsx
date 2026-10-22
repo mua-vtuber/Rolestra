@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { VotePanel } from '../VotePanel';
 import { i18next } from '../../../i18n';
 import { ThemeProvider } from '../../../theme/theme-provider';
+import { useUserProfileStore } from '../../../stores/user-profile-store';
 import { voteBallotRejectedMessage, type ChatVote } from '../../../../shared/chat-vote-types';
 import {
   aiRunning, awaitingUser, callsOf, deferred, participant, stubVoteBridge, voteFor,
@@ -25,8 +26,15 @@ function countsText(questionId: string): string {
   return within(item(questionId)).getByTestId('vote-counts').textContent ?? '';
 }
 
-beforeEach(() => { void i18next.changeLanguage('en'); });
-afterEach(() => { cleanup(); delete (window as { arena?: unknown }).arena; });
+beforeEach(() => {
+  void i18next.changeLanguage('en');
+  useUserProfileStore.setState({ state: { nickname: 'Mina', modelName: 'Mina' }, error: null, loading: false });
+});
+afterEach(() => {
+  cleanup();
+  delete (window as { arena?: unknown }).arena;
+  useUserProfileStore.setState({ state: null, error: null, loading: false });
+});
 
 describe('VotePanel phases', () => {
   it('shows each phase in list order with its label', async () => {
@@ -130,7 +138,8 @@ describe('VotePanel hiding while my ballot waits (Q2)', () => {
     expect(within(vote).getByText('Ship it')).toBeTruthy();
     expect(countsText('q-done')).toBe('Agree 1Oppose 2Abstain 1Pending 0Failed 1');
     const me = within(vote).getByTestId('vote-user-row');
-    expect(me.textContent).toContain('Me');
+    // My ballot row names me like the AI rows name them (spec 2026-10-22 user-nickname 8-1).
+    expect(within(me).getByTestId('vote-user-name').textContent).toBe('Mina (me)');
     expect(me.textContent).toContain('Oppose');
     expect(me.textContent).toContain('Too risky');
     expect(me.compareDocumentPosition(within(vote).getAllByTestId('vote-participant')[0]!)
@@ -259,5 +268,32 @@ describe('VotePanel my ballot', () => {
     await screen.findByTestId('vote-list');
     expect(screen.queryByTestId('vote-ballot-form')).toBeNull();
     expect(item('q-stop').dataset.hidden).toBe('true');
+  });
+});
+
+describe('VotePanel — my name on my ballot row (spec 2026-10-22 user-nickname 8-1)', () => {
+  const submitted = (): ChatVote => voteFor('q-mine', {
+    userBallot: { status: 'submitted', vote: 'agree', reason: null },
+    counts: { agree: 2, oppose: 1, abstain: 1, pending: 0, failed: 1, skipped: 0, total: 5 },
+  });
+
+  it('shows "User (me)" while no nickname is chosen and follows a saved name without reloading', async () => {
+    useUserProfileStore.setState({ state: { nickname: null, modelName: 'User' }, error: null });
+    stubVoteBridge({ 'vote:list': () => [submitted()], 'vote:listProposals': () => [] });
+    show();
+    await screen.findByTestId('vote-list');
+    expect(screen.getByTestId('vote-user-name').textContent).toBe('User (me)');
+    act(() => { useUserProfileStore.setState({ state: { nickname: 'Rin', modelName: 'Rin' } }); });
+    expect(screen.getByTestId('vote-user-name').textContent).toBe('Rin (me)');
+  });
+
+  it('shows the read failure instead of a name when the nickname could not be read', async () => {
+    useUserProfileStore.setState({ state: null, error: 'settings unreadable' });
+    stubVoteBridge({ 'vote:list': () => [submitted()], 'vote:listProposals': () => [] });
+    show();
+    await screen.findByTestId('vote-list');
+    const name = screen.getByTestId('vote-user-name');
+    expect(name.textContent).toBe('Me (name failed to load)');
+    expect(name.getAttribute('data-user-name-status')).toBe('failed');
   });
 });

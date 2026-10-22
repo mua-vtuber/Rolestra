@@ -82,6 +82,10 @@ export const CHAT_ERROR_CODES = [
   // AI 공개 발언 속 [##질문] 투표 제안을 저장하지 못함 (명세 2026-10-21 unified-vote 6-1).
   // 옛 'opinion_registration_failed' 는 옛 알림 행을 읽으려고 위 목록에 남는다.
   'vote_proposal_failed',
+  // 내 이름(닉네임, 없으면 User)이 이 대화의 AI 이름과 같아 차례를 건너뜀 (명세 2026-10-22 6-4).
+  'user_name_in_use',
+  // 설정 파일의 내 이름 값이 규칙에 맞지 않아 차례를 건너뜀 (명세 2026-10-22 4-2).
+  'user_name_invalid',
 ] as const;
 export type ChatErrorCode = (typeof CHAT_ERROR_CODES)[number];
 
@@ -142,9 +146,11 @@ export function isChatPassMessage(message: Pick<Message, 'authorKind' | 'role' |
 }
 
 /**
- * 초대 알림 코드 (spec 2026-10-20 7-9). 방에 AI 를 초대하면 한 명마다 관전자 전용
- * system 행 하나를 저장한다. `content` 에는 이 코드만, `meta.chatMemberInvited` 에는
- * 초대한 AI 의 id 와 초대 순간 스냅샷 이름을 담는다. 문장은 화면이 번역으로 만든다.
+ * 초대 알림 코드 (spec 2026-10-20 7-9). 방에 AI 를 초대하면 한 명마다 system 행 하나를
+ * 저장한다. `content` 에는 이 코드만, `meta.chatMemberInvited` 에는 초대한 AI 의 id 와
+ * 초대 순간 스냅샷 이름을 담는다. 화면 문장은 번역으로 만든다. 2026-10-22 명세 7-2 부터
+ * 이 행은 system 행 중 유일하게 모델 입력에도 들어간다(들어온 경계 이후, 표시 이름만):
+ * main 이 영어 한 줄(`memberJoinedModelLine`)로 바꿔 보낸다.
  */
 export const CHAT_MEMBER_INVITED_CODE = 'member_invited' as const;
 
@@ -162,10 +168,11 @@ export function isChatMemberInvitedMessage(message: Pick<Message, 'authorKind' |
 
 /**
  * 관전자 전용 알림을 표시하는 meta 키. 이 키가 있는 system 행은 사람 화면에만
- * 보이고 어떤 모델 입력에도 들어가지 않는다. main 의 SQL 정책
- * (`message-visibility.ts`) 과 renderer 의 알림 표시가 같은 목록을 쓴다.
+ * 보이고 어떤 모델 입력에도 들어가지 않는다(`message-visibility.ts`). 초대 알림
+ * (`chatMemberInvited`)은 모델에게도 보이므로 이 목록에 없다(명세 2026-10-22 7-2) —
+ * 화면에서 알림 줄로 보이는 것은 `authorKind === 'system'` 조건이 맡는다.
  */
-export const OBSERVER_NOTICE_META_KEYS = ['chatError', 'chatSilence', 'chatMemberInvited'] as const;
+export const OBSERVER_NOTICE_META_KEYS = ['chatError', 'chatSilence'] as const;
 
 export function isObserverNotice(message: Pick<Message, 'role' | 'meta'>): boolean {
   const meta = message.meta;
@@ -234,8 +241,9 @@ export interface MessageMeta {
   /** A user-shared public tally, rendered as a notice and visible to models. */
   chatVoteResult?: ChatVoteResult;
   /**
-   * 초대 알림 (role='system', spec 2026-10-20 7-9). 관전자 화면에만 보이고 어떤
-   * 모델 입력에도 들어가지 않는다. {@link CHAT_MEMBER_INVITED_CODE} 를 `content` 로 쓴다.
+   * 초대 알림 (role='system', spec 2026-10-20 7-9). 화면에는 알림 줄로 보이고, 모델
+   * 입력에는 입장 알림 한 줄로 들어간다(명세 2026-10-22 7-2).
+   * {@link CHAT_MEMBER_INVITED_CODE} 를 `content` 로 쓴다.
    */
   chatMemberInvited?: ChatMemberInvitedNotice;
   [k: string]: unknown;

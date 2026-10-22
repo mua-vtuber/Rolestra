@@ -30,6 +30,8 @@ import { MessageRepository } from '../message-repository';
 import { MessageService } from '../message-service';
 import { reportInterruptedUserWhisperReplies } from '../user-whisper-recovery';
 import { UserWhisperService } from '../user-whisper-service';
+import type { SettingsConfig } from '../../../shared/config-types';
+import { readModelUserName } from '../../user-profile/model-user-name';
 
 export interface ModelCall {
   providerId: string;
@@ -125,6 +127,14 @@ export interface ChatRuntime {
   calls: ModelCall[];
   /** Provider ids whose scoped CLI clone was cooled down, in order. */
   cooldowns: string[];
+  /**
+   * Sets the settings value `userNickname` the app reads on every call
+   * (spec 2026-10-22 user-nickname 4-2). `null` (the start) = not chosen;
+   * any other value, broken ones included, goes through the real reader.
+   */
+  setUserNickname(value: unknown): void;
+  /** The real `readModelUserName` over that setting, as the app wires it into services. */
+  readUserName(): string;
   observer(channelId: string): Message[];
   script(providerId: string, ...steps: ModelStep[]): void;
   createRoom(name: string, providerIds: string[]): Channel;
@@ -235,6 +245,10 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   const activity: StreamChatActivityPayload[] = [];
   const events: Array<{ channelId: string; step: string }> = [];
   const providerLookup = { get: (id: string) => providers.get(id) };
+  // The settings copy the app reads through `readModelUserName`; tests set it with `setUserNickname`.
+  const settings: { userNickname: unknown } = { userNickname: null };
+  const readUserName = (): string =>
+    readModelUserName({ getSettings: () => settings as unknown as SettingsConfig });
   const profiles = { getProfile: (providerId: string) => ({
     providerId, characterSheet: '', avatarKind: 'default',
     avatarData: null, statusOverride: null, updatedAt: 0,
@@ -246,7 +260,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   const messages = new MessageService(new MessageRepository(db), {
     assertAppendAllowed: (channelId) => rooms.assertAppendAllowed(channelId),
   });
-  const invites = new ChatRoomInviteService(roomRepository, providerLookup, profiles, messages);
+  const invites = new ChatRoomInviteService(roomRepository, providerLookup, profiles, messages, readUserName);
   const userReplies = new ChatUserWhisperReplyRepository(db);
   const buildResponder = (): { coordinator: ChatSessionCoordinator; responder: DmAutoResponder } => {
     const coordinator = new ChatSessionCoordinator(new ChatSessionRepository(db),
@@ -275,6 +289,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
       channelService: channels, messageService: messages, providerLookup,
       memberProfileLookup: profiles, consensusPath: () => 'C:/chat-consensus',
       roomService: rooms, roundRepository, cliSessionCoordinator: coordinator, userWhisperReplies: userReplies,
+      readUserName,
     });
     responder.on(CHAT_ACTIVITY_EVENT, (event: StreamChatActivityPayload) => {
       activity.push(event);
@@ -310,6 +325,8 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
 
   return {
     db, channels, rooms, dms, messages, whispers, providers, calls, cooldowns, observer, activity, userReplies,
+    setUserNickname(value: unknown): void { settings.userNickname = value; },
+    readUserName,
     timeline: (channelId: string) => events.filter((event) => event.channelId === channelId).map((event) => event.step),
     passTurn(channel: Channel): Promise<void> {
       const message = passes.pass(channel.id);

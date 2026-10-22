@@ -79,6 +79,8 @@ vi.mock('../../../providers/provider-repository', () => ({
 vi.mock('../../../config/instance', () => ({
   getConfigService: () => ({
     getSecret: (ref: string) => (ref === 'openai-key' ? 'sk-test-123' : null),
+    // provider:add refuses the user's name (spec 2026-10-22 4-5); no nickname = `User`.
+    getSettings: () => ({ userNickname: null }),
   }),
 }));
 

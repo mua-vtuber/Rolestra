@@ -24,7 +24,8 @@
  *   picking that participant's opaque alias from the hint (spec 2026-09-29 §C).
  * - `e2e-whisper-user` on a room turn whose latest user message holds
  *   {@link E2E_WHISPER_TO_USER}: whispers to the user, picking the alias the
- *   hint lists under the name "User" (spec 2026-10-18 8-5-3).
+ *   hint lists under the user's name — `User` until a spec names another
+ *   with `setUserName` (spec 2026-10-18 8-5-3, 2026-10-22 user-nickname).
  * - `e2e-busy`: answers HTTP 503, like a crowded service (spec 2026-10-08 F3).
  * - Anything else: a fixed public or plain reply.
  *
@@ -61,6 +62,8 @@ export interface FakeProvider {
   requests: CapturedChatRequest[];
   /** Display name the whispering fake model picks from its room-turn hint. */
   setWhisperRecipientName: (name: string) => void;
+  /** Name the room-turn hint lists the user under (the nickname the app sends). */
+  setUserName: (name: string) => void;
   /** Holds every response of `model` until the returned function runs. */
   hold: (model: string) => () => void;
   /** Lists `model` in the fake Ollama's `/api/tags` from now on. */
@@ -78,8 +81,11 @@ const PASS_ROUND_MARKER = 'The user passed without adding anything.';
 const HINT_PARTICIPANTS_MARKER = 'at most once each: ';
 /** Head of `userWhisperReplyHint()`; it differs from the two markers above. */
 export const USER_WHISPER_REPLY_MARKER = 'User whisper reply:';
-/** Name the room-turn hint lists the user under (`MODEL_USER_SPEAKER_NAME`). */
-const HINT_USER_NAME = 'User';
+/**
+ * Name the room-turn hint lists the user under while no nickname is chosen
+ * (`MODEL_USER_DEFAULT_NAME`, src/shared/user-profile-types.ts).
+ */
+const DEFAULT_HINT_USER_NAME = 'User';
 
 /** A user message holding this makes `e2e-whisper-user` whisper to the user on its room turn. */
 export const E2E_WHISPER_TO_USER = 'E2E_WHISPER_TO_USER';
@@ -153,7 +159,7 @@ function plainReplyFor(latestUserMessage: string, model: string | undefined): st
   return 'CF4_REPLY_OTHER';
 }
 
-function decideReply(body: ChatRequest, whisperRecipientName: string | null): string {
+function decideReply(body: ChatRequest, whisperRecipientName: string | null, userName: string): string {
   const has = (marker: string): boolean => body.messages.some((message) => message.content.includes(marker));
   const latestUserMessage = body.messages.filter((message) => message.role === 'user').at(-1)?.content ?? '';
   if (body.model && VOTE_REPLIES[body.model] !== undefined &&
@@ -185,8 +191,8 @@ function decideReply(body: ChatRequest, whisperRecipientName: string | null): st
     return JSON.stringify({ public: null, whispers: [{ recipientId, content: E2E_WHISPER_TEXT.root }] });
   }
   if (isGroup && body.model === 'e2e-whisper-user' && latestUserMessage.includes(E2E_WHISPER_TO_USER)) {
-    const recipientId = hintParticipants(body.messages).find((item) => item.name === HINT_USER_NAME)?.id;
-    if (!recipientId) throw new Error(`Room-turn hint does not list ${HINT_USER_NAME}`);
+    const recipientId = hintParticipants(body.messages).find((item) => item.name === userName)?.id;
+    if (!recipientId) throw new Error(`Room-turn hint does not list ${userName}`);
     return JSON.stringify({ public: null, whispers: [{ recipientId, content: E2E_USER_WHISPER_TEXT.aiToUser }] });
   }
   return isGroup ? JSON.stringify({ public: plainReply, whispers: [] }) : plainReply;
@@ -195,6 +201,8 @@ function decideReply(body: ChatRequest, whisperRecipientName: string | null): st
 interface FakeState {
   requests: CapturedChatRequest[];
   whisperRecipientName: string | null;
+  /** The user's name in the room-turn hint (`setUserName`). */
+  userName: string;
   holds: Map<string, Promise<void>>;
   /** Models the fake Ollama lists, in the order they were offered. */
   ollamaModels: string[];
@@ -220,7 +228,7 @@ function captureChatRequest(request: IncomingMessage, response: ServerResponse, 
         response.end(JSON.stringify({ error: { message: 'The fake service is busy.' } }));
         return;
       }
-      const reply = decideReply(body, state.whisperRecipientName);
+      const reply = decideReply(body, state.whisperRecipientName, state.userName);
       state.requests.push({ ...body, reply, authorization: request.headers.authorization, rawBody });
       const hold = body.model ? state.holds.get(body.model) : undefined;
       if (hold) await hold;
@@ -237,7 +245,8 @@ function captureChatRequest(request: IncomingMessage, response: ServerResponse, 
 
 export async function startFakeProvider(): Promise<FakeProvider> {
   const state: FakeState = {
-    requests: [], whisperRecipientName: null, holds: new Map(), ollamaModels: [FAKE_OLLAMA_MODEL],
+    requests: [], whisperRecipientName: null, userName: DEFAULT_HINT_USER_NAME,
+    holds: new Map(), ollamaModels: [FAKE_OLLAMA_MODEL],
   };
   const server: Server = createServer((request, response) => {
     if (request.method === 'GET' && request.url === '/v1/models') {
@@ -275,6 +284,7 @@ export async function startFakeProvider(): Promise<FakeProvider> {
     baseUrl: `http://127.0.0.1:${address.port}`,
     requests: state.requests,
     setWhisperRecipientName: (name) => { state.whisperRecipientName = name; },
+    setUserName: (name) => { state.userName = name; },
     responseFormatsFor: (model) => state.requests
       .filter((item) => item.model === model).map((item) => item.response_format ?? null),
     offerOllamaModel: (model) => {

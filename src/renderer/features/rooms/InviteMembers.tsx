@@ -12,6 +12,9 @@
  * that code's sentence; any other failure keeps the dialog and its choice.
  * After an `already_member` or `name_in_use` refusal the room's members are
  * read again, so the candidate list matches the room the refusal saw.
+ * An AI whose name equals the user's name (the one the AIs see) is shown
+ * disabled too ("내 이름과 같아요", spec 2026-10-22 user-nickname 8-5); main
+ * refuses it with `name_in_use` should the screen not know the name yet.
  */
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
@@ -20,6 +23,7 @@ import type { TFunction } from 'i18next';
 
 import { notifyChannelsChanged } from '../../hooks/channel-invalidation-bus';
 import { useMembers } from '../../hooks/use-members';
+import { useUserDisplayName } from '../../hooks/use-user-display-name';
 import { invoke } from '../../ipc/invoke';
 import {
   isRoomMemberNameTaken, roomInviteRejectionOf, type RoomInviteRejectionCode,
@@ -97,6 +101,8 @@ export function InviteMembers({ open, channelId, onOpenChange }: InviteMembersPr
   const { members: registered, error: registeredError } = useMembers();
   const [roomReadCount, setRoomReadCount] = useState(0);
   const room = useRoomMembers(open, channelId, roomReadCount);
+  const userName = useUserDisplayName();
+  const userModelName = userName.status === 'ready' ? userName.modelName : null;
   const [participants, setParticipants] = useState<Record<string, ParticipantDraft>>({});
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<InviteFailure | null>(null);
@@ -109,9 +115,11 @@ export function InviteMembers({ open, channelId, onOpenChange }: InviteMembersPr
     const snapshotNames = room.members.map((member) => member.displayName);
     return registered.filter((member) => !inRoom.has(member.providerId)).map((member) => ({
       member,
-      disabledReason: isRoomMemberNameTaken(member.displayName, snapshotNames) ? t('rooms.invite.nameInUse') : null,
+      disabledReason: isRoomMemberNameTaken(member.displayName, snapshotNames) ? t('rooms.invite.nameInUse')
+        : userModelName !== null && isRoomMemberNameTaken(member.displayName, [userModelName])
+          ? t('rooms.invite.sameAsUser') : null,
     }));
-  }, [registered, room, t]);
+  }, [registered, room, userModelName, t]);
 
   // Only AIs still offered and selectable are sent: a list refresh may drop one.
   const entries = useMemo(() => {

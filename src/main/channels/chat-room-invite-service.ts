@@ -4,15 +4,18 @@
  *
  * Order of one invite:
  *   1. Every check (7-2). A refusal throws {@link ChatRoomInviteRejectedError}
- *      carrying a code, never a sentence; nothing is stored.
+ *      carrying a code, never a sentence; nothing is stored. The user's
+ *      current model name counts as a taken name from the start (spec
+ *      2026-10-22 user-nickname 4-5), so an AI sharing it is `name_in_use`.
  *   2. Every snapshot is built up front (same rule as room creation,
  *      `chat-room-member-snapshot.ts`), so a persona error stores nothing.
  *   3. One transaction (`MessageService.appendNotices`): read the join
  *      boundary B = global `MAX(messages.rowid)`, insert every member row with
- *      B, then store one observer notice per invitee. The notices therefore
- *      have rowids above B; they are system rows, which no model input reads
- *      anyway. Member rows and notices land or roll back together, and the
- *      notices are broadcast only after commit.
+ *      B, then store one notice per invitee. The notices therefore have
+ *      rowids above B, so every member, the invitee included, reads its join
+ *      notice (the one system row models read, spec 2026-10-22 7-1). Member
+ *      rows and notices land or roll back together, and the notices are
+ *      broadcast only after commit.
  *   4. Returns every member of the room after the invite, by sort order.
  */
 import {
@@ -44,6 +47,8 @@ export class ChatRoomInviteService {
     private readonly providers: ChatRoomProviderLookup,
     private readonly profiles: ChatRoomProfileLookup,
     private readonly messages: Pick<MessageService, 'appendNotices'>,
+    /** The user's current model name (`readModelUserName`); read once per invite. */
+    private readonly readUserName: () => string,
   ) {}
 
   invite(channelId: string, participants: CreateChatRoomParticipant[]): ChatRoomMember[] {
@@ -58,7 +63,7 @@ export class ChatRoomInviteService {
 
     const existing = this.repo.listMembers(channelId);
     const memberIds = new Set(existing.map((member) => member.providerId));
-    const takenNames = existing.map((member) => member.displayName);
+    const takenNames = [this.readUserName(), ...existing.map((member) => member.displayName)];
     const chosen: Array<{ participant: CreateChatRoomParticipant; provider: { displayName: string } }> = [];
     for (const participant of participants) {
       if (memberIds.has(participant.providerId)) return reject('already_member');

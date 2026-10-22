@@ -9,6 +9,8 @@ import { directMessageTurnHint } from '../chat-whisper-output';
 import {
   createChatRuntime, privateReply, publicReply, reply, whisperTo, type ChatRuntime,
 } from './chat-runtime-harness';
+import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
+import { withUserNameHint } from '../../user-profile/turn-user-name';
 
 let runtime: ChatRuntime | null = null;
 afterEach(() => {
@@ -78,7 +80,8 @@ describe('DM turn hint through the real responder path (D2)', () => {
     await rt.responder.handle(u1, dm);
     await rt.responder.handle(u2, dm);
 
-    const hint = directMessageTurnHint();
+    // The DM hint plus the user-name line (spec 2026-10-22 6-3).
+    const hint = withUserNameHint(directMessageTurnHint(), MODEL_USER_DEFAULT_NAME);
     const [firstCall, secondCall] = rt.callsFor('bob');
     expect(firstCall!.hint).toBe(hint);
     expect(secondCall!.hint).toBe(hint);
@@ -121,7 +124,7 @@ describe('chat failure notices stay out of model input (A4)', () => {
 
     const voteCalls: ProviderMessage[][] = [];
     const votes = new ChatVoteService(new ChatVoteRepository(rt.db),
-      rt.rooms, rt.messages, { get: (id: string) => rt.providers.get(id) },
+      rt.rooms, rt.messages, rt.readUserName, { get: (id: string) => rt.providers.get(id) },
       (_provider: BaseProvider) => ({
         async *streamCompletion(messages: ProviderMessage[]) {
           voteCalls.push(messages);

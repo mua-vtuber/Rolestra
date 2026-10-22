@@ -8,6 +8,7 @@ import { participantAlias } from '../participant-alias';
 import {
   createChatRuntime, hintParticipants, privateReply, publicReply, reply, whisperTo,
 } from './chat-runtime-harness';
+import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
 
 const channel = { id: 'room', kind: 'user', projectId: null } as Channel;
 const source = { id: 'user-1', channelId: 'room', meetingId: null,
@@ -89,6 +90,7 @@ function setup(outputs: Record<string, string[]>) {
     memberProfileLookup: { getProfile: vi.fn() },
     consensusPath: () => '/consensus', roomService, roundRepository,
     userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
+      readUserName: () => MODEL_USER_DEFAULT_NAME,
   } as unknown as DmAutoResponderDeps);
   return { responder, rows, append, appendWhisper, listByChannel, calls,
     roundRepository, providers, archive: () => { archivedAt = 1; },

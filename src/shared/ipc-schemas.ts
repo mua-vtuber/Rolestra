@@ -28,6 +28,7 @@ import type { IpcChannel } from './ipc-types';
 import { dmChannelSchemas } from './ipc/domains/dm-schemas';
 import { PROVIDER_DISPLAY_NAME_MAX_LENGTH } from './provider-types';
 import { MEMBER_CHARACTER_SHEET_MAX_LENGTH } from './member-profile-types';
+import { validateUserNickname } from './user-profile-types';
 import { APP_LOCALES } from './locale-types';
 import { CHAT_ROOM_MAX_PARTICIPANTS, ROOM_CUSTOM_PERSONA_MAX_CHARS } from './chat-room-types';
 import { CHAT_USER_MESSAGE_MAX_CHARS } from './chat-message-limits';
@@ -223,6 +224,11 @@ export const v3ChannelSchemas = {
   'config:set-secret': criticalChannelSchemas['config:set-secret'],
   'config:delete-secret': criticalChannelSchemas['config:delete-secret'],
   'config:take-startup-diagnostics': z.undefined(),
+  'user:get-nickname': z.undefined(),
+  // The one nickname rule (spec 2026-10-22 4-4); null clears it.
+  'user:set-nickname': z.strictObject({
+    nickname: z.string().refine((value) => validateUserNickname(value).ok).nullable(),
+  }),
   'channel:list': z.object({ projectId: z.null() }),
   'channel:delete': z.object({ id: z.string().min(1).max(128) }),
   'channel:list-members': z.object({ channelId: z.string().min(1).max(128) }),

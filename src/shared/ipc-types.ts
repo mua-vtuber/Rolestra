@@ -11,6 +11,7 @@ import type {
   ChatRoom, ChatRoomMember, CreateChatRoomInput, CreateChatRoomParticipant, EnsureDefaultRoomResponse,
 } from './chat-room-types';
 import type { AppLocale } from './locale-types';
+import type { UserNicknameState } from './user-profile-types';
 import type { Message } from './message-types';
 import type { ChatVote, ChatVoteProposal, ChatVoteValue } from './chat-vote-types';
 import type {
@@ -174,6 +175,16 @@ export type IpcChannelMap = {
   'config:take-startup-diagnostics': {
     request: undefined;
     response: { settingsCorruption: SettingsCorruptionInfo | null };
+  };
+  /** The user's nickname and the name models see (spec 2026-10-22 user-nickname §5). */
+  'user:get-nickname': {
+    request: undefined;
+    response: UserNicknameState;
+  };
+  /** Saves or clears (`null`) the nickname after the name collision checks. */
+  'user:set-nickname': {
+    request: { nickname: string | null };
+    response: UserNicknameState;
   };
   'channel:list': {
     request: { projectId: string | null };
@@ -394,6 +405,8 @@ export const LIVE_IPC_CHANNELS = [
   "config:set-secret",
   "config:delete-secret",
   "config:take-startup-diagnostics",
+  "user:get-nickname",
+  "user:set-nickname",
   "channel:list",
   "channel:delete",
   "channel:list-members",

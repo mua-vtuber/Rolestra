@@ -18,6 +18,7 @@ import {
   mkProvider,
   mkCliProvider,
 } from './dm-auto-responder-fixtures';
+import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
 
 describe('DmAutoResponder — CLI workspace (R12-X T4)', () => {
   let channelService: { listMembers: ReturnType<typeof vi.fn> };
@@ -59,6 +60,7 @@ describe('DmAutoResponder — CLI workspace (R12-X T4)', () => {
       consensusPath,
       cliSessionCoordinator,
       userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
+      readUserName: () => MODEL_USER_DEFAULT_NAME,
     } as unknown as DmAutoResponderDeps);
   }
 

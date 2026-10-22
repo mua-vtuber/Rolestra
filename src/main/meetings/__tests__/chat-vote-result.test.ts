@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { asAbsolutePath } from '../../../shared/absolute-path';
+import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
 import type { Message } from '../../../shared/message-types';
 import { MessageRepository } from '../../channels/message-repository';
 import { MessageService } from '../../channels/message-service';
@@ -39,7 +40,8 @@ function serviceFor(db: Database.Database, append?: MessageService['append']) {
         return row ? { archivedAt: row.archived_at, readOnly: row.read_only === 1 } : null;
       },
       listMembers: () => [],
-    }, messages, { get: () => undefined }, () => { throw new Error('Unexpected provider call'); },
+    }, messages, () => MODEL_USER_DEFAULT_NAME, { get: () => undefined },
+    () => { throw new Error('Unexpected provider call'); },
     () => 'C:/test-consensus', asAbsolutePath('C:/test-instructions', 'vote result test'),
     undefined, {
       append: append ?? messages.append.bind(messages),

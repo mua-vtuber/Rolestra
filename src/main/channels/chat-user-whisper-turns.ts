@@ -13,6 +13,7 @@
  * indicator and failure notices) belongs to `DmAutoResponder.callTurn`.
  */
 import type { Channel } from '../../shared/channel-types';
+import type { ChatRoomMember } from '../../shared/chat-room-types';
 import { USER_AUTHOR_LITERAL, type Message as ChannelMessage } from '../../shared/message-types';
 import type { ChatRoomService } from './chat-room-service';
 import type { ChatTurnCall } from './chat-room-turns';
@@ -42,6 +43,12 @@ export interface ChatUserWhisperTurnsDeps {
   callTurn(turn: ChatTurnCall): Promise<boolean>;
   isChannelClosed(channelId: string): boolean;
   assertChannelActive(channelId: string): void;
+  /**
+   * The user's name for the call, checked against the room's AI names (spec
+   * 2026-10-22 user-nickname 6-1, 6-4). A throw ends the call with its
+   * failure notice (`DmAutoResponder.replyToUserWhisper`).
+   */
+  turnUserName(roomMembers: ChatRoomMember[] | null, providerId: string): string;
 }
 
 /** Thrown when a row that is not a user -> AI whisper of the room reaches the reply call. */
@@ -67,12 +74,13 @@ export class ChatUserWhisperTurns {
     const recipient = roomMembers.find((member) => member.providerId === providerId);
     if (!recipient) throw new WhisperRecipientUnavailableError();
     const speakerName = recipient.displayName;
+    const userName = this.deps.turnUserName(roomMembers, providerId);
     // Every row that ends the call lands in one transaction with `finished` (F22).
     const finish = (): void => this.deps.userWhisperReplies.finish(whisper.id);
     // Filled by `consume`; an object so the flow after the await reads what the closure wrote.
     const decided: { outcome: 'replied' | 'declined' | null } = { outcome: null };
     const completed = await this.deps.callTurn({
-      channel, providerId, roomMembers, group: true,
+      channel, providerId, roomMembers, group: true, userName,
       // A live CLI session may already have read the whisper during a round
       // turn; the reply then runs from the hint alone (spec 8-3).
       requiresNewInput: false,

@@ -5,6 +5,7 @@ import { StructuredLogger } from '../../log/structured-logger';
 import { DmAutoResponder, type DmAutoResponderDeps } from '../dm-auto-responder';
 import { DmChannelService } from '../dm-channel-service';
 import { createChatRuntime, type ChatRuntime } from './chat-runtime-harness';
+import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
 
 let runtime: ChatRuntime | null = null;
 afterEach(() => {
@@ -125,6 +126,7 @@ describe('DmAutoResponder.closeRoom cleans up the CLI coordinator even if the ro
         interruptChannel, interruptRunning: vi.fn(),
       },
       userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
+      readUserName: () => MODEL_USER_DEFAULT_NAME,
     } as unknown as DmAutoResponderDeps);
 
     expect(() => responder.closeRoom('dm-1')).not.toThrow();
