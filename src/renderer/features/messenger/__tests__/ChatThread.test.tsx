@@ -24,7 +24,7 @@ const room: Channel = chatChannelForTest({
 });
 
 function stubBridge(rooms: Channel[] = [room], history?: ChannelMessage[]) {
-  const opinions: unknown[] = [];
+  const votes: unknown[] = [];
   const invoke = vi.fn(async (channel: string, data?: unknown) => {
     switch (channel) {
       // IPC returns a fresh serialized value on every refresh.
@@ -32,20 +32,19 @@ function stubBridge(rooms: Channel[] = [room], history?: ChannelMessage[]) {
       case 'channel:get-global-general': throw new Error('retired channel');
       case 'channel:list': return { channels: [dm] };
       case 'channel:list-members': return { members: [] };
-      case 'opinion:listGeneralCards': return { result: { channelId: (data as { channelId: string }).channelId, cards: [...opinions] } };
-      case 'opinion:postFromGeneral': {
-        const input = data as { channelId: string; parts: { title: string; content: string }[] };
-        const opinion = {
-          id: 'posted-1', parentId: null, meetingId: null, channelId: input.channelId,
-          kind: 'user-raised', authorProviderId: null, authorLabel: 'User',
-          title: input.parts[0]!.title, content: input.parts[0]!.content,
-          rationale: null, status: 'pending', exclusionReason: null, round: 0,
-          createdAt: 1, updatedAt: 1,
+      case 'vote:list': return { result: [...votes] };
+      case 'vote:listProposals': return { result: [] };
+      case 'vote:open': {
+        const input = data as { channelId: string; question: string };
+        const vote = {
+          id: 'vote-1', questionId: 'question-1', channelId: input.channelId, question: input.question,
+          questionDetail: null, status: 'completed', createdAt: 1, completedAt: 2, resultMessageId: null,
+          participants: [], userBallot: null,
+          counts: { agree: 0, oppose: 0, abstain: 0, pending: 0, failed: 0, skipped: 0, total: 0 },
         };
-        opinions.push({ opinion, agreeCount: 0, opposeCount: 0, userVote: null });
-        return { result: { channelId: input.channelId, inserted: [opinion] } };
+        votes.push(vote);
+        return { result: vote };
       }
-      case 'opinion:getVote': return { result: null };
       case 'channel:mark-read': return { success: true };
       case 'message:list-by-channel': return { messages: history ?? [{
         id: 'm-1', channelId: (data as { channelId: string }).channelId,
@@ -153,7 +152,7 @@ describe('chat thread', () => {
     expect(screen.getByTestId('thread-whisper-observer-notice')).toBeTruthy();
     expect(screen.getByTestId('composer')).toBeTruthy();
     await openRoomMenu();
-    expect(screen.getByTestId('chat-post-opinion')).toBeTruthy();
+    expect(screen.getByTestId('chat-open-vote')).toBeTruthy();
     expect(invoke.mock.calls.map(([channel]) => channel).filter((channel) =>
       /^(project|queue|meeting|approval|execution|handoff):/.test(channel))).toEqual([]);
   });
@@ -168,12 +167,12 @@ describe('chat thread', () => {
     expect(screen.queryByTestId('composer')).toBeNull();
   });
 
-  it('offers opinion posting in a writable chat room and hides it after archive', async () => {
+  it('offers vote opening in a writable chat room and hides it after archive', async () => {
     stubBridge([room]);
     useActiveChannelStore.setState({ globalChannelId: room.id, selectedScope: 'global' });
     const view = render(<Thread onCreateRoom={vi.fn()} />);
     await openRoomMenu();
-    expect(screen.getByTestId('chat-post-opinion')).toBeTruthy();
+    expect(screen.getByTestId('chat-open-vote')).toBeTruthy();
     expect(screen.getByTestId('room-archive-open')).toBeTruthy();
     expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(room.id);
 
@@ -182,51 +181,54 @@ describe('chat thread', () => {
     render(<Thread onCreateRoom={vi.fn()} />);
     await screen.findByTestId('room-archived-notice');
     await openRoomMenu();
-    expect(screen.queryByTestId('chat-post-opinion')).toBeNull();
+    expect(screen.queryByTestId('chat-open-vote')).toBeNull();
     expect(screen.queryByTestId('room-archive-open')).toBeNull();
     expect(screen.getByTestId('room-delete-open')).toBeTruthy();
   });
 
-  it('shows a manually posted room opinion in the card list without a message event', async () => {
+  it('shows a vote opened from the room menu in the vote panel without a message event', async () => {
     const invoke = stubBridge([room]);
     useActiveChannelStore.setState({ globalChannelId: room.id, selectedScope: 'global' });
     render(<><Thread onCreateRoom={vi.fn()} /><MemberPanel /></>);
-    await clickMenuItem('chat-post-opinion');
-    fireEvent.change(screen.getByTestId('post-opinion-title'), { target: { value: 'Manual topic' } });
-    fireEvent.change(screen.getByTestId('post-opinion-content'), { target: { value: 'Manual body' } });
-    fireEvent.click(screen.getByTestId('post-opinion-submit'));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('opinion:postFromGeneral', expect.anything()));
-    await screen.findByText('Manual topic');
-    expect(invoke.mock.calls.filter(([channel]) => channel === 'opinion:listGeneralCards').length).toBeGreaterThan(1);
+    await screen.findByTestId('vote-panel-empty');
+    await clickMenuItem('chat-open-vote');
+    fireEvent.change(screen.getByTestId('open-vote-question'), { target: { value: 'Manual question' } });
+    fireEvent.click(screen.getByTestId('open-vote-submit'));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('vote:open', {
+      channelId: room.id, question: 'Manual question', participate: false, proposalId: null,
+    }));
+    expect((await screen.findByTestId('vote-question')).textContent).toBe('Manual question');
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'vote:list').length).toBeGreaterThan(1);
   });
 
-  it('closes an opinion draft when the room changes and opens a clean draft for the next room', async () => {
+  it('closes a vote draft when the room changes and opens a clean draft for the next room', async () => {
     const otherRoom = { ...room, id: 'room-2', name: 'Other room' };
     const invoke = stubBridge([room, otherRoom]);
     useActiveChannelStore.setState({ globalChannelId: room.id, selectedScope: 'global' });
     render(<Thread onCreateRoom={vi.fn()} />);
-    await clickMenuItem('chat-post-opinion');
-    fireEvent.change(screen.getByTestId('post-opinion-content'), { target: { value: 'Old room draft' } });
+    await clickMenuItem('chat-open-vote');
+    fireEvent.change(screen.getByTestId('open-vote-question'), { target: { value: 'Old room draft' } });
     useActiveChannelStore.setState({ globalChannelId: otherRoom.id });
     await waitFor(() => expect(screen.getByTestId('thread').getAttribute('data-channel-id')).toBe(otherRoom.id));
-    await waitFor(() => expect(screen.queryByTestId('post-opinion-modal')).toBeNull());
-    await clickMenuItem('chat-post-opinion');
-    expect((screen.getByTestId('post-opinion-content') as HTMLTextAreaElement).value).toBe('');
-    expect(invoke.mock.calls.filter(([channel]) => channel === 'opinion:postFromGeneral')).toHaveLength(0);
+    await waitFor(() => expect(screen.queryByTestId('open-vote-dialog')).toBeNull());
+    await clickMenuItem('chat-open-vote');
+    expect((screen.getByTestId('open-vote-question') as HTMLTextAreaElement).value).toBe('');
+    expect(screen.getByTestId('open-vote-dialog').dataset.channelId).toBe(otherRoom.id);
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'vote:open')).toHaveLength(0);
   });
 
-  it('closes an open opinion draft when its room is archived', async () => {
+  it('closes an open vote draft when its room is archived', async () => {
     const rooms = [{ ...room }];
     stubBridge(rooms);
     useActiveChannelStore.setState({ globalChannelId: room.id, selectedScope: 'global' });
     render(<Thread onCreateRoom={vi.fn()} />);
-    await clickMenuItem('chat-post-opinion');
-    expect(screen.getByTestId('post-opinion-modal')).toBeTruthy();
+    await clickMenuItem('chat-open-vote');
+    expect(screen.getByTestId('open-vote-dialog')).toBeTruthy();
     rooms[0] = { ...room, readOnly: true, archivedAt: 10 };
     await act(async () => { await notifyChannelsChanged(); });
-    await waitFor(() => expect(screen.queryByTestId('post-opinion-modal')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('open-vote-dialog')).toBeNull());
     await openRoomMenu();
-    expect(screen.queryByTestId('chat-post-opinion')).toBeNull();
+    expect(screen.queryByTestId('chat-open-vote')).toBeNull();
   });
 
   it('keeps observer notice and private route visible in an archived room', async () => {

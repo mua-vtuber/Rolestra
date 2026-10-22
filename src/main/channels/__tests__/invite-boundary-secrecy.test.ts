@@ -16,7 +16,6 @@ import type { BaseProvider } from '../../providers/provider-interface';
 import { ChatCliSessionMissingError } from '../../providers/cli/cli-provider';
 import { ChatVoteRepository } from '../../meetings/chat-vote-repository';
 import { ChatVoteService } from '../../meetings/chat-vote-service';
-import { OpinionRepository } from '../../meetings/opinion-repository';
 import { CHAT_HISTORY_LIMIT } from '../chat-limits';
 import { CHAT_PASS_MODEL_LINE } from '../chat-whisper-output';
 import {
@@ -150,17 +149,13 @@ describe.each<Kind>(['cli', 'api'])('invited AI never receives pre-join rows (%s
 
   it('vote context: the invited AI gets no pre-join row while an original member still does', async () => {
     const { rt, room } = await preJoinConversation(kind);
-    // The card comes from a pre-invite message (user decision 8); its proposal goes to everyone.
-    rt.db.prepare(`INSERT INTO opinion(id, meeting_id, channel_id, kind, author_label, title, content, status,
-      round, created_at, updated_at) VALUES ('op', NULL, ?, 'user-raised', 'user_1', 'Proposal', 'Body',
-      'pending', 0, 1, 1)`).run(room.id);
     rt.invite(room, ['late']);
     scriptRound(rt, ['x', 'y', 'late']);
     await rt.sendUser(room, 'POST_JOIN_HELLO');
 
     const seenBy = new Map<string, string>();
     const votes = new ChatVoteService(
-      new ChatVoteRepository(rt.db), new OpinionRepository(rt.db), rt.rooms, rt.messages,
+      new ChatVoteRepository(rt.db), rt.rooms, rt.messages,
       { get: (id: string) => rt.providers.get(id) },
       (provider: BaseProvider) => ({
         async *streamCompletion(messages: Array<{ content: string }>, persona: string) {
@@ -171,15 +166,16 @@ describe.each<Kind>(['cli', 'api'])('invited AI never receives pre-join rows (%s
       }) as never,
       () => 'C:/chat-consensus', asAbsolutePath('C:/chat-cli-instructions', 'invite-boundary-secrecy'),
     );
-    votes.startVote('op');
-    await settleUntil(() => votes.getVote('op')?.status === 'completed');
+    // The question goes to everyone (user decision 8).
+    const vote = votes.openVote({ channelId: room.id, question: 'Proposal', participate: false, proposalId: null });
+    await settleUntil(() => votes.getVote(vote.questionId)?.status === 'completed');
 
     expect([...seenBy.keys()].sort()).toEqual(['late', 'x', 'y']);
     const late = seenBy.get('late')!;
     expect(late).not.toMatch(marks);
     expect(late).not.toContain(CHAT_PASS_MODEL_LINE);
     expect(late).toContain('POST_JOIN_HELLO');
-    expect(late).toContain('Proposal: Proposal\nBody');
+    expect(late).toContain('Vote question: Proposal');
     expect(seenBy.get('x')).toMatch(/PRE_JOIN_MARK_1/);
     expect(seenBy.get('x')).toContain('POST_JOIN_HELLO');
     // The vote context is public only: no member gets the pre-join whisper.

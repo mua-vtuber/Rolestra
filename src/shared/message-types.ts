@@ -79,6 +79,9 @@ export const CHAT_ERROR_CODES = [
   'consensus_folder_contains_app_data',
   // 앱이 다시 시작되어 진행 중이던 사용자 귓속말 답장 호출이 끊김.
   'reply_interrupted',
+  // AI 공개 발언 속 [##질문] 투표 제안을 저장하지 못함 (명세 2026-10-21 unified-vote 6-1).
+  // 옛 'opinion_registration_failed' 는 옛 알림 행을 읽으려고 위 목록에 남는다.
+  'vote_proposal_failed',
 ] as const;
 export type ChatErrorCode = (typeof CHAT_ERROR_CODES)[number];
 

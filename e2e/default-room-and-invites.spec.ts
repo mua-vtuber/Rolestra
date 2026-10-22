@@ -5,8 +5,8 @@
  *   "no default room" screen, and makes no room;
  * - registering AIs makes no room until the chat view opens; then the
  *   default room holds every registered AI and opens;
- * - inside it a user whisper gets its reply and an opinion card collects
- *   the AIs' votes, as in any room (preflight ruling F13);
+ * - inside it a user whisper gets its reply and a vote opened from the room
+ *   menu collects the AIs' votes, as in any room (preflight ruling F13);
  * - an AI registered later joins only by invite, and its model input
  *   starts at the invite boundary;
  * - members and the invite notice survive a restart; an archived and
@@ -29,7 +29,7 @@ import {
 import { addLocalAi } from './support/local-ai';
 import {
   chatListFilter, chatListRow, clickRoomMenuItem, expectDefaultRoomOpened, navButton, openRoomInfo,
-  whisperRows, whisperTo,
+  openVoteFromMenu, voteItem, whisperRows, whisperTo,
 } from './support/messenger-ui';
 
 const AI = {
@@ -42,7 +42,7 @@ const AI = {
 const PRE_JOIN_MARK = 'PRE_JOIN_MARK_E2E';
 const PRE_JOIN_MESSAGES = [`${PRE_JOIN_MARK}_1`, `${PRE_JOIN_MARK}_2`] as const;
 const PRE_JOIN_WHISPER = `${PRE_JOIN_MARK}_WHISPER`;
-const PRE_JOIN_CARD = { title: `${PRE_JOIN_MARK}_CARD`, content: `${PRE_JOIN_MARK}_CARD_BODY` } as const;
+const PRE_JOIN_VOTE_QUESTION = `${PRE_JOIN_MARK}_VOTE`;
 const POST_JOIN_MESSAGE = 'POST_JOIN_E2E';
 /** Public line every fake AI answers a plain room turn with (`plainReplyFor`). */
 const PLAIN_PUBLIC_REPLY = 'CF4_REPLY_OTHER';
@@ -113,27 +113,15 @@ test('a fresh install creates the default room on the chat view, invites a third
     await expect(benReply.getByTestId('message-content'))
       .toHaveText(E2E_USER_WHISPER_TEXT.bReply, { timeout: ROUND_TIMEOUT_MS });
 
-    // F13: an opinion card in the default room collects both AIs' votes.
-    await clickRoomMenuItem(page, 'chat-post-opinion');
-    await page.getByTestId('post-opinion-title').fill(PRE_JOIN_CARD.title);
-    await page.getByTestId('post-opinion-content').fill(PRE_JOIN_CARD.content);
-    await page.getByTestId('post-opinion-submit').click();
-    await expect(page.getByTestId('post-opinion-modal')).toBeHidden();
-    const { result: cardList } = await invokeInApp(page, 'opinion:listGeneralCards', { channelId: room.id });
-    const opinion = cardList.cards.find((card) => card.opinion.title === PRE_JOIN_CARD.title)?.opinion;
-    if (!opinion) throw new Error(`Posted opinion was not found: ${PRE_JOIN_CARD.title}`);
+    // F13: a vote opened in the default room collects both AIs' votes.
     await openRoomInfo(page);
-    await page.locator(`[data-testid="chat-vote-start"][data-card-id="${opinion.id}"]`).click();
-    await expect.poll(async () =>
-      (await invokeInApp(page, 'opinion:getVote', { opinionId: opinion.id })).result?.status,
-    { timeout: ROUND_TIMEOUT_MS }).toBe('completed');
-    const { result: vote } = await invokeInApp(page, 'opinion:getVote', { opinionId: opinion.id });
-    expect(vote?.counts).toEqual({ agree: 1, oppose: 1, abstain: 0, pending: 0, failed: 0, total: 2 });
+    const questionId = await openVoteFromMenu(page, room.id, PRE_JOIN_VOTE_QUESTION, false);
+    await expect(voteItem(page, questionId)).toHaveAttribute('data-phase', 'completed', { timeout: ROUND_TIMEOUT_MS });
+    const { result: vote } = await invokeInApp(page, 'vote:get', { questionId });
+    expect(vote?.counts).toEqual({ agree: 1, oppose: 1, abstain: 0, pending: 0, failed: 0, skipped: 0, total: 2 });
     expect(vote?.participants.map(({ providerId, vote: choice }) => ({ providerId, choice }))).toEqual([
       { providerId: ann.id, choice: 'agree' }, { providerId: ben.id, choice: 'oppose' },
     ]);
-    await expect(page.locator(`[data-testid="chat-vote-results"][data-card-id="${opinion.id}"]`))
-      .toHaveAttribute('data-status', 'completed');
 
     // 5. An AI registered now does not join by itself, and no second room appears.
     await navButton(page, 'settings').click();

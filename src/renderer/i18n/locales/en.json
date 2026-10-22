@@ -125,7 +125,7 @@
     },
     "channelHeader": {
       "delete": "Delete",
-      "postOpinion": "Post opinion"
+      "openVote": "Open vote"
     },
     "composer": {
       "errorSend": "Message failed to send: {{reason}}",
@@ -203,148 +203,111 @@
       },
       "row": "Passed"
     },
-    "postOpinion": {
-      "cancel": "Cancel",
-      "contentLabel": "Body",
-      "contentPlaceholder": "Write your opinion freely…",
-      "description": "Registers as an opinion card in this chat room. No meeting, consensus, or hand-off — just a lightweight agree/disagree counter.",
-      "errors": {
-        "contentRequired": "Please enter the body.",
-        "contentTooLong": "Body must be no more than {{max}} characters.",
-        "generic": "Could not post the opinion.",
-        "titleTooLong": "Title must be no more than {{max}} characters.",
-        "validation": "Input is invalid."
-      },
-      "submit": "Post",
-      "title": "Post opinion",
-      "titleHint": "Leave empty to auto-derive from the first line of the body.",
-      "titleLabel": "Title (optional)",
-      "titlePlaceholder": "Opinion title"
-    },
     "silence": {
       "replyPassed": "{{name}} chose not to reply.",
       "roundAllSilent": "Everyone has gone quiet.",
       "turnPassed": "{{name}} stayed silent this time.",
       "userWhisperPassed": "{{name}} did not reply"
     },
-    "ssmBox": {
-      "description": "Meeting in progress: \"{{topic}}\".",
-      "empty": "No active meeting.",
-      "variants": {
-        "audit": {
-          "heading": "Audit department"
-        },
-        "design": {
-          "empty": "No active design meeting.",
-          "heading": "Design department",
-          "pendingDataNote": "Step progress appears once the design workflow data is wired.",
-          "placeholder": "Design 7-step flow on \"{{topic}}\" is in progress.",
-          "sequenceAria": "Design step sequence"
-        },
-        "general": {
-          "agreeButton": "Agree {{count}}",
-          "agreeButton_one": "Agree {{count}}",
-          "agreeButton_other": "Agree {{count}}",
-          "agreeButtonAria": "Agree ({{count}} votes). Click to toggle.",
-          "agreeButtonAria_one": "Agree ({{count}} vote). Click to toggle.",
-          "agreeButtonAria_other": "Agree ({{count}} votes). Click to toggle.",
-          "aiVote": {
-            "choice": {
-              "abstain": "Abstain",
-              "agree": "Agree",
-              "oppose": "Oppose"
-            },
-            "count": {
-              "abstain": "Abstain {{count}}",
-              "agree": "Agree {{count}}",
-              "failed": "Failed {{count}}",
-              "oppose": "Oppose {{count}}",
-              "pending": "Pending {{count}}"
-            },
-            "error": "Could not load or start the AI vote.",
-            "failure": {
-              "interrupted": "Interrupted",
-              "invalid_response": "Invalid response",
-              "provider_error": "Provider error",
-              "provider_unavailable": "Provider unavailable",
-              "timeout": "Timed out"
-            },
-            "heading": "AI vote",
-            "participantStatus": {
-              "failed": "Failed",
-              "pending": "Pending",
-              "submitted": "Submitted"
-            },
-            "sendError": "Could not send the vote result. Please try again.",
-            "sending": "Sending…",
-            "sendResult": "Send result",
-            "sent": "Sent",
-            "start": "Start AI vote",
-            "starting": "Starting AI vote...",
-            "status": {
-              "completed": "Voting complete",
-              "interrupted": "Voting interrupted",
-              "running": "Voting in progress"
-            }
-          },
-          "cardCount": "{{count}} cards",
-          "cardCount_one": "{{count}} card",
-          "cardCount_other": "{{count}} cards",
-          "cardsAria": "Casual cards",
-          "empty": "No cards registered.",
-          "error": "Failed to load cards — {{message}}",
-          "heading": "General channel",
-          "kind": {
-            "addition": "Addition",
-            "block": "Objection",
-            "revise": "Revision",
-            "root": "Meeting opinion",
-            "self-raised": "Staff opinion",
-            "user-raised": "My opinion"
-          },
-          "lightCounts": "Your votes: agree {{agree}}, oppose {{oppose}}",
-          "loading": "Loading cards...",
-          "opposeButton": "Oppose {{count}}",
-          "opposeButton_one": "Oppose {{count}}",
-          "opposeButton_other": "Oppose {{count}}",
-          "opposeButtonAria": "Oppose ({{count}} votes). Click to toggle.",
-          "opposeButtonAria_one": "Oppose ({{count}} vote). Click to toggle.",
-          "opposeButtonAria_other": "Oppose ({{count}} votes). Click to toggle.",
-          "pendingDataNote": "[##body] card list lights up once Phase 4 lands.",
-          "untitled": "(Untitled)",
-          "voteGroupAria": "Agree / oppose buttons"
-        },
-        "idea": {
-          "empty": "No ideas registered yet.",
-          "heading": "Idea department",
-          "listAria": "Registered ideas",
-          "pendingDataNote": "Idea cards appear once the meeting data is wired.",
-          "placeholder": "Idea meeting on \"{{topic}}\" is in progress."
-        },
-        "implement": {
-          "designatedPlaceholder": "Designated worker slot.",
-          "empty": "No active implementation work.",
-          "fileListPlaceholder": "Working file list slot.",
-          "heading": "Implementation department",
-          "progressPlaceholder": "Progress gauge slot."
-        },
-        "planning": {
-          "empty": "No active meeting.",
-          "heading": "Planning department",
-          "minutesPreviewPlaceholder": "Minutes [agreed]/[excluded] preview appears during the minutes phase.",
-          "pendingDataNote": "The opinion tree appears once the meeting data is wired.",
-          "placeholder": "Meeting in progress: \"{{topic}}\".",
-          "treeAria": "Opinion tree"
-        },
-        "review": {
-          "heading": "Review department"
-        }
-      }
-    },
     "thread": {
       "empty": "No messages yet",
       "error": "Couldn't load messages. Please try again.",
       "loading": "Loading messages…"
+    },
+    "vote": {
+      "ballot": {
+        "choiceAria": "My choice",
+        "heading": "My ballot",
+        "reasonCount": "{{length}} / {{max}}",
+        "reasonLabel": "Reason (optional)",
+        "reasonPlaceholder": "Why did you choose this?",
+        "skip": "End without my ballot",
+        "skipping": "Ending...",
+        "submit": "Cast my ballot",
+        "submitting": "Casting..."
+      },
+      "ballotError": "Could not record your ballot. Please try again.",
+      "ballotRejected": {
+        "already_answered": "Your ballot was already recorded.",
+        "not_participating": "You are not taking part in this vote.",
+        "vote_not_running": "This vote is no longer running."
+      },
+      "choice": {
+        "abstain": "Abstain",
+        "agree": "Agree",
+        "oppose": "Oppose"
+      },
+      "count": {
+        "abstain": "Abstain {{count}}",
+        "agree": "Agree {{count}}",
+        "failed": "Failed {{count}}",
+        "oppose": "Oppose {{count}}",
+        "pending": "Pending {{count}}",
+        "submitted": "Submitted {{count}}"
+      },
+      "empty": "No votes yet. Open one with 'Open vote' in the room menu.",
+      "emptyArchived": "No votes were held.",
+      "error": "Could not load votes — {{message}}",
+      "failure": {
+        "interrupted": "Interrupted",
+        "invalid_response": "Invalid response",
+        "provider_error": "Provider error",
+        "provider_unavailable": "Provider unavailable",
+        "timeout": "Timed out"
+      },
+      "heading": "Votes",
+      "hiddenUntilMyBallot": "Cast your ballot to see the AIs' choices and reasons.",
+      "loading": "Loading votes...",
+      "me": "Me",
+      "meNotYet": "Not cast yet",
+      "open": {
+        "cancel": "Cancel",
+        "fromProposal": "{{name}}'s proposal",
+        "generic": "Could not open the vote.",
+        "participate": "I take part in the vote too",
+        "participateHelp": "If you do not take part, you watch the AIs vote. Your ballot and reason are not shown to any AI until you send the result.",
+        "questionCount": "{{length}} / {{max}}",
+        "questionLabel": "Question",
+        "questionPlaceholder": "A question the AIs can answer with agree, oppose or abstain",
+        "questionTooLong": "The question can be at most {{max}} characters. Please shorten it.",
+        "submit": "Start vote",
+        "submitting": "Starting...",
+        "title": "Open vote"
+      },
+      "openRejected": {
+        "no_participants": "There is no AI in this room.",
+        "proposal_closed": "This proposal was already handled.",
+        "vote_running": "A new vote can open once the running vote in this room ends."
+      },
+      "participantStatus": {
+        "failed": "Failed",
+        "pending": "Pending",
+        "submitted": "Submitted"
+      },
+      "phase": {
+        "ai_running": "Voting in progress",
+        "awaiting_user": "Waiting for my ballot",
+        "completed": "Voting complete",
+        "interrupted": "Voting interrupted"
+      },
+      "proposals": {
+        "dismiss": "Dismiss",
+        "dismissError": "Could not dismiss the proposal. Please try again.",
+        "from": "{{name}}'s proposal",
+        "heading": "AI proposals",
+        "open": "Open as a vote"
+      },
+      "restart": "Start again",
+      "restartError": "Could not start the vote again. Please try again.",
+      "restarting": "Starting again...",
+      "sendError": "Could not send the vote result. Please try again.",
+      "sending": "Sending…",
+      "sendResult": "Send result",
+      "sent": "Sent",
+      "skippedLine": "No ballot from me",
+      "untitled": "(Untitled)",
+      "voteCount_one": "{{count}} vote",
+      "voteCount_other": "{{count}} votes"
     },
     "voteResult": {
       "row": "Vote result · {{title}}: Agree {{agree}} · Oppose {{oppose}} · Abstain {{abstain}}",
@@ -362,6 +325,7 @@
         "reply_interrupted": "The whisper reply stopped because the app restarted.",
         "timeout": "An AI response timed out.",
         "usage_limit": "{{name}} is too exhausted to respond. The usage limit has been reached.",
+        "vote_proposal_failed": "Saving an AI vote proposal failed.",
         "whisper_limit": "The response was too long to store."
       },
       "errorWithDetail": "{{message}} (Cause: {{detail}})",

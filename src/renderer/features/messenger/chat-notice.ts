@@ -48,7 +48,7 @@ export function chatNoticeText(
   if (isChatVoteResultMessage(message)) {
     const { title, counts } = message.meta.chatVoteResult;
     const text = t('messenger.voteResult.row', {
-      title: title.trim() || t('messenger.ssmBox.variants.general.untitled'),
+      title: title.trim() || t('messenger.vote.untitled'),
       agree: counts.agree, oppose: counts.oppose, abstain: counts.abstain,
     });
     return counts.failed > 0

@@ -84,22 +84,22 @@ export default {
     // parser detects them, but anchor the whole `error.*` namespace so
     // future categorized error keys populate cleanly.
     /^translation:error(\..+)?$/,
-    // messenger.ssmBox.* — GeneralVariant.tsx (the SsmBox general-channel
-    // opinion-card variant) composes several template keys:
-    // `messenger.ssmBox.variants.general.kind.${opinion.kind}`,
-    // `...aiVote.status.${vote.status}`, `...aiVote.count.${key}`,
-    // `...aiVote.choice.${participant.vote}`,
-    // `...aiVote.participantStatus.${participant.status}`,
-    // `...aiVote.failure.${participant.error}`.
-    /^translation:messenger\.ssmBox(\..+)?$/,
-    // messenger.postOpinion.* — PostOpinionModal.tsx's
-    // `mapErrorToI18nKey(reason)` returns
-    // messenger.postOpinion.errors.{validation,generic} as a key variable.
-    /^translation:messenger\.postOpinion(\..+)?$/,
+    // messenger.vote.* (spec 2026-10-21 unified-vote 8-6) — the vote panel
+    // composes these template keys from data, so the parser cannot see them:
+    // VoteItem.tsx `messenger.vote.phase.${chatVotePhase(vote)}`,
+    // `messenger.vote.count.${key}` (agree/oppose/abstain/pending/failed and,
+    // while the user's ballot hides the AI choices, submitted),
+    // `messenger.vote.choice.${value}`, `messenger.vote.participantStatus.${status}`,
+    // `messenger.vote.failure.${error}`; UserBallotForm.tsx
+    // `messenger.vote.choice.${value}` / `messenger.vote.ballotRejected.${code}`;
+    // OpenVoteDialog.tsx `messenger.vote.openRejected.${code}` (codes from
+    // src/shared/chat-vote-types.ts). Every other vote key is a static t() literal.
+    /^translation:messenger\.vote\.(phase|count|choice|participantStatus|failure|ballotRejected|openRejected)(\..+)?$/,
     // C2 (2026-09) — chat-notice.ts's shared observer-notice renderer
     // resolves `t(\`messenger.whisper.errors.${chatError}\`)` for every
     // ChatErrorCode (invalid_response, provider_unavailable, provider_error,
-    // timeout, whisper_limit, opinion_registration_failed,
+    // timeout, whisper_limit, opinion_registration_failed (old rows only),
+    // vote_proposal_failed,
     // recipient_unavailable, participant_alias_collision,
     // consensus_folder_contains_app_data — see src/shared/message-types.ts
     // CHAT_ERROR_CODES). New codes must be added to BOTH catalogs when

@@ -18,10 +18,9 @@ import { AvatarStore } from '../members/avatar-store';
 import { MemberProfileRepository } from '../members/member-profile-repository';
 import { MemberProfileService } from '../members/member-profile-service';
 import { MemberWarmupService } from '../members/member-warmup-service';
-import { OpinionRepository } from '../meetings/opinion-repository';
-import { OpinionService } from '../meetings/opinion-service';
 import { ChatVoteRepository } from '../meetings/chat-vote-repository';
 import { ChatVoteService } from '../meetings/chat-vote-service';
+import type { ChatVoteProposalRepository } from '../meetings/chat-vote-proposal-repository';
 import { ElectronNotifierAdapter } from '../notifications/electron-notifier-adapter';
 import { NotificationRepository } from '../notifications/notification-repository';
 import { NotificationService } from '../notifications/notification-service';
@@ -52,9 +51,9 @@ export interface ChatServices {
    * the whisper and its `running` row in one transaction of that connection.
    */
   chatUserWhisperReplyRepository: ChatUserWhisperReplyRepository;
-  opinionService: OpinionService;
-  opinionRepository: OpinionRepository;
   chatVoteService: ChatVoteService;
+  /** AI vote proposals; the proposal flow stores them (spec 2026-10-21 unified-vote §6). */
+  chatVoteProposalRepository: ChatVoteProposalRepository;
   memberProfileService: MemberProfileService;
   avatarStore: AvatarStore;
   notificationService: NotificationService;
@@ -118,21 +117,21 @@ export function createChatServices(
     new ElectronNotifierAdapter(),
   );
   notificationService.seedDefaultPrefsIfEmpty();
-  const opinionRepository = new OpinionRepository(db);
-  // Opinion cards live only in a chat room (a project-less 'user' channel
-  // with a room row); writes also need the room to be open (spec 2026-10-20 6-1).
-  const assertChatCardChannel = (channelId: string, write: boolean): void => {
+  // Votes live only in a chat room (a project-less 'user' channel with a room
+  // row); writes also need the room to be open (spec 2026-10-20 6-1).
+  const assertChatVoteChannel = (channelId: string, write: boolean): void => {
     const channel = channelService.get(channelId);
     const room = chatRoomService.get(channelId);
     if (!channel || channel.kind !== 'user' || channel.projectId !== null || !room) {
-      throw new Error(`Chat opinion channel not found: ${channelId}`);
+      throw new Error(`Chat vote channel not found: ${channelId}`);
     }
     if (write && (channel.readOnly || room.archivedAt != null)) {
       throw new Error(`Chat room archived: ${channelId}`);
     }
   };
+  const chatVoteRepository = new ChatVoteRepository(db);
   const chatVoteService = new ChatVoteService(
-    new ChatVoteRepository(db), opinionRepository, chatRoomService, messageService,
+    chatVoteRepository, chatRoomService, messageService,
     providerRegistry,
     // F3 (QA defect 1): no `persona` passed — this clone is only ever used
     // for a single vote-turn streamCompletion call, whose actual persona
@@ -152,7 +151,7 @@ export function createChatServices(
     undefined,
     {
       append: (input) => messageService.append(input),
-      assertWritable: (channelId) => assertChatCardChannel(channelId, true),
+      assertWritable: (channelId) => assertChatVoteChannel(channelId, true),
     },
   );
   chatRoomService.on('closed', ({ channelId }: { channelId: string }) => chatVoteService.interruptChannel(channelId));
@@ -169,9 +168,8 @@ export function createChatServices(
     dmChannelService: new DmChannelService(channelService),
     messageService,
     chatUserWhisperReplyRepository: new ChatUserWhisperReplyRepository(db),
-    opinionService: new OpinionService(opinionRepository, assertChatCardChannel),
-    opinionRepository,
     chatVoteService,
+    chatVoteProposalRepository: chatVoteRepository.proposals,
     memberProfileService,
     avatarStore: new AvatarStore(arenaRoot),
     notificationService,

@@ -1,7 +1,7 @@
 /**
  * RoomMenu — the ⋯ menu of the room header (spec
  * 2026-10-01-messenger-redesign.md R3-1). It holds the actions that used to
- * sit in the header row: 의견 게시 (writable rooms), AI 초대 (an active room,
+ * sit in the header row: 투표 열기 (writable rooms, spec 2026-10-21 unified-vote 8-1), AI 초대 (an active room,
  * spec 2026-10-20 7-6), 대화 종료·보관 (an active room), 삭제 (an archived room) and DM 삭제 (spec 2026-10-08 F1 —
  * one confirm, no archive step).
  * Each item keeps its earlier test id. With no applicable action the menu
@@ -16,7 +16,7 @@ import { LineIcon } from '../../components/shell/LineIcon';
 import type { Channel } from '../../../shared/channel-types';
 
 export interface RoomMenuActions {
-  onPostOpinion?: () => void;
+  onOpenVote?: () => void;
   onInvite?: () => void;
   onArchiveRoom?: () => void;
   onDeleteRoom?: () => void;
@@ -32,8 +32,8 @@ export function roomMenuItems(
 ): MenuItem[] {
   const items: MenuItem[] = [];
   const writable = !channel.readOnly;
-  if (channel.isChatRoom && writable && actions.onPostOpinion) {
-    items.push({ testId: 'chat-post-opinion', label: t('messenger.channelHeader.postOpinion'), run: actions.onPostOpinion });
+  if (channel.isChatRoom && writable && actions.onOpenVote) {
+    items.push({ testId: 'chat-open-vote', label: t('messenger.channelHeader.openVote'), run: actions.onOpenVote });
   }
   if (channel.isChatRoom && writable && actions.onInvite) {
     items.push({ testId: 'room-invite-open', label: t('rooms.invite.open'), run: actions.onInvite });

@@ -132,12 +132,12 @@ describe('RoomHeader', () => {
 
 describe('roomMenuItems', () => {
   const all = {
-    onPostOpinion: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
+    onOpenVote: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
   };
   const ids = (channel: Channel) => roomMenuItems(t, channel, all).map((item) => item.testId);
 
-  it('offers 의견 게시 and 보관 in a writable room, 삭제 in an archived one', () => {
-    expect(ids(room)).toEqual(['chat-post-opinion', 'room-archive-open']);
+  it('offers 투표 열기 and 보관 in a writable room, 삭제 in an archived one', () => {
+    expect(ids(room)).toEqual(['chat-open-vote', 'room-archive-open']);
     expect(ids({ ...room, readOnly: true, archivedAt: 5 })).toEqual(['room-delete-open']);
   });
 
@@ -146,10 +146,10 @@ describe('roomMenuItems', () => {
     expect(ids(dm)).toEqual(['chat-delete-dm']);
   });
 
-  it('offers room-invite-open after post-opinion and before archive in an open room only', () => {
+  it('offers room-invite-open after open-vote and before archive in an open room only', () => {
     const menuItemIds = (channel: Channel) => roomMenuItems(t, channel, { ...all, onInvite: vi.fn() })
       .map((item) => item.testId);
-    expect(menuItemIds(room)).toEqual(['chat-post-opinion', 'room-invite-open', 'room-archive-open']);
+    expect(menuItemIds(room)).toEqual(['chat-open-vote', 'room-invite-open', 'room-archive-open']);
     expect(menuItemIds({ ...room, readOnly: true, archivedAt: 5 })).not.toContain('room-invite-open');
     expect(menuItemIds(dm)).not.toContain('room-invite-open');
     expect(menuItemIds(retiredGeneral)).toEqual([]);

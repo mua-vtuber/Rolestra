@@ -5,7 +5,7 @@ import { ChatSessionRepository } from '../channels/chat-session-repository';
 import { ChatWhisperRoundRepository } from '../channels/chat-whisper-round-repository';
 import type { DmClosedEvent } from '../channels/dm-channel-service';
 import { getDatabase } from '../database/connection';
-import { GeneralChannelOpinionFlow } from '../channels/general-channel-opinion-flow';
+import { ChatVoteProposalFlow } from '../channels/chat-vote-proposal-flow';
 import { reportInterruptedUserWhisperReplies } from '../channels/user-whisper-recovery';
 import { tryGetLogger } from '../log/logger-accessor';
 import { providerRegistry } from '../providers/registry';
@@ -39,11 +39,11 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
   chatRoomService?.on('closed', ({ channelId }: { channelId: string }) => responder.closeRoom(channelId));
   // A deleted DM takes the same close path as an archived or deleted room.
   services.dmChannelService.on('closed', ({ channelId }: DmClosedEvent) => responder.closeRoom(channelId));
-  const opinionFlow = new GeneralChannelOpinionFlow({
+  const proposalFlow = new ChatVoteProposalFlow({
     channelService: services.channelService,
-    opinionService: services.opinionService,
-    messageService: services.messageService,
     roomService: chatRoomService,
+    proposals: services.chatVoteProposalRepository,
+    messageService: services.messageService,
   });
 
   // D2 (2026-09-28) — listener isolation: `MessageService` is a plain
@@ -56,7 +56,7 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
   // listener BEFORE the stream-bridge listener
   // (`wireChatMessageFlows` runs before `createChatStreamBridge` in
   // src/main/index.ts), so an uncaught throw here — e.g. from
-  // `services.channelService.get()` or `opinionFlow.onMessage()` — would
+  // `services.channelService.get()` or `proposalFlow.onMessage()` — would
   // silently stop the stream-bridge listener from firing and the message
   // would never reach the renderer. The wrapping try/catch below makes
   // that impossible: any synchronous failure in this listener body is
@@ -87,7 +87,7 @@ export function wireChatMessageFlows(services: ChatServices): DmAutoResponder {
         });
       }
       if (chatRoomService?.get(channel.id)?.archivedAt === null) {
-        opinionFlow.onMessage(message);
+        proposalFlow.onMessage(message);
       }
     } catch (err) {
       tryGetLogger()?.error({

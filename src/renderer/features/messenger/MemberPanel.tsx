@@ -6,8 +6,8 @@ import { useActiveChannel } from '../../hooks/use-active-channel';
 import { useChannelMembers } from '../../hooks/use-channel-members';
 import { useGlobalChannelLists } from '../../hooks/use-global-channel-lists';
 import { InviteMembers } from '../rooms/InviteMembers';
+import { VotePanel } from '../votes/VotePanel';
 import { MemberRow } from './MemberRow';
-import { GeneralVariant } from './SsmBox/GeneralVariant';
 
 export interface MemberPanelProps {
   className?: string;
@@ -66,7 +66,7 @@ export function MemberPanel({ className }: MemberPanelProps): ReactElement {
           onOpenChange={(open) => { if (!open) setInviteFor(null); }} />
       ) : null}
       {activeChannel && activeChannel.isChatRoom ? (
-        <GeneralVariant key={activeChannel.id} channelId={activeChannel.id} readOnly={activeChannel.readOnly} />
+        <VotePanel key={activeChannel.id} channelId={activeChannel.id} readOnly={activeChannel.readOnly} />
       ) : null}
     </div>
   );

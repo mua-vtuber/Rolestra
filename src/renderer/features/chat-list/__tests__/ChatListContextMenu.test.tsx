@@ -69,7 +69,7 @@ beforeEach(() => {
   useChannelSummaryStore.setState({ summaries: SUMMARIES, loading: false, error: null });
   invoke = vi.fn(async (channel: string) => {
     if (channel === 'member:list') return { members: [] };
-    if (channel === 'opinion:postFromGeneral') return { result: { inserted: [] } };
+    if (channel === 'vote:open') return { result: { questionId: 'q-1' } };
     return { success: true };
   });
   vi.stubGlobal('arena', { platform: 'linux', invoke, onStream: () => () => {} });
@@ -86,7 +86,7 @@ afterEach(() => {
 describe('ChatListColumn context menu', () => {
   it.each(CHANNELS)('offers the same actions as the header for $id', async (channel) => {
     const header = render(<RoomMenu channel={channel} actions={{
-      onPostOpinion: vi.fn(), onInvite: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
+      onOpenVote: vi.fn(), onInvite: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
     }} />);
     fireEvent.click(screen.getByTestId('room-menu-open'));
     const headerLabels = screen.getAllByRole('menuitem').map((item) => item.textContent);
@@ -101,25 +101,26 @@ describe('ChatListColumn context menu', () => {
     expect(invoke).not.toHaveBeenCalledWith('channel:mark-read', expect.anything());
   });
 
-  it('posts an opinion to the right-clicked room without selecting it', async () => {
+  it('opens a vote in the right-clicked room without selecting it', async () => {
     const { onSelectChannel } = renderColumn();
     rightClick('room-2');
-    fireEvent.click(await screen.findByTestId('chat-post-opinion'));
-    expect(screen.getByTestId('post-opinion-modal').dataset.channelId).toBe('room-2');
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('post-opinion-title')));
-    fireEvent.change(screen.getByTestId('post-opinion-content'), { target: { value: 'An idea' } });
-    fireEvent.click(screen.getByTestId('post-opinion-submit'));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('opinion:postFromGeneral', {
-      channelId: 'room-2', authorProviderId: null, parts: [{ title: null, content: 'An idea' }],
+    fireEvent.click(await screen.findByTestId('chat-open-vote'));
+    expect(screen.getByTestId('open-vote-dialog').dataset.channelId).toBe('room-2');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('open-vote-question')));
+    fireEvent.change(screen.getByTestId('open-vote-question'), { target: { value: '  Ship it?  ' } });
+    fireEvent.click(screen.getByTestId('open-vote-submit'));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('vote:open', {
+      channelId: 'room-2', question: 'Ship it?', participate: false, proposalId: null,
     }));
+    await waitFor(() => expect(screen.queryByTestId('open-vote-dialog')).toBeNull());
     expect(onSelectChannel).not.toHaveBeenCalled();
   });
 
-  it('offers room-invite-open after post-opinion and before archive in an open room only', async () => {
+  it('offers room-invite-open after open-vote and before archive in an open room only', async () => {
     renderColumn();
     rightClick('room-2');
     expect((await screen.findAllByRole('menuitem')).map((item) => item.dataset.testid))
-      .toEqual(['chat-post-opinion', 'room-invite-open', 'room-archive-open']);
+      .toEqual(['chat-open-vote', 'room-invite-open', 'room-archive-open']);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     showArchive();
@@ -165,7 +166,7 @@ describe('ChatListColumn context menu', () => {
 
   it('offers no action for a leftover system_general row', () => {
     const actions = {
-      onPostOpinion: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
+      onOpenVote: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(), onDeleteDm: vi.fn(),
     };
     expect(roomMenuItems(i18next.t.bind(i18next), RETIRED_GENERAL, actions)).toEqual([]);
     expect(screen.queryByTestId('chat-delete-general')).toBeNull();
@@ -200,17 +201,17 @@ describe('ChatListColumn context menu', () => {
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   });
 
-  it('closes an opinion draft when the room becomes archived', async () => {
+  it('closes a vote draft when the room becomes archived', async () => {
     const { updateChannels } = renderColumn();
     rightClick('room-2');
-    fireEvent.click(await screen.findByTestId('chat-post-opinion'));
-    fireEvent.change(screen.getByTestId('post-opinion-content'), { target: { value: 'Draft' } });
+    fireEvent.click(await screen.findByTestId('chat-open-vote'));
+    fireEvent.change(screen.getByTestId('open-vote-question'), { target: { value: 'Draft' } });
     updateChannels(CHANNELS.map((channel) => channel.id === 'room-2'
       ? { ...channel, readOnly: true, archivedAt: 10 } : channel));
-    expect(screen.queryByTestId('post-opinion-modal')).toBeNull();
+    expect(screen.queryByTestId('open-vote-dialog')).toBeNull();
     updateChannels(CHANNELS);
-    expect(screen.queryByTestId('post-opinion-modal')).toBeNull();
-    expect(invoke).not.toHaveBeenCalledWith('opinion:postFromGeneral', expect.anything());
+    expect(screen.queryByTestId('open-vote-dialog')).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith('vote:open', expect.anything());
   });
 
   it('closes an archive confirmation instead of changing it into deletion after metadata refresh', async () => {
@@ -244,8 +245,8 @@ describe('ChatListColumn context menu', () => {
     await screen.findByTestId('room-archive-open');
     rightClick('room-1');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    const opinion = screen.getByTestId('chat-post-opinion');
-    expect(document.activeElement).toBe(opinion);
+    const openVote = screen.getByTestId('chat-open-vote');
+    expect(document.activeElement).toBe(openVote);
   });
 
   it('does not infer destructive actions from a summary without loaded channel metadata', () => {

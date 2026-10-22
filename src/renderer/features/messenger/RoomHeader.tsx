@@ -8,7 +8,7 @@
  * - The ⋯ menu sits beside the title. The right side holds the observer
  *   marker, in-room search, and the room-info drawer toggle at the edge.
  *
- * Mounted with `key={channel.id}`, so an open opinion draft, confirm
+ * Mounted with `key={channel.id}`, so an open vote draft, confirm
  * dialog or search closes when the user switches conversations.
  */
 import type { ReactElement } from 'react';
@@ -17,14 +17,13 @@ import { useTranslation } from 'react-i18next';
 
 import { Avatar } from '../../components/members/Avatar';
 import { LineIcon } from '../../components/shell/LineIcon';
-import { notifyOpinionCardsChanged } from '../../hooks/opinion-card-invalidation-bus';
 import { useTheme } from '../../theme/use-theme';
 import { InviteMembers } from '../rooms/InviteMembers';
 import { RoomControls } from '../rooms/RoomControls';
+import { OpenVoteDialog } from '../votes/OpenVoteDialog';
 import { MessageSearchView } from '../search/MessageSearchView';
 import type { Channel } from '../../../shared/channel-types';
 import type { MemberView } from '../../../shared/member-profile-types';
-import { PostOpinionModal } from './PostOpinionModal';
 import { RoomMenu } from './RoomMenu';
 
 /** Most avatars the bubble header stacks. */
@@ -50,7 +49,7 @@ export function RoomHeader({
 }: RoomHeaderProps): ReactElement {
   const { t } = useTranslation();
   const { token } = useTheme();
-  const [opinionOpen, setOpinionOpen] = useState(false);
+  const [voteOpen, setVoteOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [roomAction, setRoomAction] = useState<'archive' | 'delete' | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -60,7 +59,7 @@ export function RoomHeader({
   const subtitle = members === null ? '' : logLayout
     ? t('room.header.participants', { names })
     : channel.kind === 'dm' ? t('room.header.dm') : t('room.header.members', { names, count: members.length });
-  const canPostOpinion = group && !channel.readOnly;
+  const canOpenVote = group && !channel.readOnly;
   const canInvite = group && !channel.readOnly;
 
   return (
@@ -83,7 +82,7 @@ export function RoomHeader({
             {token.titlePrefix}{title}
           </h2>
           <RoomMenu channel={channel} actions={{
-            onPostOpinion: canPostOpinion ? () => setOpinionOpen(true) : undefined,
+            onOpenVote: canOpenVote ? () => setVoteOpen(true) : undefined,
             onInvite: canInvite ? () => setInviteOpen(true) : undefined,
             onArchiveRoom: channel.isChatRoom ? () => setRoomAction('archive') : undefined,
             onDeleteRoom: channel.isChatRoom ? () => setRoomAction('delete') : undefined,
@@ -116,9 +115,8 @@ export function RoomHeader({
         className={`flex h-10 w-10 shrink-0 items-center justify-center hover:text-fg ${drawerOpen ? 'text-brand-text' : 'text-fg-muted'}`}>
         <LineIcon name="panel" size={18} stroke={2} />
       </button>
-      {canPostOpinion ? (
-        <PostOpinionModal open={opinionOpen} onOpenChange={setOpinionOpen} channelId={channel.id}
-          onPosted={(opinion) => notifyOpinionCardsChanged(opinion.channelId)} />
+      {canOpenVote && voteOpen ? (
+        <OpenVoteDialog open channelId={channel.id} onOpenChange={setVoteOpen} />
       ) : null}
       {canInvite && inviteOpen ? (
         <InviteMembers open channelId={channel.id} onOpenChange={setInviteOpen} />

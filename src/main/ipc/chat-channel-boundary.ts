@@ -23,8 +23,11 @@ export function requireChatChannel(
   return rooms?.get(channelId) ?? channel;
 }
 
-/** Opinion cards live only in a projectless chat room; writes also need it open. */
-export function requireChatOpinionChannel(
+/**
+ * Votes and vote proposals live only in a projectless chat room; writes also
+ * need it open (spec 2026-10-21 unified-vote §9).
+ */
+export function requireChatVoteChannel(
   channels: ChannelLookup,
   channelId: string,
   rooms?: RoomLookup,

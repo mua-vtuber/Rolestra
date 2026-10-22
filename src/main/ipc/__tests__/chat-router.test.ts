@@ -39,12 +39,10 @@ const channels = {
     kind: id === 'general' ? 'system_general' : id === 'dm' ? 'dm' : 'user',
   }) as Channel,
 };
-const opinions = {
-  get: (id: string) => ({
-    id,
-    channelId: id === 'chat-opinion' ? 'room' : 'work',
-    meetingId: id === 'meeting-opinion' ? 'meeting-1' : null,
-  }),
+/** Vote rooms: `work-question` belongs to a work channel, anything else has no vote. */
+const votes = {
+  channelOfQuestion: (id: string) => (id === 'work-question' ? 'work' : null),
+  channelOfProposal: (id: string) => (id === 'work-proposal' ? 'work' : null),
 };
 const meta = {
   requestId: '550e8400-e29b-41d4-a716-446655440000',
@@ -60,11 +58,11 @@ describe('live chat IPC registrations', () => {
   });
 
   it('registers chat and provider/settings handlers without work automation', () => {
-    registerIpcHandlers(channels, opinions as never);
+    registerIpcHandlers(channels, votes);
     expect([...registered.keys()].sort()).toEqual([...LIVE_IPC_CHANNELS].sort());
     for (const channel of [
       'dm:create', 'message:append',
-      'provider:add', 'config:set-secret', 'opinion:toggleLightVote', 'room:invite', 'room:ensure-default',
+      'provider:add', 'config:set-secret', 'vote:submitBallot', 'room:invite', 'room:ensure-default',
     ]) {
       expect(registered.has(channel)).toBe(true);
     }
@@ -78,7 +76,7 @@ describe('live chat IPC registrations', () => {
   });
 
   it('no longer registers the retired general channel IPC', () => {
-    registerIpcHandlers(channels, opinions as never);
+    registerIpcHandlers(channels, votes);
     for (const name of ['channel:get-global-general', 'channel:archive-conversation']) {
       expect(registered.has(name)).toBe(false);
       expect((LIVE_IPC_CHANNELS as readonly string[]).includes(name)).toBe(false);
@@ -86,7 +84,7 @@ describe('live chat IPC registrations', () => {
   });
 
   it('rejects work-channel message and channel mutations', async () => {
-    registerIpcHandlers(channels, opinions as never);
+    registerIpcHandlers(channels, votes);
     const append = registered.get('message:append')!;
     await expect(append(null, {
       meta, data: { channelId: 'work', content: 'start work' },
@@ -102,12 +100,15 @@ describe('live chat IPC registrations', () => {
     await expect(registered.get('message:list-by-channel')!(null, {
       meta, data: { channelId: 'work' },
     })).rejects.toThrow('Chat channel not found');
-    const vote = registered.get('opinion:toggleLightVote')!;
+    const vote = registered.get('vote:submitBallot')!;
     await expect(vote(null, {
-      meta, data: { opinionId: 'meeting-opinion', vote: 'agree' },
-    })).rejects.toThrow('Chat opinion not found');
+      meta, data: { questionId: 'missing-question', vote: 'agree', reason: null },
+    })).rejects.toThrow('Chat vote not found');
     await expect(vote(null, {
-      meta, data: { opinionId: 'work-opinion', vote: 'agree' },
+      meta, data: { questionId: 'work-question', vote: 'agree', reason: null },
+    })).rejects.toThrow('Chat channel not found');
+    await expect(registered.get('vote:dismissProposal')!(null, {
+      meta, data: { proposalId: 'work-proposal' },
     })).rejects.toThrow('Chat channel not found');
   });
 
@@ -115,7 +116,7 @@ describe('live chat IPC registrations', () => {
     const roomLookup = { get: (id: string) => (id === 'room' ? { archivedAt: null } : null) };
     registerIpcHandlers({
       get: (id: string) => ({ ...channels.get(id), projectId: null }) as Channel,
-    }, opinions as never, roomLookup as never);
+    }, votes, roomLookup as never);
     const dmDelete = vi.fn();
     setDmChannelServiceAccessor(() => ({ delete: dmDelete }));
     const remove = registered.get('channel:delete')!;
@@ -131,7 +132,7 @@ describe('live chat IPC registrations', () => {
     const roomLookup = { get: (id: string) => (id === 'room' ? { archivedAt: null } : null) };
     registerIpcHandlers({
       get: (id: string) => ({ ...channels.get(id), projectId: id === 'work' ? 'old-project' : null }) as Channel,
-    }, opinions as never, roomLookup as never);
+    }, votes, roomLookup as never);
     const append = vi.fn(() => ({ id: 'pass-row' }));
     setChatPassServiceAccessor(() => new ChatPassService({
       channels: {
@@ -161,7 +162,7 @@ describe('live chat IPC registrations', () => {
     const roomLookup = { get: (id: string) => (id === 'room' ? { archivedAt: null } : null) };
     registerIpcHandlers({
       get: (id: string) => ({ ...channels.get(id), projectId: null }) as Channel,
-    }, opinions as never, roomLookup as never);
+    }, votes, roomLookup as never);
     const appendUserWhisper = vi.fn(() => ({ id: 'uw' }));
     const replyToUserWhisper = vi.fn(async () => undefined);
     setUserWhisperServiceAccessor(() => new UserWhisperService({
@@ -200,7 +201,7 @@ describe('live chat IPC registrations', () => {
     const roomsWith = (id: string) => ({ get: (channelId: string) => (channelId === id ? { archivedAt: null } : null) });
     registerIpcHandlers({
       get: (id: string) => ({ ...channels.get(id), projectId: null }) as Channel,
-    }, opinions as never, roomsWith('room') as never);
+    }, votes, roomsWith('room') as never);
     const call = (data: unknown) => registered.get('room:invite')!(null, { meta, data });
     const one = [{ providerId: 'p1', personaSource: 'default' }];
 
@@ -216,7 +217,7 @@ describe('live chat IPC registrations', () => {
   });
 
   it('marks only chat channels read and searches every chat conversation (spec 2026-10-01 R4/R2)', async () => {
-    registerIpcHandlers(channels, opinions as never);
+    registerIpcHandlers(channels, votes);
     await expect(registered.get('channel:mark-read')!(null, {
       meta, data: { channelId: 'work', messageId: 'm-1' },
     })).rejects.toThrow('Chat channel not found');
@@ -226,7 +227,7 @@ describe('live chat IPC registrations', () => {
   });
 
   it('answers which channels have a round in progress (QA M1)', async () => {
-    registerIpcHandlers(channels, opinions as never);
+    registerIpcHandlers(channels, votes);
     setChatRoundStateAccessor(() => ({ activeRoundChannelIds: () => ['room-1'] }));
     await expect(registered.get('chat:list-active-rounds')!(null, { meta, data: undefined }))
       .resolves.toEqual({ channelIds: ['room-1'] });
@@ -236,7 +237,7 @@ describe('live chat IPC registrations', () => {
 
   it('validates live mutating payloads in production', async () => {
     vi.stubEnv('NODE_ENV', 'production');
-    registerIpcHandlers(channels, opinions as never);
+    registerIpcHandlers(channels, votes);
     await expect(registered.get('message:append')!(null, {
       meta, data: { channelId: 'dm', content: '' },
     })).rejects.toThrow();
@@ -295,7 +296,7 @@ describe('room:ensure-default (spec 2026-10-20 4-5)', () => {
   it('answers two concurrent ensure-default calls with one created and one already_provisioned', async () => {
     const service = realDefaultRoomService(['p1']);
     setDefaultRoomServiceAccessor(() => service);
-    registerIpcHandlers(channels, opinions as never);
+    registerIpcHandlers(channels, votes);
     const results = await Promise.all([
       call('room:ensure-default', { language: 'ko' }),
       call('room:ensure-default', { language: 'ko' }),
@@ -306,7 +307,7 @@ describe('room:ensure-default (spec 2026-10-20 4-5)', () => {
 
   it('rejects an unsupported ensure-default language', async () => {
     setDefaultRoomServiceAccessor(() => realDefaultRoomService(['p1']));
-    registerIpcHandlers(channels, opinions as never);
+    registerIpcHandlers(channels, votes);
     await expect(call('room:ensure-default', { language: 'ko-KR' })).rejects.toThrow();
     await expect(call('room:ensure-default', undefined)).rejects.toThrow();
     expect(realRooms.list()).toHaveLength(0);
@@ -317,7 +318,7 @@ describe('room:ensure-default (spec 2026-10-20 4-5)', () => {
       new InstallMarkerRepository(db), { create: () => { throw new Error('db down'); } },
       { listAll: () => [{ id: 'p1' }] }, { restored: ['p1'], skipped: [], failed: [] },
     ));
-    registerIpcHandlers(channels, opinions as never);
+    registerIpcHandlers(channels, votes);
     await expect(call('room:ensure-default', { language: 'en' })).rejects.toThrow('db down');
   });
 });
