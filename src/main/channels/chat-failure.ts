@@ -12,7 +12,9 @@ export interface ChatFailure {
   causeDetail: string | null;
 }
 
-const CLI_CAUSES: ReadonlySet<ProviderFailureCause> = new Set(['cli-login-required', 'cli-not-found', 'cli-failed']);
+const CLI_CAUSES: ReadonlySet<ProviderFailureCause> = new Set([
+  'cli-login-required', 'cli-not-found', 'cli-failed', 'cli-tool-blocked', 'cli-model-catalog-missing',
+]);
 
 /** The supported CLI's command key from the provider's own config, never from CLI output. */
 function cliDetail(config: ProviderConfig | null): string | null {

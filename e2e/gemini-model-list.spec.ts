@@ -10,7 +10,7 @@ interface GoogleListProbe {
   requests: Array<{ token: string | null; apiKey: string | null; keyInUrl: boolean }>;
 }
 
-test('Gemini selector shows only reviewed live chat models across all pages', async () => {
+test('Gemini selector shows live chat models (non-chat ids excluded) across all pages', async () => {
   const fake = await startFakeProvider();
   let isolated: IsolatedApp | null = null;
   try {
@@ -45,7 +45,7 @@ test('Gemini selector shows only reviewed live chat models across all pages', as
     await page.getByTestId('provider-connect-secret').fill('gemini-fixture-key');
     await page.getByTestId('provider-connect-load-models').click();
     const select = page.getByTestId('provider-connect-model-select');
-    await expect(select.locator('option')).toHaveText(['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+    await expect(select.locator('option')).toHaveText(['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']);
     await expect(page.getByTestId('provider-connect-submit')).toBeEnabled();
     expect(await isolated.app.evaluate(() => (
       globalThis as typeof globalThis & { googleListProbe: GoogleListProbe }

@@ -24,7 +24,10 @@ const CAUSES_SHARED_WITH_CONNECTION_CHECK = [
 ] as const satisfies readonly ConnectionFailureCode[];
 
 /** Causes that only happen during an AI call. */
-const CALL_ONLY_CAUSES = ['cli-login-required', 'rate-limited', 'service-busy', 'request-rejected'] as const;
+const CALL_ONLY_CAUSES = [
+  'cli-login-required', 'rate-limited', 'service-busy', 'request-rejected',
+  'cli-tool-blocked', 'cli-model-catalog-missing',
+] as const;
 
 export const PROVIDER_FAILURE_CAUSES = [...CAUSES_SHARED_WITH_CONNECTION_CHECK, ...CALL_ONLY_CAUSES] as const;
 

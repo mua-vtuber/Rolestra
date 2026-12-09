@@ -141,7 +141,9 @@
       "cliGeneric": "CLI",
       "cliLoginRequired": "{{cli}} is not logged in, or its login expired. Run {{command}} in a terminal to log in again, then send your message again.",
       "cliLoginRequiredNoCommand": "{{cli}} is not logged in, or its login expired. Log in again in a terminal, then send your message again.",
+      "cliModelCatalogMissing": "Codex model info file (models_cache.json) was not found. Run codex once in a terminal and sign in.",
       "cliNotFound": "{{cli}} was not found. Check that it is installed and runs in a terminal.",
+      "cliToolBlocked": "{{cli}} tried to use a tool, so this turn was stopped. Chat AIs cannot use tools.",
       "httpError": "The AI service answered with an error.",
       "keyMissing": "No API key is stored for this AI. Enter it again in Settings → AI.",
       "localModelMissing": "The local AI server does not have the model {{model}}. Download it or pick another model in Settings → AI.",
@@ -454,6 +456,7 @@
       "network": "Could not reach the service. Check your network and try again.",
       "parse": "Could not read the service's response. Please try again shortly."
     },
+    "modelListNeedsKey": "Enter an API key to load the model list.",
     "name": "Display name",
     "noCli": "No supported CLI found. You can connect an API or local AI.",
     "note": "After adding, you can set the name and character sheet right away. You can change the name later too.",
@@ -584,6 +587,7 @@
         "timeout": "No answer came within the time limit."
       },
       "cli": {
+        "agy": "Antigravity CLI",
         "claude": "Claude Code",
         "codex": "Codex"
       },

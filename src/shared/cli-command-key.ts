@@ -20,7 +20,7 @@ export function cliCommandKey(command: string): string {
  * (`providers/factory.ts` supported-CLI check, `cli-detect-handler.ts`
  * detection catalog) and the renderer (AI add dialog) — QA Minor 10.
  */
-export const SUPPORTED_CHAT_CLI_COMMANDS = ['claude', 'codex'] as const;
+export const SUPPORTED_CHAT_CLI_COMMANDS = ['claude', 'codex', 'agy'] as const;
 
 export type SupportedChatCli = (typeof SUPPORTED_CHAT_CLI_COMMANDS)[number];
 
@@ -36,4 +36,7 @@ export function isSupportedChatCliKey(key: string): key is SupportedChatCli {
 export const CLI_LOGIN_COMMANDS: Readonly<Record<SupportedChatCli, string>> = {
   claude: 'claude auth login',
   codex: 'codex login',
+  // agy has no login subcommand: run without arguments, it signs in from its
+  // interactive screen (spec 2026-12-09 Q2, planner default; not verified).
+  agy: 'agy',
 };

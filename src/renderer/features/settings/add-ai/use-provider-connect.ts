@@ -192,7 +192,7 @@ export function useProviderConnect({ providers, onOpenChange, onConnected, onLoc
       setStoredSecretRefState(ref);
     }
     try {
-      const result = await invoke('provider:list-models', { type: 'api', key: trimmedEndpoint, apiKeyRef: ref });
+      const result = await invoke('provider:list-models', { key: trimmedEndpoint, apiKeyRef: ref });
       if (!isCurrentRequest()) return;
       if (result.ok) {
         setModelOptions(result.models);

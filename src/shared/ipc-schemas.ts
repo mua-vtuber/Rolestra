@@ -203,9 +203,8 @@ export const v3ChannelSchemas = {
   'provider:add-local': criticalChannelSchemas['provider:add-local'],
   'provider:list-inactive-cli': z.undefined(),
   'provider:list-models': z.object({
-    type: z.enum(['api', 'cli']),
     key: z.string().min(1).max(256),
-    apiKeyRef: z.string().regex(safeKeyPattern).optional(),
+    apiKeyRef: z.string().regex(safeKeyPattern),
   }),
   'config:get-language': z.undefined(),
   'config:update-settings': z.object({

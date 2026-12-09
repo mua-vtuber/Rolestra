@@ -90,7 +90,8 @@ export async function* streamPerTurn(
 
     // Send stdin if needed
     if (
-      (config.inputFormat === 'stdin-json' || config.inputFormat === 'pipe')
+      (config.inputFormat === 'stdin-json' || config.inputFormat === 'pipe'
+        || config.inputFormat === 'event-stream-json')
       && child.stdin
     ) {
       const payload = promptBuilder.buildStdinPayload(messages, persona, options, config, sessionState.sessionId);
@@ -140,8 +141,23 @@ export async function* streamPerTurn(
       throw cliFailureFrom(stderrText ? 'CLI process failed' : exit, undefined, stderrText);
     }
 
+    // Terminal errors (Claude/Codex result failures, agy `result.status:
+    // "ERROR"`) already fail the turn while streaming, even after some text
+    // (`CliOutputParser.extractTextFromEventObject`). What is left here are
+    // standalone Codex `error` events, which may be retries that a later
+    // success recovered from, so they count only when no text came.
     if (!yieldedAny && structuredError) {
       throw structuredError;
+    }
+
+    // agy: a successful turn that streamed no text deltas still carries the
+    // whole answer in its `result.response` (spec 2026-12-09 §4.2).
+    if (!yieldedAny) {
+      const finalResponse = outputParser.extractFinalResponse(stdoutText);
+      if (finalResponse) {
+        yieldedAny = true;
+        yield finalResponse;
+      }
     }
 
     if (!yieldedAny && stderrText) {

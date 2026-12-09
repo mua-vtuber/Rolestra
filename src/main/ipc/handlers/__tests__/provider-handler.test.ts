@@ -84,11 +84,11 @@ vi.mock('../../../providers/factory', async (importOriginal) => ({
 }));
 
 // Keep the real ModelRegistry* error classes (provider-handler.ts does
-// `instanceof` checks against them) — only getModelsForProvider is swapped
+// `instanceof` checks against them) — only getModelsForApi is swapped
 // for the mock so tests control the fetch outcome without a real network call.
 vi.mock('../../../providers/model-registry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../providers/model-registry')>()),
-  getModelsForProvider: mockGetModelsForProvider,
+  getModelsForApi: mockGetModelsForProvider,
 }));
 
 /** The user's nickname setting the AI name check reads (spec 2026-10-22 4-5). */
@@ -374,27 +374,14 @@ describe('provider-handler', () => {
   });
 
   describe('handleProviderListModels', () => {
-    it('happy path — returns models for a provider type', async () => {
-      const result = await handleProviderListModels({ type: 'api' as never, key: 'openai' });
-
-      expect(result).toEqual({ ok: true, models: ['model-a', 'model-b'] });
-      expect(mockGetModelsForProvider).toHaveBeenCalledWith(
-        'api',
-        'openai',
-        undefined,
-      );
-    });
-
-    it('with apiKeyRef — resolves key and passes to getModelsForProvider', async () => {
+    it('with apiKeyRef — resolves key and passes it to getModelsForApi', async () => {
       const result = await handleProviderListModels({
-        type: 'api' as never,
         key: 'https://api.openai.com/v1',
         apiKeyRef: 'valid-key',
       });
 
       expect(result).toEqual({ ok: true, models: ['model-a', 'model-b'] });
       expect(mockGetModelsForProvider).toHaveBeenCalledWith(
-        'api',
         'https://api.openai.com/v1',
         'sk-secret',
       );
@@ -404,7 +391,6 @@ describe('provider-handler', () => {
     // static catalog presented as if the key had been checked.
     it('with a ref that holds no key — fails naming the ref, no listing', async () => {
       await expect(handleProviderListModels({
-        type: 'api',
         key: 'https://api.openai.com/v1',
         apiKeyRef: 'nonexistent-key',
       })).rejects.toThrow('API key not found: nonexistent-key');
@@ -421,7 +407,7 @@ describe('provider-handler', () => {
         );
 
         const result = await handleProviderListModels({
-          type: 'api' as never, key: 'https://api.openai.com/v1', apiKeyRef: 'valid-key',
+          key: 'https://api.openai.com/v1', apiKeyRef: 'valid-key',
         });
 
         expect(result).toEqual({ ok: false, reason: 'auth' });
@@ -433,7 +419,7 @@ describe('provider-handler', () => {
         );
 
         const result = await handleProviderListModels({
-          type: 'api' as never, key: 'https://api.openai.com/v1', apiKeyRef: 'valid-key',
+          key: 'https://api.openai.com/v1', apiKeyRef: 'valid-key',
         });
 
         expect(result).toEqual({ ok: false, reason: 'network' });
@@ -445,7 +431,7 @@ describe('provider-handler', () => {
         );
 
         const result = await handleProviderListModels({
-          type: 'api' as never, key: 'https://api.openai.com/v1', apiKeyRef: 'valid-key',
+          key: 'https://api.openai.com/v1', apiKeyRef: 'valid-key',
         });
 
         expect(result).toEqual({ ok: false, reason: 'parse' });
@@ -455,7 +441,7 @@ describe('provider-handler', () => {
         mockGetModelsForProvider.mockRejectedValueOnce(new Error('totally unexpected'));
 
         await expect(handleProviderListModels({
-          type: 'api' as never, key: 'https://api.openai.com/v1', apiKeyRef: 'valid-key',
+          key: 'https://api.openai.com/v1', apiKeyRef: 'valid-key',
         })).rejects.toThrow('totally unexpected');
       });
     });

@@ -36,6 +36,7 @@
  */
 
 import type { CliRuntimeConfig } from './cli-runtime-config';
+import { detectCodexToolCall } from './cli-tool-call-guard';
 import { CodexPermissionAdapter } from './permission-adapter';
 
 export const CODEX_CLI_CONFIG: CliRuntimeConfig = {
@@ -108,6 +109,8 @@ export const CODEX_CLI_CONFIG: CliRuntimeConfig = {
     }
     return [...beforeExec, 'resume', sessionId, ...afterExec];
   },
+
+  detectToolCall: detectCodexToolCall,
 
   permissionAdapter: new CodexPermissionAdapter(),
 };

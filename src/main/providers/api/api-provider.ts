@@ -248,7 +248,7 @@ export class ApiProvider extends BaseProvider {
           ? m.content
           : m.content.map(block => {
               if (block.type !== 'text' || typeof block.data !== 'string') {
-                throw new Error(`Unsupported content block for OpenAI Responses: ${block.type}`);
+                throw unsupportedContentError('OpenAI Responses', block.type);
               }
               return block.data;
             }).join('\n'),
@@ -326,7 +326,8 @@ export class ApiProvider extends BaseProvider {
   ): AsyncGenerator<string> {
     const contents = messages.map(m => ({
       role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: typeof m.content === 'string' ? m.content : '' }],
+      // Content blocks are refused, never sent as empty text (spec 2026-12-09 C5).
+      parts: [{ text: requireStringContent(m.content, 'Google AI') }],
     }));
 
     const body = {
@@ -650,4 +651,15 @@ export class ApiProvider extends BaseProvider {
     }
   }
 
+}
+
+/** A message content shape the target API path does not send. Shared by every API path. */
+function unsupportedContentError(target: string, blockType: string): Error {
+  return new Error(`Unsupported content block for ${target}: ${blockType}`);
+}
+
+/** The content as text; content blocks fail with {@link unsupportedContentError}. */
+function requireStringContent(content: Message['content'], target: string): string {
+  if (typeof content === 'string') return content;
+  throw unsupportedContentError(target, content.map((block) => block.type).join(',') || 'empty block list');
 }

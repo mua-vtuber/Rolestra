@@ -49,8 +49,8 @@ import { streamPerTurn, type CliTurnDeps } from './cli-per-turn-stream';
 import { streamPersistent } from './cli-persistent-stream';
 import { ChatCliSessionMissingError, isMissingChatSessionError } from './chat-cli-session-error';
 import { cliWorkspaceKey, toCliVisiblePath } from './cli-workspace-key';
-import { chatCliInstructionArgs, chatCliIsolationArgs } from './chat-cli-isolation';
-import { ChatCliInstructionFile, chatCliInstructionFilePath } from '../../files/chat-cli-instructions';
+import { ChatCliInstructionTarget } from './cli-chat-instruction-target';
+import { CliToolCallBlockedError } from './cli-tool-call-guard';
 import { tryGetLogger } from '../../log/logger-accessor';
 
 // Re-exports for existing importers of this module.
@@ -97,8 +97,8 @@ export class CliProvider extends BaseProvider {
   /** Callback for CLI-native permission requests. Set by TurnExecutor before each turn. */
   private _permissionRequestCallback: CliPermissionRequestCallback | null = null;
 
-  /** Chat/vote only: the persona file that replaces the CLI's default system prompt. */
-  private readonly chatInstructionFile = new ChatCliInstructionFile();
+  /** Chat/vote only: the persona file (or agy agent file) that replaces the CLI's default system prompt. */
+  private readonly chatInstructionTarget = new ChatCliInstructionTarget();
 
   constructor(init: CliProviderInit) {
     super(init);
@@ -155,7 +155,7 @@ export class CliProvider extends BaseProvider {
 
   private discardChatInstructionFile(): void {
     try {
-      this.chatInstructionFile.discard();
+      this.chatInstructionTarget.discard();
     } catch (error) {
       // Cleanup must not stop the caller from cooling down other clones; the
       // leftover file is logged here and removed at the next app start.
@@ -261,7 +261,9 @@ export class CliProvider extends BaseProvider {
         this.sessionState.clearSession();
         await this.processManager.kill();
       }
-      if (options?.chatSession?.resumeSessionId && !emittedText && isMissingChatSessionError(error)) {
+      // A turn stopped by the tool-call watch is never a lost session.
+      if (options?.chatSession?.resumeSessionId && !emittedText
+        && !(error instanceof CliToolCallBlockedError) && isMissingChatSessionError(error)) {
         throw new ChatCliSessionMissingError(error instanceof Error ? error.message : String(error));
       }
       throw error;
@@ -281,11 +283,9 @@ export class CliProvider extends BaseProvider {
     }
     // The instruction file is part of the key: a different persona respawns
     // a persistent CLI instead of reusing one started with the old prompt.
-    const instructionFile = chat
-      ? chatCliInstructionFilePath(chat.instructionsDir, chat.scopeKey, persona) : null;
-    const workspaceKey = cliWorkspaceKey(workspace) +
-      (chat ? `|chat:${chat.scopeKey}|${instructionFile}` : '');
     const adapter = this.cliConfig.permissionAdapter;
+    const workspaceKey = cliWorkspaceKey(workspace) +
+      (chat ? `|chat:${chat.scopeKey}|${this.chatInstructionTarget.identity(adapter, chat, persona)}` : '');
     if (!adapter) {
       if (chat) throw new Error('Scoped chat CLI requires a permission adapter');
       return { ...this.cliConfig, cwd: workspace.cwd, workspaceKey };
@@ -307,11 +307,9 @@ export class CliProvider extends BaseProvider {
       workspaceKey,
       logGuard: this.permissionFilterLogGuard,
     });
-    const isolationArgs = chat && instructionFile ? [
-      ...chatCliIsolationArgs(adapter, readOnlyCtx.cwd),
-      ...chatCliInstructionArgs(adapter,
-        toCliVisiblePath(this.chatInstructionFile.prepare(instructionFile, workspace.cwd, persona), wslDistro)),
-    ] : [];
+    const isolationArgs = chat
+      ? this.chatInstructionTarget.prepareArgs(adapter, chat, workspace, persona, readOnlyCtx.cwd, wslDistro)
+      : [];
 
     if (permArgs.length === 0 && isolationArgs.length === 0) {
       return { ...this.cliConfig, cwd: workspace.cwd, workspaceKey };

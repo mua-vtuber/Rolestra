@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cliFailureFrom, cliSpawnFailure, hasKnownCliCause } from '../cli-failure-patterns';
 import { ProviderCallError } from '../../provider-call-error';
 import { ProviderUsageLimitError } from '../../provider-usage-limit-error';
+import { isMissingChatSessionError } from '../chat-cli-session-error';
 
 function causeOf(error: Error): string {
   if (!(error instanceof ProviderCallError)) throw new Error(`not a ProviderCallError: ${error.message}`);
@@ -110,5 +111,20 @@ describe('cliSpawnFailure', () => {
   it('returns an error without errno untouched', () => {
     const error = new Error('boom');
     expect(cliSpawnFailure(error)).toBe(error);
+  });
+});
+
+describe('agy failures (spec 2026-12-09 A6)', () => {
+  it.each([
+    'You have reached your 5-hour usage limit reached for this plan',
+    'You have exhausted your quota for today',
+    'Your prepaid balance is insufficient',
+  ])('reads the agy usage-limit sentence as a usage limit: %s', (sentence) => {
+    expect(cliFailureFrom(sentence)).toBeInstanceOf(ProviderUsageLimitError);
+  });
+
+  it('reads an unknown agy conversation as a lost chat session', () => {
+    const error = cliFailureFrom('conversation "00000000-0000-0000-0000-000000000000" not found');
+    expect(isMissingChatSessionError(error)).toBe(true);
   });
 });

@@ -2,7 +2,7 @@
  * CLI stream reader — reads stdout from child processes as async generators.
  *
  * Provides two reading strategies:
- * - readStdout: chunk-based reading for per-turn processes (stops on exit)
+ * - readStdout: chunk-based reading for per-turn processes (stops on close)
  * - readPersistentResponse: line-buffered reading with boundary detection
  *   for persistent processes (stops on response boundary, process stays alive);
  *   its body lives in cli-persistent-reader.ts
@@ -27,6 +27,7 @@ import type { CliSessionState } from './cli-session-state';
 import { cliSpawnFailure } from './cli-failure-patterns';
 import { answerPermissionRequest, type CliStreamerCallbacks } from './cli-stream-permission';
 import { readPersistentResponse } from './cli-persistent-reader';
+import { guardToolCallLine } from './cli-tool-call-guard';
 
 export type { CliStreamerCallbacks } from './cli-stream-permission';
 
@@ -132,7 +133,10 @@ export class CliStreamer {
       }
     });
 
-    child.on('exit', () => {
+    // `close`, not `exit`: `close` comes after the process ended AND its
+    // stdout/stderr closed, so the last stdout chunk is never lost (spec
+    // 2026-12-09 C2). If `close` never comes, the hang timer still ends it.
+    child.on('close', () => {
       if (lineBuffer) { chunks.push(lineBuffer); lineBuffer = ''; }
       cleanup();
       if (resolveWait) {
@@ -172,32 +176,38 @@ export class CliStreamer {
 
         // Drain all available chunks
         while (chunks.length > 0) {
-          const raw = chunks.shift();
-          if (raw === undefined) break;
+          const chunk = chunks.shift();
+          if (chunk === undefined) break;
+          // With a tool-call watch, every line is checked before any of its
+          // text is read (spec 2026-12-09 §5), so lines go one at a time.
+          const units = config.detectToolCall ? splitLines(chunk) : [chunk];
+          for (const raw of units) {
+            if (config.detectToolCall) await guardToolCallLine(child, config, raw);
 
-          // For stream-json format, intercept permission_request events
-          if (
-            config.outputFormat === 'stream-json' &&
-            callbacks?.onPermissionRequest
-          ) {
-            const { tokens, permissionRequest } = this.parser.parseStreamJsonWithPermission(raw);
-            if (tokens) {
-              yield tokens;
-              markTextYielded();
-            }
+            // For stream-json format, intercept permission_request events
+            if (
+              config.outputFormat === 'stream-json' &&
+              callbacks?.onPermissionRequest
+            ) {
+              const { tokens, permissionRequest } = this.parser.parseStreamJsonWithPermission(raw);
+              if (tokens) {
+                yield tokens;
+                markTextYielded();
+              }
 
-            if (permissionRequest !== null) {
-              // Suspend hang timer while waiting for user response
-              if (hangTimer) { clearTimeout(hangTimer); hangTimer = null; }
-              await answerPermissionRequest(child, callbacks.onPermissionRequest, permissionRequest);
-              // Resume hang timer
-              if (!done) resetHangTimer();
-            }
-          } else {
-            const parsed = this.parser.parseOutputChunk(raw, config);
-            if (parsed) {
-              yield parsed;
-              markTextYielded();
+              if (permissionRequest !== null) {
+                // Suspend hang timer while waiting for user response
+                if (hangTimer) { clearTimeout(hangTimer); hangTimer = null; }
+                await answerPermissionRequest(child, callbacks.onPermissionRequest, permissionRequest);
+                // Resume hang timer
+                if (!done) resetHangTimer();
+              }
+            } else {
+              const parsed = this.parser.parseOutputChunk(raw, config);
+              if (parsed) {
+                yield parsed;
+                markTextYielded();
+              }
             }
           }
         }
@@ -219,4 +229,9 @@ export class CliStreamer {
   ): AsyncGenerator<string> {
     return readPersistentResponse(this.parser, this.sessionState, proc, config, signal, callbacks);
   }
+}
+
+/** Non-empty lines of a line-buffered chunk (a final partial line included). */
+function splitLines(chunk: string): string[] {
+  return chunk.split('\n').filter((line) => line.trim().length > 0);
 }

@@ -27,6 +27,11 @@ const USAGE_LIMIT_CODES: readonly string[] = ['usage_limit_reached', 'billing_er
 const USAGE_LIMIT_PATTERNS: readonly RegExp[] = [
   /\byou['’]ve hit your (?:session|weekly|usage) limit\b/i,
   /\b(?:Quota exceeded\.|Your workspace is out of credits\.)/i,
+  // agy (Antigravity CLI): sentences from its changelog; the real error JSON
+  // is not confirmed yet (spec 2026-12-09 §10).
+  /5-hour usage limit reached/i,
+  /exhausted your quota/i,
+  /prepaid balance is insufficient/i,
 ];
 
 /** Checked in order; the first match wins. */

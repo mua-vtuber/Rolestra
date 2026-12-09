@@ -141,7 +141,9 @@
       "cliGeneric": "CLI",
       "cliLoginRequired": "{{cli}} 로그인이 만료됐거나 로그인되어 있지 않아요. 터미널에서 {{command}} 를 실행해 다시 로그인한 뒤 메시지를 다시 보내 주세요.",
       "cliLoginRequiredNoCommand": "{{cli}} 로그인이 만료됐거나 로그인되어 있지 않아요. 터미널에서 다시 로그인한 뒤 메시지를 다시 보내 주세요.",
+      "cliModelCatalogMissing": "Codex 모델 정보 파일(models_cache.json)을 찾지 못했어요. 터미널에서 codex 를 한 번 실행해 로그인해 주세요.",
       "cliNotFound": "{{cli}} 프로그램을 찾지 못했어요. 설치되어 있는지, 터미널에서 실행되는지 확인해 주세요.",
+      "cliToolBlocked": "{{cli}} 가 도구를 쓰려고 해서 이번 차례를 멈췄어요. 채팅 AI 는 도구를 쓸 수 없어요.",
       "httpError": "AI 서비스가 오류로 응답했어요.",
       "keyMissing": "이 AI의 API 키가 저장되어 있지 않아요. 설정 > AI에서 API 키를 다시 넣어 주세요.",
       "localModelMissing": "로컬 AI 서버에 {{model}} 모델이 없어요. 모델을 내려받거나 설정 > AI에서 모델을 바꿔 주세요.",
@@ -452,6 +454,7 @@
       "network": "서비스에 연결하지 못했습니다. 네트워크 상태를 확인하고 다시 시도하세요.",
       "parse": "서비스 응답을 해석하지 못했습니다. 잠시 후 다시 시도하세요."
     },
+    "modelListNeedsKey": "API 키를 넣으면 모델 목록을 불러옵니다.",
     "name": "표시 이름",
     "noCli": "지원되는 CLI가 없습니다. API 또는 로컬 AI를 연결할 수 있습니다.",
     "note": "추가하면 이름과 캐릭터 설정을 바로 정할 수 있습니다. 이름은 나중에도 바꿀 수 있습니다.",
@@ -582,6 +585,7 @@
         "timeout": "제한 시간 안에 응답이 오지 않았습니다."
       },
       "cli": {
+        "agy": "안티그라비티 CLI",
         "claude": "Claude Code",
         "codex": "Codex"
       },

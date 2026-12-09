@@ -68,7 +68,7 @@ vi.mock('../../../providers/factory', () => ({
 }));
 
 vi.mock('../../../providers/model-registry', () => ({
-  getModelsForProvider: vi.fn().mockResolvedValue(['model-a', 'model-b']),
+  getModelsForApi: vi.fn().mockResolvedValue(['model-a', 'model-b']),
 }));
 
 vi.mock('../../../providers/provider-repository', () => ({

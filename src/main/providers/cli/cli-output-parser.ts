@@ -69,12 +69,37 @@ export class CliOutputParser {
     return null;
   }
 
+  /**
+   * agy: the `result.response` of a successful turn, for a turn that ended
+   * without any `text_delta` (spec 2026-12-09 §4.2). Null when there is none.
+   */
+  extractFinalResponse(raw: string): string | null {
+    for (const line of raw.split('\n').reverse()) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('{')) continue;
+      let parsed: unknown;
+      try { parsed = JSON.parse(trimmed); } catch { continue; }
+      const result = agyResult(parsed);
+      if (result === null) continue;
+      return result.status === 'SUCCESS' && typeof result.response === 'string' && result.response
+        ? result.response : null;
+    }
+    return null;
+  }
+
   /** Called only for a provider error envelope or a failed process's stderr. */
   createProviderError(message: string, code?: unknown): Error {
     return cliFailureFrom(message, code);
   }
 
   private extractEventError(obj: Record<string, unknown>, terminalOnly = false): Error | null {
+    // agy: `{"event":"result","result":{"status":"ERROR","error":"..."}}`.
+    const agy = agyResult(obj);
+    if (agy !== null) {
+      if (agy.status !== 'ERROR') return null;
+      const message = typeof agy.error === 'string' && agy.error ? agy.error : 'agy result ERROR';
+      return this.createProviderError(message);
+    }
     const subtype = typeof obj.subtype === 'string' ? obj.subtype : '';
     const assistantError = obj.type === 'assistant' && !!obj.error;
     const resultError = obj.type === 'result' && (obj.is_error === true || subtype.startsWith('error_'));
@@ -196,6 +221,9 @@ export class CliOutputParser {
     // Standalone Codex error events may be retries, so inspect those after process exit.
     const error = this.extractEventError(obj, true);
     if (error) throw error;
+    // agy stream-json: only agent_response step deltas are answer text;
+    // init, user_input, system_message, tool steps and result give none.
+    if (typeof obj.event === 'string') return agyTextDelta(obj);
     const role = typeof obj.role === 'string' ? obj.role : '';
     const eventType = typeof obj.type === 'string' ? obj.type : '';
     const subtype = typeof obj.subtype === 'string' ? obj.subtype : '';
@@ -279,4 +307,23 @@ export class CliOutputParser {
 
     return '';
   }
+}
+
+/** The `result` object of an agy `{"event":"result"}` line, else null. */
+function agyResult(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const record = value as Record<string, unknown>;
+  if (record.event !== 'result') return null;
+  const result = record.result;
+  return typeof result === 'object' && result !== null ? result as Record<string, unknown> : null;
+}
+
+/** The text delta of an agy `agent_response` step update, else ''. */
+function agyTextDelta(obj: Record<string, unknown>): string {
+  if (obj.event !== 'step_update') return '';
+  const step = obj.step_update;
+  if (typeof step !== 'object' || step === null) return '';
+  const record = step as Record<string, unknown>;
+  if (record.step_type !== 'agent_response') return '';
+  return typeof record.text_delta === 'string' ? record.text_delta : '';
 }

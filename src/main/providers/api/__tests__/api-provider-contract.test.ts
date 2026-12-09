@@ -172,6 +172,17 @@ describe('native API contracts', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses non-string Gemini content instead of sending empty text (spec 2026-12-09 C5)', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const api = provider('https://generativelanguage.googleapis.com/v1beta', 'gemini-test');
+
+    await expect(collectTokens(api.streamCompletion([
+      { role: 'user', content: [{ type: 'text', data: 'Part one' }] },
+    ], ''))).rejects.toThrow('Unsupported content block for Google AI');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('keeps OpenAI-compatible proxies on Chat Completions even with a Codex model name', async () => {
     const fetchMock = vi.fn().mockResolvedValue(mockSSEResponse(['data: [DONE]']));
     vi.stubGlobal('fetch', fetchMock);

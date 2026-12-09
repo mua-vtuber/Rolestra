@@ -93,6 +93,7 @@ describe('CliStreamer hang timeout — first/subsequent 전환 시점', () => {
     const text = 'answer [[[START_OF_RESPONSE]]] with markers';
     stdout.emit('data', text);
     proc.emit('exit', 0, null);
+    proc.emit('close', 0, null);
     await flush();
     expect(run.tokens).toEqual([text]);
     expect(run.settled()).toEqual({ ok: true, error: null });

@@ -1,45 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MODEL_REGISTRY_FETCH_TIMEOUT_MS } from '../../../shared/timeouts';
 import {
-  getEmbeddingModelsForProvider,
-  getModelsForProvider,
+  getEmbeddingModelsForApi,
+  getModelsForApi,
+  ANTHROPIC_MODELS_PAGE_LIMIT,
   ModelRegistryAuthError,
   ModelRegistryNetworkError,
   ModelRegistryParseError,
 } from '../model-registry';
 
 describe('model-registry', () => {
-  describe('CLI models', () => {
-    it('claude — returns alias-based model list', async () => {
-      const models = await getModelsForProvider('cli', 'claude');
-      expect(models).toContain('opus');
-      expect(models).toContain('sonnet');
-      expect(models).toContain('haiku');
-      expect(models).not.toContain('claude-opus-4-20250514');
-    });
-
-    it('gemini CLI — no supported models', async () => {
-      const models = await getModelsForProvider('cli', 'gemini');
-      expect(models).toEqual([]);
-    });
-
-    it('codex — returns latest codex models', async () => {
-      const models = await getModelsForProvider('cli', 'codex');
-      expect(models).toContain('gpt-5.3-codex');
-      expect(models).not.toContain('o3-mini');
-    });
-
-    it('normalizes Windows paths', async () => {
-      const models = await getModelsForProvider('cli', 'C:\\Users\\bin\\claude.exe');
-      expect(models).toContain('opus');
-    });
-
-    it('unknown CLI — returns empty array', async () => {
-      const models = await getModelsForProvider('cli', 'unknown-tool');
-      expect(models).toEqual([]);
-    });
-  });
-
   describe('API models (live fetch)', () => {
     let fetchSpy: ReturnType<typeof vi.spyOn>;
 
@@ -57,7 +27,7 @@ describe('model-registry', () => {
         { status: 200 },
       ));
 
-      const models = await getModelsForProvider('api', 'https://api.openai.com/v1', 'sk-test');
+      const models = await getModelsForApi('https://api.openai.com/v1', 'sk-test');
       expect(models).toContain('gpt-4o');
       expect(models).toContain('gpt-4o-mini');
       expect(fetchSpy).toHaveBeenCalledOnce();
@@ -65,11 +35,11 @@ describe('model-registry', () => {
 
     it('Anthropic — fetches /v1/models with correct headers', async () => {
       fetchSpy.mockResolvedValueOnce(new Response(
-        JSON.stringify({ data: [{ id: 'claude-opus-4-6' }, { id: 'claude-sonnet-4-6' }] }),
+        JSON.stringify({ data: [{ id: 'claude-opus-4-6' }, { id: 'claude-sonnet-4-6' }], has_more: false }),
         { status: 200 },
       ));
 
-      const models = await getModelsForProvider('api', 'https://api.anthropic.com/v1', 'sk-test');
+      const models = await getModelsForApi('https://api.anthropic.com/v1', 'sk-test');
       expect(models).toContain('claude-opus-4-6');
       expect(fetchSpy).toHaveBeenCalledOnce();
       const callArgs = fetchSpy.mock.calls[0];
@@ -88,7 +58,7 @@ describe('model-registry', () => {
         { status: 200 },
       ));
 
-      const models = await getModelsForProvider('api', 'https://generativelanguage.googleapis.com/v1beta', 'key-test');
+      const models = await getModelsForApi('https://generativelanguage.googleapis.com/v1beta', 'key-test');
       expect(models).toEqual(['gemini-3.1-pro-preview', 'gemini-3.8-flash']);
       const callUrl = fetchSpy.mock.calls[0][0] as string;
       expect(callUrl).toBe('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000');
@@ -101,7 +71,7 @@ describe('model-registry', () => {
         { status: 200 },
       ));
 
-      const models = await getModelsForProvider('api', 'https://openrouter.ai/api/v1', 'or-test');
+      const models = await getModelsForApi('https://openrouter.ai/api/v1', 'or-test');
       expect(models).toContain('anthropic/claude-3.5-sonnet');
     });
 
@@ -109,7 +79,7 @@ describe('model-registry', () => {
       fetchSpy.mockRejectedValueOnce(new Error('Network error'));
 
       await expect(
-        getModelsForProvider('api', 'https://api.openai.com/v1', 'sk-test'),
+        getModelsForApi('https://api.openai.com/v1', 'sk-test'),
       ).rejects.toBeInstanceOf(ModelRegistryNetworkError);
     });
 
@@ -117,7 +87,7 @@ describe('model-registry', () => {
       fetchSpy.mockResolvedValueOnce(new Response('Internal Server Error', { status: 500 }));
 
       await expect(
-        getModelsForProvider('api', 'https://api.openai.com/v1', 'sk-test'),
+        getModelsForApi('https://api.openai.com/v1', 'sk-test'),
       ).rejects.toMatchObject({
         name: 'ModelRegistryNetworkError',
         status: 500,
@@ -128,7 +98,7 @@ describe('model-registry', () => {
       fetchSpy.mockResolvedValueOnce(new Response('Unauthorized', { status: 401 }));
 
       await expect(
-        getModelsForProvider('api', 'https://api.openai.com/v1', 'bad-key'),
+        getModelsForApi('https://api.openai.com/v1', 'bad-key'),
       ).rejects.toMatchObject({
         name: 'ModelRegistryAuthError',
         status: 401,
@@ -139,7 +109,7 @@ describe('model-registry', () => {
       fetchSpy.mockResolvedValueOnce(new Response('Forbidden', { status: 403 }));
 
       await expect(
-        getModelsForProvider('api', 'https://api.openai.com/v1', 'sk-test'),
+        getModelsForApi('https://api.openai.com/v1', 'sk-test'),
       ).rejects.toBeInstanceOf(ModelRegistryAuthError);
     });
 
@@ -147,7 +117,7 @@ describe('model-registry', () => {
       fetchSpy.mockResolvedValueOnce(new Response('not-json{', { status: 200 }));
 
       await expect(
-        getModelsForProvider('api', 'https://api.openai.com/v1', 'sk-test'),
+        getModelsForApi('https://api.openai.com/v1', 'sk-test'),
       ).rejects.toBeInstanceOf(ModelRegistryParseError);
     });
 
@@ -155,23 +125,39 @@ describe('model-registry', () => {
       fetchSpy.mockResolvedValueOnce(new Response('Unauthorized', { status: 401 }));
 
       await expect(
-        getModelsForProvider(
-          'api',
-          'https://generativelanguage.googleapis.com/v1beta',
+        getModelsForApi('https://generativelanguage.googleapis.com/v1beta',
           'bad-key',
         ),
       ).rejects.toBeInstanceOf(ModelRegistryAuthError);
     });
 
-    it('no apiKey provided — returns static catalog (no fetch)', async () => {
-      const models = await getModelsForProvider('api', 'https://api.openai.com/v1');
-      expect(models.length).toBeGreaterThan(0);
-      expect(fetchSpy).not.toHaveBeenCalled();
+    it('Anthropic — follows has_more / last_id across pages (C3)', async () => {
+      fetchSpy
+        .mockResolvedValueOnce(Response.json({ data: [{ id: 'a-1' }, { id: 'a-2' }], has_more: true, last_id: 'a-2' }))
+        .mockResolvedValueOnce(Response.json({ data: [{ id: 'a-3' }], has_more: false, last_id: 'a-3' }));
+
+      expect(await getModelsForApi('https://api.anthropic.com/v1', 'sk-test')).toEqual(['a-1', 'a-2', 'a-3']);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(fetchSpy.mock.calls[0][0]).toBe(
+        `https://api.anthropic.com/v1/models?limit=${ANTHROPIC_MODELS_PAGE_LIMIT}`);
+      expect(fetchSpy.mock.calls[1][0]).toBe(
+        `https://api.anthropic.com/v1/models?limit=${ANTHROPIC_MODELS_PAGE_LIMIT}&after_id=a-2`);
     });
 
-    it('unknown endpoint with no apiKey — returns empty array', async () => {
-      const models = await getModelsForProvider('api', 'https://custom-api.example.com/v1');
-      expect(models).toEqual([]);
+    it('Anthropic — a repeated last_id is a parse error, not a loop', async () => {
+      fetchSpy
+        .mockResolvedValueOnce(Response.json({ data: [{ id: 'a-1' }], has_more: true, last_id: 'a-1' }))
+        .mockResolvedValueOnce(Response.json({ data: [{ id: 'a-1' }], has_more: true, last_id: 'a-1' }));
+
+      await expect(getModelsForApi('https://api.anthropic.com/v1', 'sk-test'))
+        .rejects.toBeInstanceOf(ModelRegistryParseError);
+    });
+
+    it('Anthropic — has_more without last_id is a parse error', async () => {
+      fetchSpy.mockResolvedValueOnce(Response.json({ data: [{ id: 'a-1' }], has_more: true, last_id: null }));
+
+      await expect(getModelsForApi('https://api.anthropic.com/v1', 'sk-test'))
+        .rejects.toBeInstanceOf(ModelRegistryParseError);
     });
   });
 
@@ -198,44 +184,35 @@ describe('model-registry', () => {
       'gemini-3.1-pro-preview',
       'gemini-3.1-pro-preview-customtools',
       'gemini-3-flash-preview',
-    ])('offers only the reviewed chat model returned by this API key: %s', async (modelId) => {
+    ])('offers a chat model returned by this API key: %s', async (modelId) => {
       fetchSpy.mockResolvedValueOnce(Response.json({
         models: [{ name: `models/${modelId}`, supportedGenerationMethods: ['generateContent'] }],
       }));
 
-      expect(await getModelsForProvider('api', endpoint, 'key-test')).toEqual([modelId]);
+      expect(await getModelsForApi(endpoint, 'key-test')).toEqual([modelId]);
     });
 
-    it('excludes retired, unreviewed, alias, and non-chat models even with generateContent', async () => {
+    it('excludes non-chat models by rule and lets new names and aliases through (C4)', async () => {
       const excludedModelIds = [
-        'gemini-2.5-pro',
-        'gemini-2.5-flash',
-        'gemini-2.5-flash-lite',
-        'gemini-3-pro-preview',
-        'gemini-3.1-flash-lite-preview',
-        'gemini-flash-latest',
-        'gemini-pro-latest',
         'gemini-3.8-flash-image',
         'gemini-3.1-flash-image-preview',
         'gemini-2.5-flash-preview-tts',
         'gemini-2.5-flash-native-audio-preview-12-2025',
+        'gemini-3.5-flash-live-preview',
         'gemini-robotics-er-1.5-preview',
-        'deep-research-pro-preview-12-2025',
+        'gemini-2.5-computer-use-preview',
+        'aqa',
         'gemini-embedding-001',
         'imagen-4.0-generate-001',
         'veo-3.1-generate-preview',
-        'gemini-4-unreviewed',
       ];
+      const keptModelIds = ['gemini-4-pro', 'gemini-flash-latest', 'gemini-3.8-flash'];
       fetchSpy.mockResolvedValueOnce(Response.json({
-        models: [
-          ...excludedModelIds.map((id) => ({ name: `models/${id}`, supportedGenerationMethods: ['generateContent'] })),
-          { name: 'models/gemini-3.1-flash-lite', supportedGenerationMethods: ['generateContent'] },
-          { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
-        ],
+        models: [...excludedModelIds, ...keptModelIds]
+          .map((id) => ({ name: `models/${id}`, supportedGenerationMethods: ['generateContent'] })),
       }));
 
-      expect(await getModelsForProvider('api', endpoint, 'key-test'))
-        .toEqual(['gemini-3.1-flash-lite', 'gemini-3.8-flash']);
+      expect(await getModelsForApi(endpoint, 'key-test')).toEqual(keptModelIds);
     });
 
     it('requires generateContent on an otherwise reviewed chat model', async () => {
@@ -247,18 +224,13 @@ describe('model-registry', () => {
         ],
       }));
 
-      expect(await getModelsForProvider('api', endpoint, 'key-test')).toEqual([]);
-    });
-
-    it('does not suggest unverified static models when no API key is provided', async () => {
-      expect(await getModelsForProvider('api', endpoint)).toEqual([]);
-      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(await getModelsForApi(endpoint, 'key-test')).toEqual([]);
     });
 
     it('leaves OpenAI-compatible model catalogs independent of the Google chat policy', async () => {
       fetchSpy.mockResolvedValueOnce(Response.json({ data: [{ id: 'google/gemini-2.5-pro' }] }));
 
-      expect(await getModelsForProvider('api', 'https://openrouter.ai/api/v1', 'key-test'))
+      expect(await getModelsForApi('https://openrouter.ai/api/v1', 'key-test'))
         .toEqual(['google/gemini-2.5-pro']);
     });
 
@@ -275,7 +247,7 @@ describe('model-registry', () => {
           ],
         }));
 
-      expect(await getModelsForProvider('api', endpoint, 'key-test'))
+      expect(await getModelsForApi(endpoint, 'key-test'))
         .toEqual(['gemini-3.1-flash-lite', 'gemini-3.8-flash']);
       expect(fetchSpy).toHaveBeenCalledTimes(2);
       const secondUrl = new URL(fetchSpy.mock.calls[1][0] as string);
@@ -288,7 +260,7 @@ describe('model-registry', () => {
     it('does not substitute a static catalog for an empty live response', async () => {
       fetchSpy.mockResolvedValueOnce(Response.json({}));
 
-      expect(await getModelsForProvider('api', endpoint, 'key-test')).toEqual([]);
+      expect(await getModelsForApi(endpoint, 'key-test')).toEqual([]);
     });
 
     it.each([401, 403, 429, 500])('propagates HTTP %s on later pages instead of a partial list', async (status) => {
@@ -299,7 +271,7 @@ describe('model-registry', () => {
         }))
         .mockResolvedValueOnce(new Response('upstream failure', { status }));
 
-      await expect(getModelsForProvider('api', endpoint, 'key-test')).rejects.toMatchObject({
+      await expect(getModelsForApi(endpoint, 'key-test')).rejects.toMatchObject({
         name: status === 401 || status === 403 ? 'ModelRegistryAuthError' : 'ModelRegistryNetworkError',
         status,
       });
@@ -310,14 +282,14 @@ describe('model-registry', () => {
         .mockResolvedValueOnce(Response.json({ models: [], nextPageToken: 'next' }))
         .mockRejectedValueOnce(new Error('Connection reset'));
 
-      await expect(getModelsForProvider('api', endpoint, 'key-test'))
+      await expect(getModelsForApi(endpoint, 'key-test'))
         .rejects.toBeInstanceOf(ModelRegistryNetworkError);
     });
 
     it('rejects repeated continuation tokens instead of looping', async () => {
       fetchSpy.mockImplementation(async () => Response.json({ models: [], nextPageToken: 'repeated' }));
 
-      await expect(getModelsForProvider('api', endpoint, 'key-test'))
+      await expect(getModelsForApi(endpoint, 'key-test'))
         .rejects.toBeInstanceOf(ModelRegistryParseError);
       expect(fetchSpy).toHaveBeenCalledTimes(2);
     });
@@ -331,7 +303,7 @@ describe('model-registry', () => {
         .mockImplementationOnce((_url: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
         }));
-      const models = getModelsForProvider('api', endpoint, 'key-test');
+      const models = getModelsForApi(endpoint, 'key-test');
       const rejected = expect(models).rejects.toBeInstanceOf(ModelRegistryNetworkError);
 
       await Promise.all([
@@ -358,7 +330,7 @@ describe('model-registry', () => {
     ])('reports malformed $label as a registry parse error', async ({ body }) => {
       fetchSpy.mockResolvedValueOnce(Response.json(body));
 
-      await expect(getModelsForProvider('api', endpoint, 'key-test'))
+      await expect(getModelsForApi(endpoint, 'key-test'))
         .rejects.toBeInstanceOf(ModelRegistryParseError);
     });
 
@@ -367,7 +339,7 @@ describe('model-registry', () => {
         .mockResolvedValueOnce(Response.json({ models: [], nextPageToken: 'next' }))
         .mockResolvedValueOnce(new Response('{malformed', { status: 200 }));
 
-      await expect(getModelsForProvider('api', endpoint, 'key-test'))
+      await expect(getModelsForApi(endpoint, 'key-test'))
         .rejects.toBeInstanceOf(ModelRegistryParseError);
     });
   });
@@ -395,27 +367,17 @@ describe('model-registry', () => {
         { status: 200 },
       ));
 
-      const models = await getEmbeddingModelsForProvider(
-        'api',
-        'https://api.openai.com/v1',
+      const models = await getEmbeddingModelsForApi('https://api.openai.com/v1',
         'sk-test',
       );
       expect(models).toEqual(['text-embedding-3-small', 'text-embedding-3-large']);
-    });
-
-    it('no apiKey — returns empty array (no static catalog for embeddings)', async () => {
-      const models = await getEmbeddingModelsForProvider('api', 'https://api.openai.com/v1');
-      expect(models).toEqual([]);
-      expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it('auth failure — throws ModelRegistryAuthError', async () => {
       fetchSpy.mockResolvedValueOnce(new Response('Unauthorized', { status: 401 }));
 
       await expect(
-        getEmbeddingModelsForProvider(
-          'api',
-          'https://api.openai.com/v1',
+        getEmbeddingModelsForApi('https://api.openai.com/v1',
           'bad-key',
         ),
       ).rejects.toBeInstanceOf(ModelRegistryAuthError);
@@ -434,7 +396,7 @@ describe('model-registry', () => {
           models: [{ name: 'models/new-embedding-model', supportedGenerationMethods: ['embedContent'] }],
         }));
 
-      expect(await getEmbeddingModelsForProvider('api', 'https://generativelanguage.googleapis.com/v1beta', 'key-test'))
+      expect(await getEmbeddingModelsForApi('https://generativelanguage.googleapis.com/v1beta', 'key-test'))
         .toEqual(['gemini-embedding-001', 'new-embedding-model']);
     });
 

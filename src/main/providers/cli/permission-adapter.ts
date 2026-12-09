@@ -127,3 +127,32 @@ export class CodexPermissionAdapter implements CliPermissionAdapter {
     });
   }
 }
+
+/**
+ * Antigravity CLI (`agy`). Chat-only: `buildArgs` (a write/worker mode) is
+ * always refused by the builder, and the read-only argv is empty because
+ * the chat isolation args carry the whole no-tool setup.
+ */
+export class AntigravityPermissionAdapter implements CliPermissionAdapter {
+  buildArgs(ctx: AdapterContext): string[] {
+    assertExternalNotAuto(ctx);
+    const out = buildPermissionFlags({
+      cliKind: 'agy',
+      permissionMode: ctx.permissionMode,
+      projectKind: ctx.projectKind,
+      dangerousAutonomyOptIn: ctx.dangerousAutonomyOptIn ?? false,
+      cwd: ctx.cwd,
+      consensusPath: ctx.consensusPath,
+    });
+    if (out.blocked) throw new Error('agy supports only the read-only chat mode');
+    return out.flags;
+  }
+
+  buildReadOnlyArgs(ctx: ReadOnlyAdapterContext): string[] {
+    return buildReadOnlyPermissionFlags({
+      cliKind: 'agy',
+      cwd: ctx.cwd,
+      consensusPath: ctx.consensusPath,
+    });
+  }
+}

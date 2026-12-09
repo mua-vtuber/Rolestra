@@ -16,6 +16,7 @@ import { LocalProvider } from './local/local-provider';
 import { CliProvider } from './cli/cli-provider';
 import { CLAUDE_CLI_CONFIG } from './cli/claude-config';
 import { CODEX_CLI_CONFIG } from './cli/codex-config';
+import { ANTIGRAVITY_CLI_CONFIG } from './cli/antigravity-config';
 import type { CliRuntimeConfig } from './cli/cli-provider';
 import { resolveCliCapabilities } from './capability-resolver';
 
@@ -62,6 +63,9 @@ function getRuntimeCliConfig(config: Extract<ProviderConfig, { type: 'cli' }>): 
   }
   if (commandKey === 'codex') {
     return { ...CODEX_CLI_CONFIG, command, wslDistro };
+  }
+  if (commandKey === 'agy') {
+    return { ...ANTIGRAVITY_CLI_CONFIG, command, wslDistro };
   }
 
   return {

@@ -47,6 +47,11 @@ function ApiForm({ state }: { state: ProviderConnectState }): ReactElement {
           {state.loadingModels ? t('providerConnect.loadingModels') : t('providerConnect.loadModels')}
         </Button>
       </div>
+      {!state.secret.trim() && state.modelOptions === null ? (
+        <p data-testid="provider-connect-model-list-needs-key" role="status" className="text-sm text-fg-muted">
+          {t('providerConnect.modelListNeedsKey')}
+        </p>
+      ) : null}
       {state.modelListErrorReason ? (
         <p data-testid="provider-connect-model-list-error" role="alert" className="text-sm text-danger-text">
           {t(`providerConnect.modelListError.${state.modelListErrorReason}`)}

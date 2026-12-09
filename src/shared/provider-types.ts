@@ -76,12 +76,6 @@ export interface CliProviderConfig {
   wslDistro?: string;
 }
 
-/**
- * Provider types whose models `provider:list-models` lists. Local (Ollama)
- * models come from `provider:detect-local` instead.
- */
-export type ModelListType = Exclude<ProviderType, 'local'>;
-
 /** Local server kinds the app has confirmed itself (see `confirmedServer`). */
 export type ConfirmedLocalServer = 'ollama';
 

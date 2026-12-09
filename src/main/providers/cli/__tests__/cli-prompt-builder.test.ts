@@ -450,3 +450,23 @@ describe('buildArgs', () => {
     expect(result).toEqual(['--flag']);
   });
 });
+
+// ===========================================================================
+// event-stream-json (agy, spec 2026-12-09 §3)
+// ===========================================================================
+
+describe('buildStdinPayload (event-stream-json)', () => {
+  it('wraps the pipe prompt as one NDJSON user event line', () => {
+    const config = makeConfig({ inputFormat: 'event-stream-json' });
+    const messages = makeMessages({ role: 'user', content: '첫 줄\n두 번째 "따옴표" 줄' });
+    const payload = builder.buildStdinPayload(messages, '', undefined, config, null);
+    expect(payload.endsWith('\n')).toBe(true);
+    expect(payload.slice(0, -1)).not.toContain('\n');
+    const event = JSON.parse(payload) as { event: string; message: { role: string; content: string } };
+    expect(event.event).toBe('user');
+    expect(event.message.role).toBe('user');
+    expect(event.message.content).toBe(
+      builder.buildStdinPayload(messages, '', undefined, makeConfig({ inputFormat: 'pipe' }), null));
+    expect(event.message.content).toContain('두 번째 "따옴표" 줄');
+  });
+});
