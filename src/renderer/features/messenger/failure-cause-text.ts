@@ -43,5 +43,7 @@ export function failureCauseText(t: TFunction, cause: ProviderFailureCause, deta
     case 'local-model-missing': return t('messenger.failureCause.localModelMissing', { model: detail ?? '' });
     case 'cli-not-found': return t('messenger.failureCause.cliNotFound', { cli: cliName(t, detail) });
     case 'cli-failed': return t('messenger.failureCause.cliFailed', { cli: cliName(t, detail) });
+    case 'cli-tool-blocked': return t('messenger.failureCause.cliToolBlocked', { cli: cliName(t, detail) });
+    case 'cli-model-catalog-missing': return t('messenger.failureCause.cliModelCatalogMissing');
   }
 }

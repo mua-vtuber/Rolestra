@@ -77,6 +77,7 @@ interface KnownCli {
 const CLI_DETAILS: Record<SupportedChatCli, Omit<KnownCli, 'command'>> = {
   claude: { displayName: 'Claude Code', versionArgs: ['--version'] },
   codex: { displayName: 'Codex CLI', versionArgs: ['--version'] },
+  agy: { displayName: 'Antigravity CLI', versionArgs: ['--version'] },
 };
 
 /** Detection follows the same supported list as registration and the AI dialog. */

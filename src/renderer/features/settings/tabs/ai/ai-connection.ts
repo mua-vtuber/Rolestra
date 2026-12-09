@@ -37,6 +37,7 @@ export function cliDisplayName(t: TFunction, command: string): string {
   switch (key) {
     case 'claude': return t('settings.ai.cli.claude');
     case 'codex': return t('settings.ai.cli.codex');
+    case 'agy': return t('settings.ai.cli.agy');
     default: return key;
   }
 }

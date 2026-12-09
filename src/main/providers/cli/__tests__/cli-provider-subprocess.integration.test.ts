@@ -177,7 +177,8 @@ function makeProviderInit(
       type: 'cli',
       command: cliConfig.command,
       args: cliConfig.args,
-      inputFormat: cliConfig.inputFormat,
+      // The stored config has no agy input format; known CLIs ignore it anyway.
+      inputFormat: cliConfig.inputFormat === 'event-stream-json' ? 'pipe' : cliConfig.inputFormat,
       outputFormat: cliConfig.outputFormat,
       sessionStrategy: cliConfig.sessionStrategy,
       hangTimeout: cliConfig.hangTimeout,
@@ -209,6 +210,7 @@ function emitOutputAndExit(
     }
     proc.stdout.emit('end');
     proc._processEvents.emit('exit', exitCode, null);
+    proc._processEvents.emit('close', exitCode, null);
   }, delayMs);
 }
 
@@ -237,6 +239,7 @@ describe('CliProvider Subprocess Integration', () => {
     vi.mocked(killProcessTree).mockReset();
     vi.mocked(killProcessTree).mockImplementation(async (proc) => {
       (proc as unknown as FakeChildProcess)._processEvents.emit('exit', null, 'SIGTERM');
+      (proc as unknown as FakeChildProcess)._processEvents.emit('close', null, 'SIGTERM');
     });
   });
 
@@ -301,6 +304,7 @@ describe('CliProvider Subprocess Integration', () => {
     const proc = spawnedProcesses[0];
     proc.stderr.emit('data', 'Error: thread/resume failed: no rollout found for thread id missing-id (code -32600)');
     proc._processEvents.emit('exit', 1, null);
+    proc._processEvents.emit('close', 1, null);
     await expect(run).rejects.toBeInstanceOf(ChatCliSessionMissingError);
   });
 
@@ -518,6 +522,7 @@ describe('CliProvider Subprocess Integration', () => {
     proc.stdout.emit('data', line.slice(0, 23));
     proc.stdout.emit('data', line.slice(23)); // Final JSONL line need not end with a newline.
     proc._processEvents.emit('exit', exitCode, null);
+    proc._processEvents.emit('close', exitCode, null);
     await rejection;
     expect(tokens).toEqual([]);
   });
@@ -530,6 +535,7 @@ describe('CliProvider Subprocess Integration', () => {
     const proc = spawnedProcesses[0];
     proc.stderr.emit('data', "Error: You've hit your usage limit. Try again later.");
     proc._processEvents.emit('exit', 1, null);
+    proc._processEvents.emit('close', 1, null);
     await rejection;
   });
 
@@ -623,6 +629,7 @@ describe('CliProvider Subprocess Integration', () => {
     // Close with non-zero exit code
     proc.stdout.emit('end');
     proc._processEvents.emit('exit', 1, null);
+    proc._processEvents.emit('close', 1, null);
 
     await expect(tokenPromise).rejects.toThrow(/CLI command failed/);
   });
@@ -666,6 +673,7 @@ describe('CliProvider Subprocess Integration', () => {
     proc.stderr.emit('data', 'Fatal: out of memory\n');
     proc.stdout.emit('end');
     proc._processEvents.emit('exit', 137, null);
+    proc._processEvents.emit('close', 137, null);
 
     await expect(tokenPromise).rejects.toThrow(/CLI command failed/);
   });

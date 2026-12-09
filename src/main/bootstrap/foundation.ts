@@ -10,6 +10,8 @@ import { releaseOrphanApiKeys } from '../providers/orphan-api-keys';
 import { loadAllProviders } from '../providers/provider-repository';
 import { restoreProvidersFromDb, type ProviderRestoreReport } from '../providers/provider-restore';
 import { chatCliInstructionsDir, resetChatCliInstructionsDir } from '../files/chat-cli-instructions';
+import { resetAgyAgentFiles } from '../files/agy-agent-file';
+import { resetCodexModelCatalogs } from '../files/codex-model-catalog';
 import type { AbsolutePath } from '../../shared/absolute-path';
 
 /** Log file rotation limits — see `LoggerConfig.file` (shared/log-types.ts). */
@@ -58,12 +60,27 @@ export async function initializeFoundation(app: App): Promise<{
   const instructionsDir = chatCliInstructionsDir(app.getPath('userData'));
   try {
     resetChatCliInstructionsDir(instructionsDir);
+    resetCodexModelCatalogs(instructionsDir);
   } catch (error) {
     logger.error({
       component: 'foundation',
       action: 'chat-cli-instructions-reset',
       result: 'failure',
       metadata: { dir: instructionsDir, cause: error instanceof Error ? error.message : String(error) },
+    });
+  }
+
+  // agy agent files are the one persona file kind inside the CLI working
+  // folder (`files/agy-agent-file.ts`); leftovers are removed the same way.
+  const consensusDir = arenaRoot.consensusPath();
+  try {
+    resetAgyAgentFiles(consensusDir);
+  } catch (error) {
+    logger.error({
+      component: 'foundation',
+      action: 'agy-agent-files-reset',
+      result: 'failure',
+      metadata: { dir: consensusDir, cause: error instanceof Error ? error.message : String(error) },
     });
   }
 

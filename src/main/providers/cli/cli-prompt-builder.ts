@@ -1,8 +1,9 @@
 /**
  * CLI prompt builder — constructs prompts and payloads for CLI input.
  *
- * Handles three input formats:
+ * Handles four input formats:
  * - stdin-json: structured JSON protocol (Claude CLI)
+ * - event-stream-json: one agy NDJSON user event carrying the pipe prompt
  * - pipe: formatted text with section markers (Gemini, Codex)
  * - args: prompt as CLI argument
  *
@@ -59,6 +60,13 @@ export class CliPromptBuilder {
     config: CliRuntimeConfig,
     sessionId: string | null,
   ): string {
+    if (config.inputFormat === 'event-stream-json') {
+      // agy: the same prompt text as a pipe CLI, as one NDJSON user event
+      // (spec 2026-12-09 §3). JSON.stringify escapes newlines, so the event
+      // stays one line whatever the prompt holds.
+      const prompt = this.buildStdinPayload(messages, persona, options, { ...config, inputFormat: 'pipe' }, sessionId);
+      return `${JSON.stringify({ event: 'user', message: { role: 'user', content: prompt } })}\n`;
+    }
     if (config.inputFormat === 'pipe') {
       if (options?.chatSession && sessionId) {
         return this.buildChatDeltaPrompt(messages, options.chatSession.currentStateHint);

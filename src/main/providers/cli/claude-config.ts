@@ -12,6 +12,7 @@
  */
 
 import type { CliRuntimeConfig } from './cli-runtime-config';
+import { detectClaudeToolCall } from './cli-tool-call-guard';
 import { ClaudePermissionAdapter } from './permission-adapter';
 
 export const CLAUDE_CLI_CONFIG: CliRuntimeConfig = {
@@ -49,6 +50,8 @@ export const CLAUDE_CLI_CONFIG: CliRuntimeConfig = {
       return null;
     }
   },
+
+  detectToolCall: detectClaudeToolCall,
 
   permissionAdapter: new ClaudePermissionAdapter(),
 };

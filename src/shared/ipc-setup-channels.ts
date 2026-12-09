@@ -5,7 +5,7 @@
  */
 import type {
   ApiKeyCleanup, ApiProviderConfig, CliProviderConfig, ProviderInfo, InactiveCliProviderInfo,
-  ModelListFailureReason, ModelListType,
+  ModelListFailureReason,
 } from './provider-types';
 import type { SettingsConfig, SettingsCorruptionInfo } from './config-types';
 import type { LocalAiDetection } from './local-ai-types';
@@ -116,7 +116,9 @@ export type SetupIpcChannelMap = {
     response: { inactive: InactiveCliProviderInfo[] };
   };
   'provider:list-models': {
-    request: { type: ModelListType; key: string; apiKeyRef?: string };
+    // API providers only, and only with a stored key: there is no keyless
+    // or CLI model list (spec 2026-12-09 M1/C4).
+    request: { key: string; apiKeyRef: string };
     // F1-6: a live-fetch failure is a FIRST-CLASS success response (never a
     // thrown/rejected promise) so the renderer distinguishes "wrong key"
     // from "service unreachable" from "bad response body" instead of

@@ -79,6 +79,11 @@ describe('live chat IPC schemas', () => {
     })).toThrow();
     expect(() => v3ChannelSchemas['provider:list-models'].parse({ type: 'local', key: 'http://127.0.0.1:11434' }))
       .toThrow();
+    // Spec 2026-12-09 M1/C4: API only, and only with a stored key.
+    expect(() => v3ChannelSchemas['provider:list-models'].parse({ key: 'https://api.openai.com/v1' }))
+      .toThrow();
+    expect(v3ChannelSchemas['provider:list-models'].parse({ key: 'https://api.openai.com/v1', apiKeyRef: 'k-1' }))
+      .toEqual({ key: 'https://api.openai.com/v1', apiKeyRef: 'k-1' });
   });
 
   it('rejects retired work payloads in live mutations', () => {

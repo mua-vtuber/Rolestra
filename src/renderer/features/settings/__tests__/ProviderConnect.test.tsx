@@ -538,6 +538,20 @@ describe('API — key + model loading (F1-3..F1-5)', () => {
     expect(JSON.stringify(addCall?.[1])).not.toContain('private-token');
   });
 
+  it('asks for a key before any model list and sends no type field (spec 2026-12-09 C4)', async () => {
+    const invoke = stubBridge();
+    renderDialog();
+    fireEvent.click(await enabled('provider-connect-service-anthropic'));
+    expect(screen.getByTestId('provider-connect-model-list-needs-key').textContent)
+      .toBe('API 키를 넣으면 모델 목록을 불러옵니다.');
+    expect(invoke.mock.calls.some(([channel]) => channel === 'provider:list-models')).toBe(false);
+
+    await loadModelsForOfficialService(invoke);
+    const listCall = invoke.mock.calls.find(([channel]) => channel === 'provider:list-models');
+    expect(Object.keys(listCall?.[1] as object).sort()).toEqual(['apiKeyRef', 'key']);
+    expect(screen.queryByTestId('provider-connect-model-list-needs-key')).toBeNull();
+  });
+
   it('renders every model the handler returned', async () => {
     const invoke = stubBridge({ listModelsResult: { ok: true, models: ['claude-opus-4-6', 'claude-sonnet-4-6'] } });
     renderDialog();

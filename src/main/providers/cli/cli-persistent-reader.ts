@@ -13,6 +13,7 @@ import type { CliRuntimeConfig } from './cli-runtime-config';
 import type { CliOutputParser } from './cli-output-parser';
 import type { CliSessionState } from './cli-session-state';
 import { answerPermissionRequest, type CliStreamerCallbacks } from './cli-stream-permission';
+import { guardToolCallLine } from './cli-tool-call-guard';
 
 /**
  * Read persistent process stdout line-by-line with boundary detection.
@@ -138,6 +139,10 @@ export async function* readPersistentResponse(
           const sid = config.extractSessionId(line);
           if (sid) sessionState.sessionId = sid;
         }
+
+        // Tool-call watch before any text is read (spec 2026-12-09 §5). It
+        // stops the process; the provider then clears the session state.
+        if (config.detectToolCall) await guardToolCallLine(proc, config, line);
 
         // Check response boundary
         if (config.responseBoundary?.(line)) {

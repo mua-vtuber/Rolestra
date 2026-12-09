@@ -47,4 +47,13 @@ describe('failureCauseText (spec 2026-10-08 F3)', () => {
     expect(failureCauseText(t, 'cli-login-required', null)).toContain('CLI 로그인이');
     expect(failureCauseText(t, 'cli-failed', null)).toBe('CLI 실행이 실패했어요. 자세한 원인은 앱 기록(로그)에 남겼어요.');
   });
+
+  it('names agy and explains the two 2026-12-09 causes', () => {
+    expect(failureCauseText(t, 'cli-tool-blocked', 'agy'))
+      .toBe('안티그라비티 CLI 가 도구를 쓰려고 해서 이번 차례를 멈췄어요. 채팅 AI 는 도구를 쓸 수 없어요.');
+    expect(failureCauseText(t, 'cli-tool-blocked', null)).toContain('CLI 가 도구를');
+    expect(failureCauseText(t, 'cli-model-catalog-missing', 'codex'))
+      .toBe('Codex 모델 정보 파일(models_cache.json)을 찾지 못했어요. 터미널에서 codex 를 한 번 실행해 로그인해 주세요.');
+    expect(failureCauseText(t, 'cli-login-required', 'agy')).toContain('터미널에서 agy 를 실행해');
+  });
 });

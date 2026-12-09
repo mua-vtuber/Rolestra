@@ -73,6 +73,18 @@ describe('cli-detect-handler', () => {
     expect(JSON.stringify(mockExecFileAsync.mock.calls)).not.toContain('gemini');
   });
 
+  it('detects the Antigravity CLI (agy) with its version', async () => {
+    mockExecFileAsync
+      .mockRejectedValueOnce(new Error('not found')) // claude
+      .mockRejectedValueOnce(new Error('not found')) // codex
+      .mockResolvedValueOnce({ stdout: '/usr/local/bin/agy\n', stderr: '' });
+    mockVersionProbe.mockResolvedValueOnce(versionResult('1.5.27\n'));
+    const result = await handleProviderDetectCli();
+    expect(result.detected).toEqual([expect.objectContaining({
+      command: 'agy', displayName: 'Antigravity CLI', version: '1.5.27',
+    })]);
+  });
+
   it('does not attempt to detect the unregistrable aider CLI', async () => {
     mockExecFileAsync.mockRejectedValue(new Error('not found'));
     await handleProviderDetectCli();

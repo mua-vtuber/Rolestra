@@ -240,7 +240,25 @@ export function buildPermissionFlags(
       return buildClaudeFlags(input);
     case 'codex':
       return buildCodexFlags(input);
+    case 'agy':
+      return buildAgyFlags();
   }
+}
+
+/**
+ * agy (Antigravity CLI) runs only as an isolated chat CLI: it has no
+ * worker / write mode in this app, so every permission-mode request is
+ * refused here. There is no agy-specific blocked reason; the existing
+ * `unknown_provider_type` code (no write-mode mapping for this provider)
+ * is reused, as spec 2026-12-09 4.4 allows.
+ */
+function buildAgyFlags(): PermissionFlagOutput {
+  return {
+    flags: [],
+    rationale: [],
+    blocked: true,
+    blockedReason: 'unknown_provider_type',
+  };
 }
 
 /**
@@ -275,5 +293,11 @@ export function buildReadOnlyPermissionFlags(
         '--skip-git-repo-check',
         '--json',
       ];
+    case 'agy':
+      // Empty on purpose: agy's whole read-only/no-tool argv is the chat
+      // isolation set (`chatCliIsolationArgs`: strict tool permission,
+      // slash commands off) plus the agent file (`tools: []`). agy has no
+      // separate read-only flag to add here.
+      return [];
   }
 }

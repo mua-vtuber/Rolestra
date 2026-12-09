@@ -97,7 +97,7 @@ const CODEX_APPROVAL = [
 ];
 
 const EXPECT_BY_CLI_MODE: Record<
-  CliKind,
+  Exclude<CliKind, 'agy'>,
   Record<PermissionMode, string[]>
 > = {
   claude: {
@@ -112,7 +112,7 @@ const EXPECT_BY_CLI_MODE: Record<
   },
 };
 
-const ALL_CLIS: CliKind[] = ['claude', 'codex'];
+const ALL_CLIS: Exclude<CliKind, 'agy'>[] = ['claude', 'codex'];
 const ALL_MODES: PermissionMode[] = ['auto', 'hybrid', 'approval'];
 const ALL_KINDS: ProjectKind[] = ['new', 'external', 'imported'];
 
@@ -343,4 +343,21 @@ describe('buildReadOnlyPermissionFlags', () => {
     ]);
   });
 
+});
+
+// ── agy: chat-only, no permission-mode argv (spec 2026-12-09 4.4) ──
+
+describe('PermissionFlagBuilder — agy', () => {
+  for (const mode of ALL_MODES) {
+    it(`agy × ${mode} is always blocked (no write mode)`, () => {
+      const out = buildPermissionFlags(input({ cliKind: 'agy', permissionMode: mode, projectKind: 'new' }));
+      expect(out.blocked).toBe(true);
+      expect(out.blockedReason).toBe('unknown_provider_type');
+      expect(out.flags).toEqual([]);
+    });
+  }
+
+  it('agy read-only argv is empty (the chat isolation args carry it)', () => {
+    expect(buildReadOnlyPermissionFlags({ cliKind: 'agy', cwd: CWD, consensusPath: CWD })).toEqual([]);
+  });
 });

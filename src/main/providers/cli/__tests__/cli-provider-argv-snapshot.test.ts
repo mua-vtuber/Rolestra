@@ -17,7 +17,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -37,6 +37,7 @@ import {
 import { UnknownCliKindError } from '../cli-channel-permissions';
 import { killProcessTree } from '../kill-process-tree';
 import { CODEX_CLI_CONFIG } from '../codex-config';
+import { ANTIGRAVITY_CLI_CONFIG } from '../antigravity-config';
 import {
   ClaudePermissionAdapter,
   CodexPermissionAdapter,
@@ -114,6 +115,7 @@ function emitAndExit(child: FakeChild, lines: string[]): void {
     for (const line of lines) child.stdout.emit('data', line + '\n');
     child.stdout.emit('end');
     child._events.emit('exit', 0, null);
+    child._events.emit('close', 0, null);
   }, 0);
 }
 
@@ -148,7 +150,8 @@ function makeProviderInit(cliConfig: CliRuntimeConfig): CliProviderInit {
       type: 'cli',
       command: cliConfig.command,
       args: cliConfig.args,
-      inputFormat: cliConfig.inputFormat,
+      // The stored config has no agy input format; known CLIs ignore it anyway.
+      inputFormat: cliConfig.inputFormat === 'event-stream-json' ? 'pipe' : cliConfig.inputFormat,
       outputFormat: cliConfig.outputFormat,
       sessionStrategy: cliConfig.sessionStrategy,
       hangTimeout: cliConfig.hangTimeout,
@@ -214,6 +217,7 @@ describe('CLI spawn argv — 채널 권한 filter (R12-W T12)', () => {
   let dir: AbsolutePath;
   /** App-managed instruction folder, a sibling of (never inside) the CLI cwd. */
   let instructionsDir: AbsolutePath;
+  let codexHome: string;
   const chatSession = (scopeKey: string, resumeSessionId: string | null,
     currentStateHint = 'Continue.'): ChatCliSessionOptions =>
     ({ scopeKey, resumeSessionId, currentStateHint, instructionsDir });
@@ -236,14 +240,22 @@ describe('CLI spawn argv — 채널 권한 filter (R12-W T12)', () => {
     vi.mocked(killProcessTree).mockReset();
     vi.mocked(killProcessTree).mockImplementation(async (proc) => {
       (proc as unknown as FakeChild)._events.emit('exit', null, 'SIGTERM');
+      (proc as unknown as FakeChild)._events.emit('close', null, 'SIGTERM');
     });
     dir = createTmpDir('rolestra-argv-');
     instructionsDir = createTmpDir('rolestra-instructions-');
+    // Scoped Codex chats read the Codex model cache (files/codex-model-catalog.ts).
+    codexHome = createTmpDir('rolestra-codex-home-');
+    writeFileSync(path.join(codexHome, 'models_cache.json'),
+      JSON.stringify({ models: [{ slug: 'test-model', tool_mode: 'code_mode_only' }] }));
+    vi.stubEnv('CODEX_HOME', codexHome);
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
     rmSync(instructionsDir, { recursive: true, force: true });
+    rmSync(codexHome, { recursive: true, force: true });
     vi.restoreAllMocks();
   });
 
@@ -492,6 +504,15 @@ describe('CLI spawn argv — 채널 권한 filter (R12-W T12)', () => {
     expect(scopedArgs).toContain('project_root_markers=[]');
     expect(scopedArgs).toContain(`projects.${JSON.stringify(dir)}.trust_level="untrusted"`);
     expect(scopedArgs).toContain('features.goals=false');
+    expect(scopedArgs).toContain('features.sleep_tool=false');
+    expect(scopedArgs).toContain('include_apply_patch_tool=false');
+    // C1: the tool-free model catalog copy sits next to the persona file.
+    const catalogArg = scopedArgs.find((arg) => arg.startsWith('model_catalog_json=')) ?? '';
+    const catalogFile = JSON.parse(catalogArg.slice('model_catalog_json='.length)) as string;
+    expect(path.dirname(catalogFile)).toBe(instructionsDir);
+    expect(JSON.parse(readFileSync(catalogFile, 'utf8'))).toEqual({
+      models: [{ slug: 'test-model', experimental_supported_tools: [] }],
+    });
     // B2: the persona replaces Codex's built-in instructions, and the
     // permission / environment / skills context blocks are switched off.
     const instructionArg = scopedArgs.find((arg) => arg.startsWith('model_instructions_file=')) ?? '';
@@ -528,6 +549,51 @@ describe('CLI spawn argv — 채널 권한 filter (R12-W T12)', () => {
     expect(argv.some((arg) => arg.startsWith('model_instructions_file='))).toBe(true);
     expect(argv).toContain('include_environment_context=false');
     expect(argv).not.toContain('-C');
+  });
+
+  it('scoped agy chat: agent file in <cwd>/.agents/agents, NDJSON stdin, --conversation resume (spec 2026-12-09)', async () => {
+    const provider = new CliProvider(makeProviderInit({ ...ANTIGRAVITY_CLI_CONFIG, command: 'node' }));
+    const agyTurn = async (resume: string | null, index: number): Promise<string> => {
+      const tokens: string[] = [];
+      const run = (async () => {
+        for await (const t of provider.streamCompletion(MESSAGES, CHAT_PERSONA, {
+          ...projectWorkspace(dir, null), chatSession: chatSession('room-a:alice', resume),
+        })) tokens.push(t);
+      })();
+      await new Promise((r) => setTimeout(r, 10));
+      const child = spawned[index];
+      if (!child) throw new Error(`agy spawn ${index} missing`);
+      emitAndExit(child, [
+        JSON.stringify({ event: 'init', conversation_id: 'conv-1', init: {} }),
+        JSON.stringify({ event: 'step_update', step_update: { step_type: 'agent_response', text_delta: 'nya' } }),
+        JSON.stringify({ event: 'result', result: { conversation_id: 'conv-1', status: 'SUCCESS', response: 'nya' } }),
+      ]);
+      await run;
+      return tokens.join('');
+    };
+
+    expect(await agyTurn(null, 0)).toBe('nya');
+    const argv = spawnArgv[0] ?? [];
+    const agentName = valueOf(argv, '--agent') ?? '';
+    expect(agentName).toMatch(/^rolestra-[0-9a-f]{32}$/);
+    expect(valueOf(argv, '--settings')).toBe('{"toolPermission":"strict"}');
+    expect(argv).toContain('--disable-slash-commands');
+    expect(valueOf(argv, '--input-format')).toBe('stream-json');
+    expect(valueOf(argv, '--output-format')).toBe('stream-json');
+    expect(argv).not.toContain('--print');
+    expect(argv.join(' ')).not.toContain('Frozen Alice');
+    const agentFile = path.join(dir, '.agents', 'agents', `${agentName}.md`);
+    expect(readFileSync(agentFile, 'utf8')).toContain('tools: []\n---\n[Chat Conversation Rules]');
+    const event = JSON.parse(stdinText(spawned[0])) as { event: string; message: { content: string } };
+    expect(event.event).toBe('user');
+    expect(event.message.content).not.toContain('Frozen Alice');
+    expect(provider.getChatSessionId()).toBe('conv-1');
+
+    expect(await agyTurn('conv-1', 1)).toBe('nya');
+    expect(valueOf(spawnArgv[1] ?? [], '--conversation')).toBe('conv-1');
+
+    await provider.cooldown();
+    expect(existsSync(agentFile)).toBe(false);
   });
 
   it('refuses scoped chat when the CLI adapter is unknown', async () => {

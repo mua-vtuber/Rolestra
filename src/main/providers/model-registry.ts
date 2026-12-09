@@ -1,49 +1,59 @@
 /**
- * Model registry for CLI, API, and Local providers.
+ * Model registry for API providers.
  *
- * CLI lists are hardcoded (CLIs ship with a fixed alias set). API
- * endpoints attempt real-time model listing when a key is provided;
- * fetch / auth / parse failures surface as specific Error subclasses
+ * Every list is fetched live with the user's API key; there is no fixed
+ * model list in code (CLIs keep their own default model, so they have no
+ * list here; local Ollama models come from `local/ollama-detector.ts`).
+ * Fetch / auth / parse failures surface as specific Error subclasses
  * (ModelRegistryAuthError / ModelRegistryNetworkError /
  * ModelRegistryParseError) so callers can distinguish "wrong key" from
- * "service down" from "stale catalog". Google chat models require a
- * live listing; other canonical APIs keep their static no-key catalogs.
+ * "service down" from "bad response".
  */
 import { z } from 'zod';
-import type { ModelListType } from '../../shared/provider-types';
 import { MODEL_REGISTRY_FETCH_TIMEOUT_MS } from '../../shared/timeouts';
 import { API_SERVICE_ENDPOINTS } from '../../shared/api-service-catalog';
 
 /** Anthropic API version header. */
 const ANTHROPIC_API_VERSION = '2023-06-01';
 
-/** Models available per CLI command key (normalized basename, lowercase). */
-const CLI_MODELS: Record<string, string[]> = {
-  claude: [
-    'opus',
-    'sonnet',
-    'haiku',
-  ],
-  codex: [
-    'gpt-5.3-codex',
-    'gpt-5.2-codex',
-    'gpt-5.2',
-    'gpt-5.1-codex',
-    'gpt-5.1',
-    'gpt-5-codex',
-    'gpt-5-codex-mini',
-    'gpt-5',
-  ],
-};
+/**
+ * Anthropic `GET /v1/models` page size: the documented maximum of `limit`
+ * (1-1000, default 20). Further pages follow `has_more` / `last_id`.
+ */
+export const ANTHROPIC_MODELS_PAGE_LIMIT = 1000;
+
+/** Google `models.list` page size. */
+const GOOGLE_MODELS_PAGE_SIZE = 1000;
+
+/**
+ * Google model ids that list `generateContent` but are not chat models,
+ * matched case-insensitively anywhere in the id. A rule set rather than an
+ * allow list, so a new chat model needs no code change:
+ * - `embedding`: vector embeddings, no text reply;
+ * - `imagen`, `veo`, `-image`: image / video generation;
+ * - `-tts`, `-live`, `native-audio`: speech and live audio sessions;
+ * - `aqa`: attributed question answering over given passages only;
+ * - `robotics`, `computer-use`: agent models that answer with actions.
+ * Aliases such as `-latest` stay: they are real ids the user can pick.
+ */
+const GOOGLE_NON_CHAT_MODEL_PATTERNS: readonly RegExp[] = [
+  /embedding/i,
+  /imagen/i,
+  /veo/i,
+  /-tts/i,
+  /-image/i,
+  /-live/i,
+  /native-audio/i,
+  /aqa/i,
+  /robotics/i,
+  /computer-use/i,
+];
 
 /**
  * F4-Task8: canonical API endpoint URLs surfaced as named constants so
- * (i) the static-catalog keys reference a single source of truth and
- * (ii) self-hosted / proxy deployments can spot the canonical URLs at
- * a glance. Self-hosters do *not* override these constants — they pass
- * a custom URL via `ApiProviderConfig.endpoint`, which routes through
- * the live-fetch path (any non-canonical URL skips the static catalog
- * and requires an API key for model listing).
+ * self-hosted / proxy deployments can spot the canonical URLs at a
+ * glance. Self-hosters do *not* override these constants — they pass a
+ * custom URL via `ApiProviderConfig.endpoint`.
  *
  * F1 (spec 2026-09-29-ai-setup-and-character.md §F1-2): the literal
  * URL values now live in `src/shared/api-service-catalog.ts` — the
@@ -55,44 +65,6 @@ const CLI_MODELS: Record<string, string[]> = {
 export const OPENAI_API_ENDPOINT = API_SERVICE_ENDPOINTS.openai;
 export const ANTHROPIC_API_ENDPOINT = API_SERVICE_ENDPOINTS.anthropic;
 export const GOOGLE_GENAI_API_ENDPOINT = API_SERVICE_ENDPOINTS.google;
-
-/**
- * Static catalogs for APIs that permit suggestions without a key.
- * Google requires a live listing and deliberately has no fallback.
- * Once the user provides a key, failures throw rather than silently
- * substituting these entries.
- */
-const API_MODELS_STATIC_CATALOG: Record<string, string[]> = {
-  [OPENAI_API_ENDPOINT]: ['gpt-4o', 'gpt-4o-mini', 'o3-mini'],
-  [ANTHROPIC_API_ENDPOINT]: [
-    'claude-sonnet-4-5-20250929',
-    'claude-opus-4-20250514',
-    'claude-haiku-4-5-20251001',
-  ],
-};
-
-/**
- * Reviewed text-generation IDs as of 2026-10-01. This is an eligibility
- * filter, never a fallback: each ID must also appear in the live models
- * response with generateContent. Listing does not guarantee quota or
- * account entitlement. Aliases and unreviewed IDs are excluded.
- *
- * https://ai.google.dev/gemini-api/docs/models
- * https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview
- * https://ai.google.dev/gemini-api/docs/deprecations
- * https://ai.google.dev/api/models
- */
-const GOOGLE_CHAT_MODEL_IDS = new Set([
-  'gemini-3.8-flash',
-  'gemini-3.7-flash',
-  'gemini-3.6-flash',
-  'gemini-3.5-flash',
-  'gemini-3.5-flash-lite',
-  'gemini-3.1-flash-lite',
-  'gemini-3.1-pro-preview',
-  'gemini-3.1-pro-preview-customtools',
-  'gemini-3-flash-preview',
-]);
 
 /**
  * Authentication failure (HTTP 401/403). Distinct from a network
@@ -159,16 +131,6 @@ export class ModelRegistryParseError extends Error {
   }
 }
 
-/**
- * Normalize a CLI command path to its base key.
- * e.g. "/usr/local/bin/claude" → "claude", "C:\\Users\\bin\\codex.exe" → "codex"
- */
-function normalizeCommand(command: string): string {
-  const normalized = command.replace(/\\/g, '/');
-  const base = normalized.split('/').pop() ?? normalized;
-  return base.toLowerCase().replace(/\.(cmd|exe|bat)$/i, '');
-}
-
 /** Detect endpoint type from URL. */
 function isAnthropicEndpoint(endpoint: string): boolean {
   return endpoint.includes('anthropic.com');
@@ -189,6 +151,20 @@ const GOOGLE_MODEL_PAGE_SCHEMA = z.object({
 });
 
 type GoogleModelInfo = z.infer<typeof GOOGLE_MODEL_SCHEMA>;
+
+const ANTHROPIC_MODEL_PAGE_SCHEMA = z.object({
+  data: z.array(z.object({ id: z.string() })),
+  has_more: z.boolean(),
+  last_id: z.string().nullable().optional(),
+});
+
+const OPENAI_MODEL_LIST_SCHEMA = z.object({
+  data: z.array(z.object({ id: z.string() })),
+});
+
+function isGoogleChatModelId(modelId: string): boolean {
+  return !GOOGLE_NON_CHAT_MODEL_PATTERNS.some((pattern) => pattern.test(modelId));
+}
 
 function isEmbeddingModelId(modelId: string): boolean {
   const id = modelId.toLowerCase();
@@ -237,40 +213,61 @@ async function fetchJson<T>(
 }
 
 /**
- * Fetch models from an API endpoint using the provider's models API.
+ * Fetch all Anthropic model pages within one shared timeout, following
+ * `has_more` with `after_id=<last_id>`.
+ *
+ * @throws ModelRegistryParseError on a bad shape, a repeated `last_id`, or
+ *         `has_more` without `last_id`.
+ */
+async function fetchAnthropicModels(endpoint: string, apiKey: string, signal: AbortSignal): Promise<string[]> {
+  const ids: string[] = [];
+  const seenLastIds = new Set<string>();
+  let afterId: string | undefined;
+  while (true) {
+    const url = new URL(`${endpoint}/models`);
+    url.searchParams.set('limit', String(ANTHROPIC_MODELS_PAGE_LIMIT));
+    if (afterId) url.searchParams.set('after_id', afterId);
+    const body = await fetchJson<unknown>(
+      endpoint,
+      url.toString(),
+      { headers: { 'x-api-key': apiKey, 'anthropic-version': ANTHROPIC_API_VERSION } },
+      signal,
+    );
+    const parsed = ANTHROPIC_MODEL_PAGE_SCHEMA.safeParse(body);
+    if (!parsed.success) throw new ModelRegistryParseError(endpoint, parsed.error);
+    ids.push(...parsed.data.data.map((m) => m.id));
+    if (!parsed.data.has_more) return ids;
+    const lastId = parsed.data.last_id;
+    if (!lastId) throw new ModelRegistryParseError(endpoint, 'Anthropic models page has more but no last_id');
+    if (seenLastIds.has(lastId)) throw new ModelRegistryParseError(endpoint, 'Repeated Anthropic models last_id');
+    seenLastIds.add(lastId);
+    afterId = lastId;
+  }
+}
+
+/**
+ * Fetch models from an Anthropic or OpenAI-compatible models API.
  *
  * @throws ModelRegistryAuthError on HTTP 401/403
  * @throws ModelRegistryNetworkError on connection failure / non-2xx / abort
- * @throws ModelRegistryParseError on malformed JSON
+ * @throws ModelRegistryParseError on malformed JSON or shape
  */
 async function fetchApiModels(endpoint: string, apiKey: string): Promise<string[]> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), MODEL_REGISTRY_FETCH_TIMEOUT_MS);
   try {
-    let body: unknown;
     if (isAnthropicEndpoint(endpoint)) {
-      body = await fetchJson<unknown>(
-        endpoint,
-        `${endpoint}/models`,
-        {
-          headers: {
-            'x-api-key': apiKey,
-            'anthropic-version': ANTHROPIC_API_VERSION,
-          },
-        },
-        controller.signal,
-      );
-    } else {
-      body = await fetchJson<unknown>(
-        endpoint,
-        `${endpoint}/models`,
-        { headers: { 'Authorization': `Bearer ${apiKey}` } },
-        controller.signal,
-      );
+      return await fetchAnthropicModels(endpoint, apiKey, controller.signal);
     }
-
-    const data = (body as { data?: { id: string }[] }).data ?? [];
-    return data.map((m) => m.id);
+    const body = await fetchJson<unknown>(
+      endpoint,
+      `${endpoint}/models`,
+      { headers: { 'Authorization': `Bearer ${apiKey}` } },
+      controller.signal,
+    );
+    const parsed = OPENAI_MODEL_LIST_SCHEMA.safeParse(body);
+    if (!parsed.success) throw new ModelRegistryParseError(endpoint, parsed.error);
+    return parsed.data.data.map((m) => m.id);
   } finally {
     clearTimeout(timeout);
   }
@@ -293,7 +290,7 @@ async function fetchGoogleModelsDetailed(endpoint: string, apiKey: string): Prom
     let pageToken: string | undefined;
     while (true) {
       const url = new URL(`${endpoint}/models`);
-      url.searchParams.set('pageSize', '1000');
+      url.searchParams.set('pageSize', String(GOOGLE_MODELS_PAGE_SIZE));
       if (pageToken) url.searchParams.set('pageToken', pageToken);
       const body = await fetchJson<unknown>(
         endpoint,
@@ -318,68 +315,38 @@ async function fetchGoogleModelsDetailed(endpoint: string, apiKey: string): Prom
 }
 
 /**
- * Get models for a provider type and key.
+ * Chat models of an API endpoint, fetched live with the user's key.
  *
- * @param type    - 'cli' or 'api'. Local (Ollama) models are listed by
- *                  `providers/local/ollama-detector.ts` instead.
- * @param key     - For CLI: command path. For API: endpoint URL.
- * @param apiKey  - Resolved API key (only for 'api' type). When omitted
- *                  for Google, returns no suggestions. Other canonical
- *                  APIs return a static catalog. When provided, attempts
- *                  live fetch and propagates ModelRegistry* errors.
+ * @param endpoint - API endpoint URL.
+ * @param apiKey   - Resolved API key (required: there is no keyless list).
  * @returns Array of model identifiers.
  *
  * @throws ModelRegistryAuthError / ModelRegistryNetworkError /
- *         ModelRegistryParseError when an apiKey is provided and the
- *         live fetch fails.
+ *         ModelRegistryParseError when the live fetch fails.
  */
-export async function getModelsForProvider(
-  type: ModelListType,
-  key: string,
-  apiKey?: string,
-): Promise<string[]> {
-  if (type === 'cli') {
-    return CLI_MODELS[normalizeCommand(key)] ?? [];
+export async function getModelsForApi(endpoint: string, apiKey: string): Promise<string[]> {
+  if (isGoogleEndpoint(endpoint)) {
+    const detailed = await fetchGoogleModelsDetailed(endpoint, apiKey);
+    return [...new Set(filterGoogleModelsByMethod(detailed, 'generateContent').filter(isGoogleChatModelId))];
   }
-  if (type === 'api') {
-    if (apiKey) {
-      if (isGoogleEndpoint(key)) {
-        const detailed = await fetchGoogleModelsDetailed(key, apiKey);
-        return [...new Set(filterGoogleModelsByMethod(detailed, 'generateContent')
-          .filter((modelId) => GOOGLE_CHAT_MODEL_IDS.has(modelId)))];
-      }
-      const live = await fetchApiModels(key, apiKey);
-      return live.filter((m) => !isEmbeddingModelId(m));
-    }
-    return API_MODELS_STATIC_CATALOG[key] ?? [];
-  }
-  return [];
+  const live = await fetchApiModels(endpoint, apiKey);
+  return live.filter((m) => !isEmbeddingModelId(m));
 }
 
 /**
- * Get embedding-capable models for a provider.
- *
- * Only returns models that are likely to support embedding APIs.
- * For Google, filters by supportedGenerationMethods=embedContent.
+ * Embedding-capable models of an API endpoint. For Google, filters by
+ * supportedGenerationMethods=embedContent.
  *
  * @throws ModelRegistry* errors on live fetch failure (same contract
- *         as getModelsForProvider).
+ *         as getModelsForApi).
  */
-export async function getEmbeddingModelsForProvider(
-  type: ModelListType,
-  key: string,
-  apiKey?: string,
-): Promise<string[]> {
-  if (type === 'api') {
-    if (!apiKey) return [];
-    if (isGoogleEndpoint(key)) {
-      const detailed = await fetchGoogleModelsDetailed(key, apiKey);
-      return filterGoogleModelsByMethod(detailed, 'embedContent');
-    }
-    const live = await fetchApiModels(key, apiKey);
-    return live.filter((m) => isEmbeddingModelId(m));
+export async function getEmbeddingModelsForApi(endpoint: string, apiKey: string): Promise<string[]> {
+  if (isGoogleEndpoint(endpoint)) {
+    const detailed = await fetchGoogleModelsDetailed(endpoint, apiKey);
+    return filterGoogleModelsByMethod(detailed, 'embedContent');
   }
-  return [];
+  const live = await fetchApiModels(endpoint, apiKey);
+  return live.filter((m) => isEmbeddingModelId(m));
 }
 
 export { isEmbeddingModelId };

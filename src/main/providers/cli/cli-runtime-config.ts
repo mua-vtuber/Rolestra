@@ -14,7 +14,8 @@ import type { CliPermissionAdapter } from './permission-adapter';
 export interface CliRuntimeConfig {
   command: string;
   args: string[];
-  inputFormat: 'stdin-json' | 'args' | 'pipe';
+  /** `event-stream-json`: one agy NDJSON user event on stdin (spec 2026-12-09). */
+  inputFormat: 'stdin-json' | 'args' | 'pipe' | 'event-stream-json';
   outputFormat: 'stream-json' | 'jsonl' | 'raw-stdout';
   sessionStrategy: 'persistent' | 'per-turn';
   hangTimeout: { first: number; subsequent: number };
@@ -35,6 +36,12 @@ export interface CliRuntimeConfig {
   buildResumeArgs?: (sessionId: string, baseArgs: string[]) => string[];
   /** WSL distro name when the CLI is installed inside WSL (undefined = native). */
   wslDistro?: string;
+  /**
+   * Returns the tool name when a stdout line shows the model calling a tool,
+   * else null (spec 2026-12-09 §5). Chat CLIs must not use tools: the reader
+   * stops the process tree and fails the turn with `cli-tool-blocked`.
+   */
+  detectToolCall?: (line: string) => string | null;
   /** Permission adapter for state-based CLI permission control. */
   permissionAdapter?: CliPermissionAdapter;
   /** Native host cwd passed to child_process for this request. */

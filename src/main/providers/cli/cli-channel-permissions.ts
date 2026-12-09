@@ -16,6 +16,7 @@ import { tryGetLogger } from '../../log/logger-accessor';
 import {
   ClaudePermissionAdapter,
   CodexPermissionAdapter,
+  AntigravityPermissionAdapter,
   type CliPermissionAdapter,
 } from './permission-adapter';
 
@@ -73,6 +74,7 @@ export function resolveCliKind(
 ): CliKind {
   if (adapter instanceof ClaudePermissionAdapter) return 'claude';
   if (adapter instanceof CodexPermissionAdapter) return 'codex';
+  if (adapter instanceof AntigravityPermissionAdapter) return 'agy';
   throw new UnknownCliKindError(providerId);
 }
 

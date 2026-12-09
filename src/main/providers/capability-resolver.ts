@@ -125,6 +125,9 @@ export function resolveCliCapabilities(commandKey: string): ProviderCapability[]
       return [...CLAUDE_CLI_CAPABILITIES];
     case 'codex':
       return [...CODEX_CLI_CAPABILITIES];
+    case 'agy':
+      // Same shape as Codex: a process per turn, streamed output, resume.
+      return [...CODEX_CLI_CAPABILITIES];
     default:
       // 알 수 없는 CLI — 공통 능력만 (raw stdout 으로 단순 응답만).
       return [...COMMON_CAPABILITIES];

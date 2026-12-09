@@ -15,6 +15,11 @@
  * ArenaRoot, e.g. via `ROLESTRA_ARENA_ROOT`, contains the app data folder)
  * is refused — an internal layout invariant, not a user setting.
  *
+ * Exception: agy (Antigravity CLI) agent files alone live inside
+ * `<consensus>/.agents/agents/`, because agy finds agent definitions only in
+ * its working folder. The reason and the safeguards are in
+ * `agy-agent-file.ts`. Claude and Codex files stay outside, checked below.
+ *
  * Naming: one file per chat session and persona,
  * `<sha256(scopeKey NUL persona) prefix>.md`. The scope key is unique per
  * room × provider (or vote × provider), so two live CLI clones never share a

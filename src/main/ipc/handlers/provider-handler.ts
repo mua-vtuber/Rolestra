@@ -19,7 +19,7 @@ import {
   readStoredProviderConfig,
 } from '../../providers/stored-provider-exceptions';
 import {
-  getModelsForProvider,
+  getModelsForApi,
   ModelRegistryAuthError,
   ModelRegistryNetworkError,
   ModelRegistryParseError,
@@ -201,15 +201,15 @@ export function handleProviderListInactiveCli(): IpcResponse<'provider:list-inac
 }
 
 /**
- * provider:list-models — return models for a provider type + key.
- * For API providers, resolves apiKeyRef to the actual key for live model
- * fetching; a ref with no stored key is an error, never the static catalog.
- * Local (Ollama) models are listed by `provider:detect-local` instead.
+ * provider:list-models — return the chat models of an API endpoint.
+ * Resolves the required apiKeyRef to the actual key for live model
+ * fetching; a ref with no stored key is an error. There is no keyless or
+ * CLI list. Local (Ollama) models are listed by `provider:detect-local`.
  *
  * F1-6: a live-fetch failure (wrong key / service unreachable / unreadable
  * response) is caught here and turned into `{ ok: false, reason }` — a
  * FIRST-CLASS response, never a rejected IPC call and never a silent empty
- * list. `getModelsForProvider` already discriminates the three cases via
+ * list. `getModelsForApi` already discriminates the three cases via
  * `ModelRegistryAuthError` / `*NetworkError` / `*ParseError`; this handler
  * maps each to its `ModelListFailureReason` code. Any other unexpected
  * throw is NOT caught here — it propagates to the router's generic error
@@ -219,14 +219,10 @@ export function handleProviderListInactiveCli(): IpcResponse<'provider:list-inac
 export async function handleProviderListModels(
   data: IpcRequest<'provider:list-models'>,
 ): Promise<IpcResponse<'provider:list-models'>> {
-  let apiKey: string | undefined;
-  if (data.apiKeyRef) {
-    const secret = getConfigService().getSecret(data.apiKeyRef);
-    if (!secret) throw new Error(`API key not found: ${data.apiKeyRef}`);
-    apiKey = secret;
-  }
+  const apiKey = getConfigService().getSecret(data.apiKeyRef);
+  if (!apiKey) throw new Error(`API key not found: ${data.apiKeyRef}`);
   try {
-    const models = await getModelsForProvider(data.type, data.key, apiKey);
+    const models = await getModelsForApi(data.key, apiKey);
     return { ok: true, models };
   } catch (err) {
     if (err instanceof ModelRegistryAuthError) return { ok: false, reason: 'auth' };
