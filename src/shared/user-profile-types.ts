@@ -25,7 +25,12 @@ export type UserNicknameProblem = 'empty' | 'too_long' | 'invalid_character';
  * Speaker labels are JSON-quoted, so quotes are safe; these characters
  * would still make one name look like another on screen or in logs.
  */
-const FORBIDDEN_NICKNAME_CHARACTER = /[\p{Cc}\p{Zl}\p{Zp}‪-‮⁦-⁩]/u;
+const FORBIDDEN_DISPLAY_CHARACTER = /[\p{Cc}\p{Zl}\p{Zp}‪-‮⁦-⁩]/u;
+
+/** True when `value` contains control, line/paragraph separator or bidi override characters. */
+export function hasForbiddenDisplayCharacter(value: string): boolean {
+  return FORBIDDEN_DISPLAY_CHARACTER.test(value);
+}
 
 /** Trims, then checks. On success returns the trimmed value. */
 export function validateUserNickname(raw: string):
@@ -34,7 +39,7 @@ export function validateUserNickname(raw: string):
   const value = raw.trim();
   if (value.length === 0) return { ok: false, problem: 'empty' };
   if ([...value].length > USER_NICKNAME_MAX_LENGTH) return { ok: false, problem: 'too_long' };
-  if (FORBIDDEN_NICKNAME_CHARACTER.test(value)) return { ok: false, problem: 'invalid_character' };
+  if (hasForbiddenDisplayCharacter(value)) return { ok: false, problem: 'invalid_character' };
   return { ok: true, value };
 }
 

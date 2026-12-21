@@ -8,6 +8,7 @@ import type { IpcRequest, IpcResponse } from '../../../shared/ipc-types';
 import { USER_SEAT_HOLDER, type RoomSeat } from '../../../shared/room-seat-types';
 import type { ChatAdvanceRoundService } from '../../channels/chat-advance-round-service';
 import { RoomSeatError } from '../../channels/room-control-errors';
+import type { NarrationService } from '../../channels/narration-service';
 import type { RoomOptionsService } from '../../channels/room-options-service';
 import type { RoomSeatService } from '../../channels/room-seat-service';
 import type { RoundTriggerRegistry } from '../../channels/round-trigger';
@@ -23,6 +24,7 @@ let advanceRoundAccessor: (() => ChatAdvanceRoundService) | null = null;
 let roomOptionsAccessor: (() => RoomOptionsService) | null = null;
 let roomViewDepsAccessor: (() => RoomViewDeps) | null = null;
 let seatChangeAccessor: (() => SeatChangeService) | null = null;
+let narrationAccessor: (() => NarrationService) | null = null;
 
 export function setChatAdvanceRoundServiceAccessor(fn: () => ChatAdvanceRoundService): void {
   advanceRoundAccessor = fn;
@@ -38,6 +40,10 @@ export function setRoomViewDepsAccessor(fn: () => RoomViewDeps): void {
 
 export function setSeatChangeServiceAccessor(fn: () => SeatChangeService): void {
   seatChangeAccessor = fn;
+}
+
+export function setNarrationServiceAccessor(fn: () => NarrationService): void {
+  narrationAccessor = fn;
 }
 
 function getAdvanceRoundService(): ChatAdvanceRoundService {
@@ -66,6 +72,13 @@ function getSeatChangeService(): SeatChangeService {
     throw new Error('room-control handler: seat change service not initialized');
   }
   return seatChangeAccessor();
+}
+
+function getNarrationService(): NarrationService {
+  if (!narrationAccessor) {
+    throw new Error('room-control handler: narration service not initialized');
+  }
+  return narrationAccessor();
 }
 
 /**
@@ -118,4 +131,11 @@ export function handleRoomSetUserSeat(
   data: IpcRequest<'room:set-user-seat'>,
 ): IpcResponse<'room:set-user-seat'> {
   return getSeatChangeService().setSeat(data.channelId, USER_SEAT_HOLDER, data.seat);
+}
+
+/** room:post-narration */
+export function handleRoomPostNarration(
+  data: IpcRequest<'room:post-narration'>,
+): IpcResponse<'room:post-narration'> {
+  return getNarrationService().post(data.channelId, data.text);
 }

@@ -72,6 +72,10 @@ export type ChatIpcChannelMap = {
     request: { channelId: string; seat: RoomSeat };
     response: { seat: RoomSeat; changed: boolean };
   };
+  'room:post-narration': {
+    request: { channelId: string; text: string };
+    response: { messageId: string };
+  };
   'room:archive': {
     request: { channelId: string };
     response: { room: ChatRoom };

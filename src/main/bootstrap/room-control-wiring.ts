@@ -10,6 +10,7 @@ import type Database from 'better-sqlite3';
 import { AutoRoundRunner } from '../channels/auto-round-runner';
 import { ChatAdvanceRoundService } from '../channels/chat-advance-round-service';
 import type { ChatWhisperRoundRepository } from '../channels/chat-whisper-round-repository';
+import { NarrationService } from '../channels/narration-service';
 import type { RoomAutoResponder } from '../channels/room-auto-responder';
 import { RoomContextQueries } from '../channels/room-context-queries';
 import type { RoomInputGuards } from '../channels/room-input-guards';
@@ -75,6 +76,7 @@ export interface RoomControlRuntime {
   autoRoundRunner: AutoRoundRunner;
   advanceRoundService: ChatAdvanceRoundService;
   seatChangeService: SeatChangeService;
+  narrationService: NarrationService;
   roomContextQueries: RoomContextQueries;
 }
 
@@ -147,5 +149,19 @@ export function wireRoomControlRuntime(
     resetAutoRun: (channelId) => autoRoundRunner.reset(channelId),
   });
 
-  return { roundTrigger, autoRoundRunner, advanceRoundService, seatChangeService, roomContextQueries };
+  const narrationService = new NarrationService({
+    rooms: services.chatRoomService,
+    seats: services.roomSeatService,
+    messages: services.messageService,
+    trigger: roundTrigger,
+  });
+
+  return {
+    roundTrigger,
+    autoRoundRunner,
+    advanceRoundService,
+    seatChangeService,
+    narrationService,
+    roomContextQueries,
+  };
 }

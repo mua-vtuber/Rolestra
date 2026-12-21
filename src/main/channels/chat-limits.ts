@@ -38,3 +38,6 @@ export const LOG_ERROR_CAUSE_MAX_CHARS = 500;
 
 /** Automatic round progression bounds (spec 2026-12-10 §1-6, Q10). */
 export { AUTO_ROUND_LIMIT_DEFAULT, AUTO_ROUND_LIMIT_MAX } from '../../shared/room-options-types';
+
+/** Maximum spectator narration length in Unicode code points (spec 2026-12-10 §1-4). */
+export { NARRATION_MAX_CHARS } from '../../shared/room-narration-types';

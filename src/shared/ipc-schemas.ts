@@ -259,6 +259,10 @@ export const v3ChannelSchemas = {
     channelId: z.string().min(1).max(128),
     seat: z.enum(ROOM_SEATS),
   }),
+  'room:post-narration': z.strictObject({
+    channelId: z.string().min(1).max(128),
+    text: z.string(),
+  }),
   'room:archive': z.object({ channelId: z.string().min(1).max(128) }),
   'room:delete': z.object({ channelId: z.string().min(1).max(128) }),
   'room:get-members': z.object({ channelId: z.string().min(1).max(128) }),
