@@ -116,7 +116,8 @@ describe('active chat event wiring', () => {
 
     expect(replies.listRunningAtStartup).toHaveBeenCalledOnce();
     expect(append).toHaveBeenCalledWith({ channelId: 'room', meetingId: null, authorId: 'bot',
-      authorKind: 'member', role: 'system', content: 'reply_interrupted', meta: { chatError: 'reply_interrupted' } },
+      authorKind: 'member', role: 'system', content: 'reply_interrupted',
+      meta: { chatError: 'reply_interrupted', chatErrorScope: 'user_whisper' } },
     expect.any(Function));
     expect(replies.markInterrupted).toHaveBeenCalledWith('w1');
   });

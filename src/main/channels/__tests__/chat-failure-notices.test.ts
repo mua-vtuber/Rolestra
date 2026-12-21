@@ -37,7 +37,7 @@ describe('Chat failure notices are stored as codes (A5)', () => {
     expect(rt.publicReplies(room.id, 'bob')).toEqual([]);
     expect(rt.observer(room.id).filter((m) => m.role === 'system')).toEqual([
       expect.objectContaining({ authorId: 'bob', content: 'usage_limit',
-        meta: { chatError: 'usage_limit', chatErrorSpeakerName: '달빛' } }),
+        meta: { chatError: 'usage_limit', chatErrorSpeakerName: '달빛', chatErrorScope: 'public_turn' } }),
     ]);
   });
 
@@ -79,7 +79,7 @@ describe('Chat failure notices are stored as codes (A5)', () => {
 
     expect(rt.observer(room.id).filter((m) => m.role === 'system')).toEqual([
       expect.objectContaining({ authorId: 'system', authorKind: 'system', content: 'provider_unavailable',
-        meta: { chatError: 'provider_unavailable' } }),
+        meta: { chatError: 'provider_unavailable', chatErrorScope: 'public_turn' } }),
     ]);
   });
 
@@ -91,7 +91,7 @@ describe('Chat failure notices are stored as codes (A5)', () => {
     await rt.sendUser(room, 'hello');
 
     expect(rt.observer(room.id).filter((m) => m.role === 'system').map((m) => m.meta))
-      .toEqual([{ chatError: 'provider_error' }]);
+      .toEqual([{ chatError: 'provider_error', chatErrorScope: 'public_turn' }]);
   });
 
   it('stores a known room cause instead of the raw line (spec 2026-10-08 F3)', async () => {
@@ -102,7 +102,12 @@ describe('Chat failure notices are stored as codes (A5)', () => {
     await rt.sendUser(room, 'hello');
 
     expect(rt.observer(room.id).filter((m) => m.role === 'system').map((m) => m.meta)).toEqual([
-      { chatError: 'provider_error', chatErrorCause: 'service-busy', chatErrorCauseDetail: 'HTTP 503' },
+      {
+        chatError: 'provider_error',
+        chatErrorCause: 'service-busy',
+        chatErrorCauseDetail: 'HTTP 503',
+        chatErrorScope: 'public_turn',
+      },
     ]);
   });
 
@@ -116,7 +121,12 @@ describe('Chat failure notices are stored as codes (A5)', () => {
 
     const metas = rt.observer(room.id).filter((m) => m.role === 'system').map((m) => m.meta);
     expect(metas).toEqual([
-      { chatError: 'provider_error', chatErrorCause: 'cli-login-required', chatErrorCauseDetail: 'codex' },
+      {
+        chatError: 'provider_error',
+        chatErrorCause: 'cli-login-required',
+        chatErrorCauseDetail: 'codex',
+        chatErrorScope: 'public_turn',
+      },
     ]);
     expect(JSON.stringify(metas)).not.toContain('OAuth');
   });

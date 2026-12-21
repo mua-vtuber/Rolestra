@@ -12,11 +12,12 @@
  * input reads them (`message-visibility.ts`). A closed room stores no notice.
  */
 
-import { CHAT_ROUND_SILENCE_CODE, type ChatErrorCode } from '../../shared/message-types';
+import { CHAT_ROUND_SILENCE_CODE, type ChatErrorCode, type ChatErrorScope } from '../../shared/message-types';
 import type { ProviderFailureCause } from '../../shared/provider-failure-types';
 import { tryGetLogger } from '../log/logger-accessor';
 import { maskSecrets } from '../log/mask-secrets';
 import type { BaseProvider } from '../providers/provider-interface';
+import { buildChatErrorMeta } from './chat-error-meta';
 import { describeChatFailure } from './chat-failure';
 import { LOG_ERROR_CAUSE_MAX_CHARS } from './chat-limits';
 import type { MessageService } from './message-service';
@@ -27,6 +28,7 @@ export const ROOM_RESPONDER_LOG_COMPONENT = 'room-auto-responder';
 export interface RoomFailureContext {
   timedOut: boolean;
   action: 'generate-failed' | 'whisper-store-failed' | 'turn-start-failed';
+  scope: ChatErrorScope;
   /** Runs in the notice's own transaction (see `appendSystemError`). */
   withinTransaction?: () => void;
 }
@@ -61,7 +63,7 @@ export class RoomChatNotices {
       result: 'failure',
       metadata: { channelId, providerId, code, causeText, cause: failure.cause, causeDetail: failure.causeDetail },
     });
-    this.appendSystemError(channelId, providerId, code, {
+    this.appendSystemError(channelId, providerId, code, context.scope, {
       cause: failure.cause,
       causeDetail: failure.causeDetail,
     }, context.withinTransaction);
@@ -77,6 +79,7 @@ export class RoomChatNotices {
     channelId: string,
     providerId: string,
     code: ChatErrorCode,
+    scope: ChatErrorScope,
     extra?: { cause: ProviderFailureCause | null; causeDetail: string | null },
     withinTransaction?: () => void,
   ): void {
@@ -91,12 +94,13 @@ export class RoomChatNotices {
         authorKind: registered ? 'member' : 'system',
         role: 'system',
         content: code,
-        meta: {
-          chatError: code,
-          ...(extra?.cause ? { chatErrorCause: extra.cause } : {}),
-          ...(extra?.cause && extra.causeDetail ? { chatErrorCauseDetail: extra.causeDetail } : {}),
-          ...(code === 'usage_limit' && provider ? { chatErrorSpeakerName: provider.displayName } : {}),
-        },
+        meta: buildChatErrorMeta({
+          code,
+          scope,
+          cause: extra?.cause ?? null,
+          causeDetail: extra?.causeDetail ?? null,
+          speakerName: code === 'usage_limit' && provider ? provider.displayName : null,
+        }),
       }, withinTransaction);
     } catch (error) {
       if (!this.deps.isChannelClosed(channelId)) throw error;

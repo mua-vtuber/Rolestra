@@ -120,10 +120,10 @@ export class RoomAutoResponder extends EventEmitter {
       messageService: deps.messageService, providerLookup: deps.providerLookup,
       callTurn: (turn) => this.callTurn(turn),
       isChannelClosed, assertChannelActive,
-      reportWhisperFailure: (channelId, senderId, error) =>
-        this.notices.reportFailure(channelId, senderId, error, { timedOut: false, action: 'whisper-store-failed' }),
-      reportTurnFailure: (channelId, senderId, error) =>
-        this.notices.reportFailure(channelId, senderId, error, { timedOut: false, action: 'turn-start-failed' }),
+      reportWhisperFailure: (channelId, senderId, error, scope) =>
+        this.notices.reportFailure(channelId, senderId, error, { timedOut: false, action: 'whisper-store-failed', scope }),
+      reportTurnFailure: (channelId, senderId, error, scope) =>
+        this.notices.reportFailure(channelId, senderId, error, { timedOut: false, action: 'turn-start-failed', scope }),
       turnUserName: (roomMembers) => this.providerCall.turnUserName(roomMembers),
     });
     const userWhisperTurns = deps.roomService ? new ChatUserWhisperTurns({

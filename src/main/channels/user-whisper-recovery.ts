@@ -16,6 +16,7 @@
  * stay committed.
  */
 import type { ChatErrorCode } from '../../shared/message-types';
+import { buildChatErrorMeta } from './chat-error-meta';
 import type { ChatUserWhisperReplyRepository } from './chat-user-whisper-reply-repository';
 import type { MessageService } from './message-service';
 
@@ -43,7 +44,7 @@ export function reportInterruptedUserWhisperReplies(deps: UserWhisperRecoveryDep
       authorKind: recipient ? 'member' : 'system',
       role: 'system',
       content: REPLY_INTERRUPTED_CODE,
-      meta: { chatError: REPLY_INTERRUPTED_CODE },
+      meta: buildChatErrorMeta({ code: REPLY_INTERRUPTED_CODE, scope: 'user_whisper' }),
     }, () => deps.replies.markInterrupted(reply.whisperMessageId));
     notices += 1;
   }

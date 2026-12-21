@@ -32,7 +32,7 @@
 import type { Channel } from '../../shared/channel-types';
 import type { ChatRoomMember } from '../../shared/chat-room-types';
 import {
-  USER_AUTHOR_LITERAL, type ChatSpeakerSilenceCode, type Message as ChannelMessage,
+  USER_AUTHOR_LITERAL, type ChatErrorScope, type ChatSpeakerSilenceCode, type Message as ChannelMessage,
 } from '../../shared/message-types';
 import { tryGetLogger } from '../log/logger-accessor';
 import { CHAT_WHISPER_THREAD_MAX_MESSAGES } from './chat-limits';
@@ -75,7 +75,7 @@ export class ChatRoomTurns {
       // broken in the settings. The turn is not run; its notice names the
       // cause and the round goes on with the next member.
       if (!isTurnSetupError(error)) throw error;
-      this.deps.reportTurnFailure(channel.id, senderId, error);
+      this.deps.reportTurnFailure(channel.id, senderId, error, 'public_turn');
       return 'failed';
     }
     recipientsByAlias.delete(participantAlias(channel.id, senderId));
@@ -171,7 +171,7 @@ export class ChatRoomTurns {
     } catch (error) {
       // The reply is not asked for; its notice names the cause and the thread ends.
       if (!isTurnSetupError(error)) throw error;
-      this.deps.reportTurnFailure(channel.id, authorId, error);
+      this.deps.reportTurnFailure(channel.id, authorId, error, 'ai_whisper');
       return false;
     }
     const stored = { reply: false };
@@ -219,7 +219,7 @@ export class ChatRoomTurns {
    */
   private storeRoot(channelId: string, senderId: string, senderName: string, recipient: Recipient,
     content: string, sourceMessageId: string): ChannelMessage | null {
-    return this.storeRootWhisper(channelId, senderId, senderName, content, sourceMessageId, () => {
+    return this.storeRootWhisper(channelId, senderId, senderName, content, sourceMessageId, 'ai_whisper', () => {
       try {
         this.assertLivePair(channelId, senderId, recipient.providerId);
       } catch (error) {
@@ -236,7 +236,7 @@ export class ChatRoomTurns {
    */
   private storeUserRoot(channelId: string, senderId: string, senderName: string, content: string,
     sourceMessageId: string): ChannelMessage | null {
-    return this.storeRootWhisper(channelId, senderId, senderName, content, sourceMessageId, () => {
+    return this.storeRootWhisper(channelId, senderId, senderName, content, sourceMessageId, 'user_whisper', () => {
       this.assertLiveSender(channelId, senderId);
       return { recipientId: USER_AUTHOR_LITERAL, recipientKind: 'user', recipientName: USER_AUTHOR_LITERAL };
     });
@@ -248,14 +248,14 @@ export class ChatRoomTurns {
    * notice (unless the room closed meanwhile) and returns null.
    */
   private storeRootWhisper(channelId: string, senderId: string, senderName: string, content: string,
-    sourceMessageId: string, checkRecipient: () => RootRecipient): ChannelMessage | null {
+    sourceMessageId: string, scope: ChatErrorScope, checkRecipient: () => RootRecipient): ChannelMessage | null {
     try {
       const recipient = checkRecipient();
       return this.deps.messageService.appendWhisper({
         channelId, authorId: senderId, ...recipient, content, senderName, sourceMessageId, replyToMessageId: null,
       });
     } catch (error) {
-      if (!this.deps.isChannelClosed(channelId)) this.deps.reportWhisperFailure(channelId, senderId, error);
+      if (!this.deps.isChannelClosed(channelId)) this.deps.reportWhisperFailure(channelId, senderId, error, scope);
       return null;
     }
   }

@@ -100,7 +100,7 @@ describe('RoomAutoResponder', () => {
     await responder.handle(mkChannelMessage('hi'), roomChannel);
     expect(messageService.append).toHaveBeenCalledWith(expect.objectContaining({
       authorId: 'system', authorKind: 'system', role: 'system',
-      content: 'provider_unavailable', meta: { chatError: 'provider_unavailable' },
+      content: 'provider_unavailable', meta: { chatError: 'provider_unavailable', chatErrorScope: 'public_turn' },
     }), undefined);
   });
 
@@ -253,7 +253,9 @@ describe('RoomAutoResponder', () => {
       role: 'system', content: 'provider_error', meta: { chatError: 'provider_error' },
     });
     // Room notices are code-only: neither the refused row nor its old text is stored.
-    expect(messageService.append.mock.calls[0]![0].meta).toEqual({ chatError: 'provider_error' });
+    expect(messageService.append.mock.calls[0]![0].meta).toEqual({
+      chatError: 'provider_error', chatErrorScope: 'public_turn',
+    });
     expect(JSON.stringify(messageService.append.mock.calls[0]![0])).not.toContain('ENOENT');
   });
 
@@ -285,7 +287,7 @@ describe('RoomAutoResponder', () => {
       authorKind: 'member',
       role: 'system',
       content: 'provider_error',
-      meta: { chatError: 'provider_error' },
+      meta: { chatError: 'provider_error', chatErrorScope: 'public_turn' },
     });
     expect(JSON.stringify(arg)).not.toContain('rate limited');
   });

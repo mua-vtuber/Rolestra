@@ -96,7 +96,7 @@ export class RoomUserWhisperReplies {
         return;
       }
       this.deps.notices.reportFailure(channel.id, whisper.whisper?.recipientId ?? whisper.authorId, error,
-        { timedOut: false, action: 'turn-start-failed',
+        { timedOut: false, action: 'turn-start-failed', scope: 'user_whisper',
           withinTransaction: () => this.deps.userWhisperReplies.finish(whisper.id) });
     } catch (noticeError) {
       logFailure('user-whisper-reply-notice-failed', noticeError);

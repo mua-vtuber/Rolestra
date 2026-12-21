@@ -86,6 +86,10 @@ export const CHAT_ERROR_CODES = [
 ] as const;
 export type ChatErrorCode = (typeof CHAT_ERROR_CODES)[number];
 
+/** Which chat action failed — determines whether a hidden-whisper room neutralises the notice (spec §3-1). */
+export const CHAT_ERROR_SCOPES = ['public_turn', 'ai_whisper', 'user_whisper'] as const;
+export type ChatErrorScope = (typeof CHAT_ERROR_SCOPES)[number];
+
 export function isChatErrorCode(value: unknown): value is ChatErrorCode {
   return typeof value === 'string' && (CHAT_ERROR_CODES as readonly string[]).includes(value);
 }
@@ -196,6 +200,8 @@ export interface MessageMeta {
    * 모델 입력에도 들어가지 않는다 (`message-visibility.ts`).
    */
   chatError?: ChatErrorCode;
+  /** Which action failed: `public_turn`, `ai_whisper`, or `user_whisper` (spec 2026-12-10 §3-1). */
+  chatErrorScope?: ChatErrorScope;
   /** 실패 원인 코드. chatError === 'provider_error' 일 때만. */
   chatErrorCause?: ProviderFailureCause;
   /** 원인의 짧은 표식(HTTP 503, ENOTFOUND, claude, 모델 이름). 제공자 글·키 값은 절대 없음. */

@@ -72,7 +72,8 @@ describe('user whisper replies across a restart', () => {
 
     expect(rt.userReplies.status(whisper.id)).toBe('interrupted');
     expect(noticeRows(rt, room.id)).toEqual([expect.objectContaining({ authorId: 'system', authorKind: 'system',
-      role: 'system', content: 'reply_interrupted', meta: { chatError: 'reply_interrupted' } })]);
+      role: 'system', content: 'reply_interrupted',
+      meta: { chatError: 'reply_interrupted', chatErrorScope: 'user_whisper' } })]);
   });
 
   it('stores no notice for a reply of an archived room and never calls the model again', async () => {
@@ -158,9 +159,9 @@ describe('user whisper replies across a restart', () => {
     expect(markInterrupted.mock.calls).toEqual([['w1'], ['w-archived'], ['w2']]);
     expect(append.mock.calls.map(([input]) => input)).toEqual([
       { channelId: 'room', meetingId: null, authorId: 'x', authorKind: 'member', role: 'system',
-        content: 'reply_interrupted', meta: { chatError: 'reply_interrupted' } },
+        content: 'reply_interrupted', meta: { chatError: 'reply_interrupted', chatErrorScope: 'user_whisper' } },
       { channelId: 'room', meetingId: null, authorId: 'system', authorKind: 'system', role: 'system',
-        content: 'reply_interrupted', meta: { chatError: 'reply_interrupted' } },
+        content: 'reply_interrupted', meta: { chatError: 'reply_interrupted', chatErrorScope: 'user_whisper' } },
     ]);
   });
 });

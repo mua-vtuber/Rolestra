@@ -6,7 +6,7 @@
  */
 import type { Channel } from '../../shared/channel-types';
 import type { ChatRoomMember } from '../../shared/chat-room-types';
-import type { WhisperRecipientKind } from '../../shared/message-types';
+import type { ChatErrorScope, WhisperRecipientKind } from '../../shared/message-types';
 import type { ChatActivityTarget } from '../../shared/stream-events';
 import type { StructuredOutputSpec } from '../../shared/structured-output-types';
 import type { BaseProvider } from '../providers/provider-interface';
@@ -58,9 +58,9 @@ export interface ChatRoomTurnsDeps {
   isChannelClosed(channelId: string): boolean;
   assertChannelActive(channelId: string): void;
   /** Stores the failure notice for a whisper that could not be written. */
-  reportWhisperFailure(channelId: string, senderId: string, error: unknown): void;
-  /** Stores the failure notice for a regular turn that could not start. */
-  reportTurnFailure(channelId: string, senderId: string, error: unknown): void;
+  reportWhisperFailure(channelId: string, senderId: string, error: unknown, scope: ChatErrorScope): void;
+  /** Stores the failure notice for a regular or whisper-reply turn that could not start. */
+  reportTurnFailure(channelId: string, senderId: string, error: unknown, scope: ChatErrorScope): void;
   /**
    * The user's name for one call, checked against the room's AI names. Throws
    * `UserNameInUseError` or `InvalidUserNicknameSettingError` (spec

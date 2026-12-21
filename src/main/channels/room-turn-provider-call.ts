@@ -20,6 +20,7 @@ import { isSupportedChatCliCommand } from '../providers/factory';
 import type { BaseProvider } from '../providers/provider-interface';
 import { readTurnUserName, withUserNameHint } from '../user-profile/turn-user-name';
 import type { ChatCallTracker, TrackedChatCall } from './chat-call-tracker';
+import { scopeForActivity } from './chat-error-meta';
 import { CHAT_HISTORY_LIMIT, CHAT_RESPONSE_TIMEOUT_MS } from './chat-limits';
 import type { ChatRoomService } from './chat-room-service';
 import type { ChatSessionCoordinator } from './chat-session-coordinator';
@@ -63,7 +64,10 @@ export class RoomTurnProviderCall {
     const { turn } = call;
     const { channel, providerId, roomMembers } = turn;
     if (!provider) {
-      this.deps.notices.appendSystemError(channel.id, providerId, 'provider_unavailable', undefined, turn.withinFailureNotice);
+      this.deps.notices.appendSystemError(
+        channel.id, providerId, 'provider_unavailable', scopeForActivity(turn.activity),
+        undefined, turn.withinFailureNotice,
+      );
       return false;
     }
 
@@ -136,8 +140,10 @@ export class RoomTurnProviderCall {
     } catch (err) {
       if (this.deps.isChannelClosed(channel.id)) return false;
       controller.abort();
-      this.deps.notices.reportFailure(channel.id, providerId, err,
-        { timedOut, action: 'generate-failed', withinTransaction: turn.withinFailureNotice });
+      this.deps.notices.reportFailure(channel.id, providerId, err, {
+        timedOut, action: 'generate-failed', scope: scopeForActivity(turn.activity),
+        withinTransaction: turn.withinFailureNotice,
+      });
       return false;
     } finally {
       clearTimeout(timeout);

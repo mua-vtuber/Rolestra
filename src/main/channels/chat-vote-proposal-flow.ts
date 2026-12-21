@@ -4,6 +4,7 @@ import { parseDoubleHash } from '../../shared/parsers/double-hash-parser';
 import { tryGetLogger } from '../log/logger-accessor';
 import type { ChatVoteProposalRepository } from '../meetings/chat-vote-proposal-repository';
 import type { ChannelService } from './channel-service';
+import { buildChatErrorMeta } from './chat-error-meta';
 import type { MessageService } from './message-service';
 
 export interface ChatVoteProposalFlowDeps {
@@ -85,7 +86,8 @@ export class ChatVoteProposalFlow {
       try {
         this.deps.messageService.append({
           channelId: channel.id, meetingId: null, authorId: 'system', authorKind: 'system',
-          role: 'system', content: 'vote_proposal_failed', meta: { chatError: 'vote_proposal_failed' },
+          role: 'system', content: 'vote_proposal_failed',
+          meta: buildChatErrorMeta({ code: 'vote_proposal_failed', scope: 'public_turn' }),
         });
       } catch (noticeErr) {
         tryGetLogger()?.warn({
