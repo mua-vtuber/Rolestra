@@ -100,7 +100,9 @@ describe('chat failure notices stay out of model input (A4)', () => {
           yield '{"opinion":"fine","vote":"agree"}';
         },
         cooldown: vi.fn(async () => undefined),
-      }) as never, () => 'C:/chat-consensus', asAbsolutePath('C:/chat-cli-instructions', 'vote test'));
+      }) as never, () => 'C:/chat-consensus', asAbsolutePath('C:/chat-cli-instructions', 'vote test'),
+      undefined, undefined,
+      { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined, assertUserCanVote: () => undefined });
     const vote = votes.openVote({ channelId: room.id, question: 'Proposal', participate: false, proposalId: null });
     await vi.waitFor(() => expect(votes.getVote(vote.questionId)?.status).toBe('completed'));
     expect(voteCalls).toHaveLength(4);

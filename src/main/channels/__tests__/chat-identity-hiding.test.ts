@@ -122,7 +122,8 @@ describe('AI identity hiding (spec 2026-09-29 §C)', () => {
           yield '{"opinion":"fine","vote":"agree"}';
         },
         cooldown: vi.fn(async () => undefined),
-      }) as never, () => 'C:/chat-consensus', INSTRUCTIONS_DIR);
+      }) as never, () => 'C:/chat-consensus', INSTRUCTIONS_DIR, undefined, undefined,
+      { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined, assertUserCanVote: () => undefined });
     const vote = votes.openVote({ channelId: roomId, question: 'Proposal', participate: false, proposalId: null });
     await vi.waitFor(() => expect(votes.getVote(vote.questionId)?.status).toBe('completed'));
     expect(voteCalls).toHaveLength(2);

@@ -6,6 +6,7 @@ import {
 } from '../../shared/chat-vote-types';
 import type { Message as ProviderMessage } from '../../shared/provider-types';
 import type { MessageService } from '../channels/message-service';
+import type { RoomInputGuards } from '../channels/room-input-guards';
 import { CHAT_VOTE_RESULT_CODE, USER_AUTHOR_LITERAL } from '../../shared/message-types';
 import { CHAT_RESPONSE_TIMEOUT_MS } from '../channels/chat-limits';
 import type { ChatVoteRepository, UserBallotSettlement, VoteParticipantSnapshot } from './chat-vote-repository';
@@ -59,6 +60,11 @@ export class ChatVoteService {
     chatCliInstructionsDir: AbsolutePath,
     timeoutMs = CHAT_RESPONSE_TIMEOUT_MS,
     private readonly resultDelivery?: ChatVoteResultDelivery,
+    private readonly guards: RoomInputGuards = {
+      assertNoGameOwner: () => { throw new Error('ChatVoteService guards missing: assertNoGameOwner'); },
+      assertUserCanSpeak: () => { throw new Error('ChatVoteService guards missing: assertUserCanSpeak'); },
+      assertUserCanVote: () => { throw new Error('ChatVoteService guards missing: assertUserCanVote'); },
+    },
   ) {
     this.runner = new ChatVoteRunner(repo, providers, createIsolatedProvider, consensusPath,
       chatCliInstructionsDir, timeoutMs);
@@ -98,6 +104,8 @@ export class ChatVoteService {
    */
   openVote(input: OpenVoteInput): ChatVote {
     this.requireWritableRoom(input.channelId);
+    this.guards.assertNoGameOwner(input.channelId);
+    if (input.participate) this.guards.assertUserCanVote(input.channelId);
     const question = input.question.trim();
     if (question.length === 0 || question.length > CHAT_VOTE_QUESTION_MAX_CHARS) {
       throw new Error(`Vote question must have 1-${CHAT_VOTE_QUESTION_MAX_CHARS} characters after trimming`);
@@ -122,6 +130,8 @@ export class ChatVoteService {
   restartVote(questionId: string): ChatVote {
     const existing = this.requireVote(questionId);
     this.requireWritableRoom(existing.channelId);
+    this.guards.assertNoGameOwner(existing.channelId);
+    if (existing.userBallot !== null) this.guards.assertUserCanVote(existing.channelId);
     if (existing.status !== 'interrupted') return existing;
     const snapshots = this.snapshotsOf(existing.channelId);
     const userName = this.voteUserName(existing.channelId, snapshots);
@@ -171,20 +181,25 @@ export class ChatVoteService {
     return this.requireVote(questionId);
   }
 
-  /** Spec 5-3 refusal order: not running, closed room, not taking part, already answered. */
+  /** Spec 2026-12-10 §1-5 order: closed room, game owner, seat, then running/participating/answered. */
   private assertBallotOpen(vote: ChatVote, questionId: string): void {
-    let code: ChatVoteBallotRejection | null = vote.status !== 'running' ? 'vote_not_running' : null;
-    if (code === null) {
-      this.requireWritableRoom(vote.channelId);
-      code = vote.userBallot === null ? 'not_participating'
-        : vote.userBallot.status !== 'pending' ? 'already_answered' : null;
-    }
+    this.requireWritableRoom(vote.channelId);
+    this.guards.assertNoGameOwner(vote.channelId);
+    this.guards.assertUserCanVote(vote.channelId);
+    const code: ChatVoteBallotRejection | null = vote.status !== 'running'
+      ? 'vote_not_running'
+      : vote.userBallot === null
+        ? 'not_participating'
+        : vote.userBallot.status !== 'pending'
+          ? 'already_answered'
+          : null;
     if (code !== null) throw new ChatVoteBallotRejectedError(code, questionId);
   }
 
   sendResult(questionId: string): ChatVote {
     const vote = this.requireVote(questionId);
     this.requireWritableRoom(vote.channelId);
+    this.guards.assertNoGameOwner(vote.channelId);
     if (vote.status !== 'completed') throw new Error(`Chat vote must be completed: ${questionId}`);
     if (!this.resultDelivery) throw new Error('Chat vote result delivery is unavailable');
     this.resultDelivery.assertWritable(vote.channelId);

@@ -142,7 +142,7 @@ export function createChatServices(
     assertAppendAllowed: (channelId) => chatRoomService.assertAppendAllowed(channelId),
   });
   const chatRoomInviteService = new ChatRoomInviteService(
-    chatRoomRepository, providerRegistry, memberProfileService, messageService, readUserName,
+    chatRoomRepository, providerRegistry, memberProfileService, messageService, readUserName, roomInputGuards,
   );
   const defaultRoomService = new DefaultRoomService(
     new InstallMarkerRepository(db), chatRoomService, providerRegistry, restoreReport,
@@ -197,6 +197,7 @@ export function createChatServices(
       append: (input) => messageService.append(input),
       assertWritable: (channelId) => assertChatVoteChannel(channelId, true),
     },
+    roomInputGuards,
   );
   chatRoomService.on('closed', ({ channelId }: { channelId: string }) => chatVoteService.interruptChannel(channelId));
 

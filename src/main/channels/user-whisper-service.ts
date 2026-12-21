@@ -30,6 +30,7 @@ import type { ChannelService } from './channel-service';
 import type { ChatRoomService } from './chat-room-service';
 import type { ChatUserWhisperReplyRepository } from './chat-user-whisper-reply-repository';
 import type { MessageService } from './message-service';
+import type { RoomInputGuards } from './room-input-guards';
 
 export class UserWhisperRejectedError extends Error {
   constructor(readonly code: UserWhisperRejectionCode, readonly channelId: string) {
@@ -56,6 +57,7 @@ export interface UserWhisperServiceDeps {
   messages: Pick<MessageService, 'appendUserWhisper'>;
   replies: Pick<ChatUserWhisperReplyRepository, 'start'>;
   responder: UserWhisperResponder;
+  guards: Pick<RoomInputGuards, 'assertNoGameOwner' | 'assertUserCanSpeak'>;
 }
 
 export class UserWhisperService {
@@ -75,6 +77,8 @@ export class UserWhisperService {
     if (channel.readOnly || room.archivedAt !== null) {
       throw new UserWhisperRejectedError('room_archived', channelId);
     }
+    this.deps.guards.assertNoGameOwner(channelId);
+    this.deps.guards.assertUserCanSpeak(channelId);
     // The user side is never a recipient, even if an AI were registered under its id (F2).
     if (recipientProviderId === USER_AUTHOR_LITERAL) {
       throw new UserWhisperRejectedError('recipient_unavailable', channelId);

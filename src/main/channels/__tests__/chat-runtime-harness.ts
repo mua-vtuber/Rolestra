@@ -265,7 +265,14 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   const messages = new MessageService(new MessageRepository(db), {
     assertAppendAllowed: (channelId) => rooms.assertAppendAllowed(channelId),
   });
-  const invites = new ChatRoomInviteService(roomRepository, providerLookup, profiles, messages, readUserName);
+  const roomGuards = {
+    assertNoGameOwner: () => undefined,
+    assertUserCanSpeak: (channelId: string) => roomSeats.assertUserCanSpeak(channelId),
+    assertUserCanVote: (channelId: string) => roomSeats.assertUserCanVote(channelId),
+  };
+  const invites = new ChatRoomInviteService(
+    roomRepository, providerLookup, profiles, messages, readUserName, roomGuards,
+  );
   const userReplies = new ChatUserWhisperReplyRepository(db);
   const buildResponder = (): {
     coordinator: ChatSessionCoordinator;
@@ -315,6 +322,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   const replyCalls = new Map<string, Promise<void>>();
   const whispers = new UserWhisperService({
     channels, rooms, providerLookup, messages, replies: userReplies,
+    guards: roomGuards,
     responder: { replyToUserWhisper: (whisper, channel) => {
       const call = current.responder.replyToUserWhisper(whisper, channel);
       replyCalls.set(whisper.id, call);
@@ -329,6 +337,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   const passes = new ChatPassService({
     channels, rooms, messages,
     rounds: { hasActiveRound: (channelId) => current.responder.hasActiveRound(channelId) },
+    guards: roomGuards,
   });
 
   return {

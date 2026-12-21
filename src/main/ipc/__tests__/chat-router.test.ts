@@ -157,6 +157,7 @@ describe('live chat IPC registrations', () => {
       } as never,
       messages: { append } as never,
       rounds: { hasActiveRound: () => false },
+      guards: { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined },
     }));
     const pass = registered.get('chat:pass-turn')!;
     await expect(pass(null, { meta, data: { channelId: 'work' } })).rejects.toThrow('Chat channel not found');
@@ -189,6 +190,7 @@ describe('live chat IPC registrations', () => {
       messages: { appendUserWhisper } as never,
       replies: { start: vi.fn() } as never,
       responder: { replyToUserWhisper },
+      guards: { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined },
     }));
     const whisper = registered.get('chat:send-whisper')!;
     const data = { channelId: 'room', recipientProviderId: 'ai-1', content: 'psst' };

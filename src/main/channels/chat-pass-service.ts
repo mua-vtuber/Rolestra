@@ -22,6 +22,7 @@ import type { ChannelService } from './channel-service';
 import type { ChatRoomService } from './chat-room-service';
 import type { MessageService } from './message-service';
 import { USER_AUTHOR_LITERAL } from './message-service';
+import type { RoomInputGuards } from './room-input-guards';
 
 export class ChatPassRejectedError extends Error {
   constructor(readonly code: ChatPassRejectionCode, readonly channelId: string) {
@@ -36,6 +37,7 @@ export interface ChatPassServiceDeps {
   messages: Pick<MessageService, 'append'>;
   /** The responder: whether this channel has a round running or waiting. */
   rounds: { hasActiveRound(channelId: string): boolean };
+  guards: Pick<RoomInputGuards, 'assertNoGameOwner' | 'assertUserCanSpeak'>;
 }
 
 export class ChatPassService {
@@ -51,6 +53,8 @@ export class ChatPassService {
     if (channel.readOnly || room.archivedAt != null) {
       throw new ChatPassRejectedError('room_archived', channelId);
     }
+    this.deps.guards.assertNoGameOwner(channelId);
+    this.deps.guards.assertUserCanSpeak(channelId);
     if (this.deps.rounds.hasActiveRound(channelId)) throw new ChatPassRejectedError('round_running', channelId);
     // A round needs someone to speak; the responder would skip an empty one.
     const participants = this.deps.rooms.listMembers(channelId);

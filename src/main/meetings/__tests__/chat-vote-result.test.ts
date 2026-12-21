@@ -50,6 +50,7 @@ function serviceFor(db: Database.Database, append?: MessageService['append']) {
         if (!row || row.read_only) throw new Error('Channel not writable');
       },
     },
+    { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined, assertUserCanVote: () => undefined },
   );
   return { service, repo, messages };
 }

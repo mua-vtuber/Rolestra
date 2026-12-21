@@ -57,10 +57,12 @@ export function wireChatAccessors(
     channels: services.channelService, rooms: services.chatRoomService,
     providerLookup: providerRegistry, messages: services.messageService,
     replies: services.chatUserWhisperReplyRepository, responder,
+    guards: services.roomInputGuards,
   });
   const chatPassService = new ChatPassService({
     channels: services.channelService, rooms: services.chatRoomService,
     messages: services.messageService, rounds: responder,
+    guards: services.roomInputGuards,
   });
   setLoggerAccessor(() => logger);
   setArenaRootServiceAccessor(() => services.arenaRoot);

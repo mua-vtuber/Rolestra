@@ -165,6 +165,8 @@ describe.each<Kind>(['cli', 'api'])('invited AI never receives pre-join rows (%s
         cooldown: async () => undefined,
       }) as never,
       () => 'C:/chat-consensus', asAbsolutePath('C:/chat-cli-instructions', 'invite-boundary-secrecy'),
+      undefined, undefined,
+      { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined, assertUserCanVote: () => undefined },
     );
     // The question goes to everyone (user decision 8).
     const vote = votes.openVote({ channelId: room.id, question: 'Proposal', participate: false, proposalId: null });

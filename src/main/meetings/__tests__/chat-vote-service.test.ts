@@ -284,7 +284,8 @@ function invitedVoteRoom() {
         yield '{"opinion":"ok","vote":"agree"}';
       },
       cooldown: vi.fn(async () => undefined),
-    }) as never, () => 'C:/test-consensus', INSTRUCTIONS_DIR);
+    }) as never, () => 'C:/test-consensus', INSTRUCTIONS_DIR, undefined, undefined,
+    { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined, assertUserCanVote: () => undefined });
   const open = (question: string) => service.openVote({ channelId: room.id, question, participate: false, proposalId: null });
   const holdProvider = (providerId: string) => {
     let release!: () => void;

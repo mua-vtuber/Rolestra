@@ -202,8 +202,9 @@ describe('the user ballot and completion (spec 5-3 to 5-5)', () => {
     expect(repo.settleUserBallot(vote.id, { status: 'skipped' })).toBe(false);
     db.prepare("UPDATE channels SET read_only = 0 WHERE id = 'room'").run();
     roomService.archive('room');
+    // Spec 2026-12-10 §1-5: room_archived is checked before vote_not_running.
     expect(() => service.submitUserBallot({ questionId: vote.questionId, vote: 'agree', reason: null }))
-      .toThrow(/vote_ballot_rejected:vote_not_running/);
+      .toThrow('Chat room archived: room');
     expect(service.getVote(vote.questionId)?.userBallot).toEqual({ status: 'pending', vote: null, reason: null });
   });
 

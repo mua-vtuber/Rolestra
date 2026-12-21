@@ -86,6 +86,8 @@ export function setupVoteRoom(responses: Record<string, MockResponse> = {}, time
     providerLookup, createIsolatedProvider as never, () => 'C:/test-consensus',
     asAbsolutePath('C:/test-app-data/chat-cli-instructions', 'vote test'),
     timeoutMs,
+    undefined,
+    { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined, assertUserCanVote: () => undefined },
   );
   roomService.on('closed', ({ channelId }: { channelId: string }) => service.interruptChannel(channelId));
   const open = (input: Partial<OpenVoteInput> = {}): ChatVote => service.openVote({

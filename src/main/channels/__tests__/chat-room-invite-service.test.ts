@@ -82,7 +82,9 @@ beforeEach(() => {
     new RoomSeatService({ repo: new RoomSeatRepository(db), now: () => 1 }));
   messages = new MessageService(new MessageRepository(db), rooms);
   userName = 'User';
-  service = new ChatRoomInviteService(repo, providers, profiles, messages, () => userName);
+  service = new ChatRoomInviteService(repo, providers, profiles, messages, () => userName, {
+    assertNoGameOwner: () => undefined,
+  });
   roomId = rooms.create({
     name: 'Room', participants: [def('p1'), def('p2')],
     userSeat: 'player', progressionMode: 'manual', autoRoundLimit: null,
