@@ -155,7 +155,7 @@ describe('045 remove DM channels', () => {
     const db = openAt(PREVIOUS_ID);
     seedWithoutDms(db);
     const before = dumpAll(db);
-    runMigrations(db, migrations);
+    runMigrations(db, migrations.filter((item) => item.id <= MIGRATION_ID));
     expect(dumpAll(db)).toEqual(before);
     expect(count(db, `SELECT COUNT(*) AS n FROM migrations WHERE id = '${MIGRATION_ID}'`)).toBe(1);
   });

@@ -54,6 +54,7 @@ import { migration as m042 } from './042-default-room-and-invites';
 import { migration as m043 } from './043-unified-vote';
 import { migration as m044 } from './044-cli-session-user-name';
 import { migration as m045 } from './045-remove-dm-channels';
+import { migration as m046 } from './046-participant-spectator-mode';
 
 /**
  * Ordered list of all v3 migrations.
@@ -105,4 +106,5 @@ export const migrations: Migration[] = [
   m043,
   m044,
   m045,
+  m046,
 ];

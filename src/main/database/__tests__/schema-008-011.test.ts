@@ -110,7 +110,7 @@ describe('v3 migrations 008-011 — schema contract', () => {
       }
     });
 
-    it('records all 45 migration ids in the migrations tracking table', () => {
+    it('records all 46 migration ids in the migrations tracking table', () => {
       const rows = db
         .prepare('SELECT id FROM migrations ORDER BY rowid')
         .all() as Array<{ id: string }>;
@@ -160,6 +160,7 @@ describe('v3 migrations 008-011 — schema contract', () => {
         '043-unified-vote',
         '044-cli-session-user-name',
         '045-remove-dm-channels',
+        '046-participant-spectator-mode',
       ]);
     });
   });
@@ -529,9 +530,10 @@ describe('v3 migrations 008-011 — schema contract', () => {
       // 041-user-whispers; the default room and invites added
       // 042-default-room-and-invites; the unified vote added 043-unified-vote;
       // the user nickname added 044-cli-session-user-name; the DM removal added
-      // 045-remove-dm-channels.
+      // 045-remove-dm-channels; participant/spectator mode added
+      // 046-participant-spectator-mode.
       // The test stays at "no-op on re-run" — only the absolute count changes.
-      expect(before.c).toBe(45);
+      expect(before.c).toBe(46);
 
       // A second pass must not throw (would throw on duplicate CREATE TABLE
       // because v3 migrations omit IF NOT EXISTS, so this proves the migrator
@@ -541,7 +543,7 @@ describe('v3 migrations 008-011 — schema contract', () => {
       const after = db
         .prepare('SELECT COUNT(*) AS c FROM migrations')
         .get() as { c: number };
-      expect(after.c).toBe(45);
+      expect(after.c).toBe(46);
     });
   });
 });
