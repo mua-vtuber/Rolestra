@@ -8,6 +8,7 @@ import type { Message as ProviderMessage } from '../../shared/provider-types';
 import type { MessageService } from '../channels/message-service';
 import type { RoomInputGuards } from '../channels/room-input-guards';
 import { CHAT_VOTE_RESULT_CODE, USER_AUTHOR_LITERAL } from '../../shared/message-types';
+import type { RoomSeat } from '../../shared/room-seat-types';
 import { CHAT_RESPONSE_TIMEOUT_MS } from '../channels/chat-limits';
 import type { ChatVoteRepository, UserBallotSettlement, VoteParticipantSnapshot } from './chat-vote-repository';
 import { ChatVoteBallotRejectedError, ChatVoteOpenRejectedError } from './chat-vote-errors';
@@ -30,6 +31,8 @@ export interface ChatVoteRoomLookup {
 export interface ChatVoteResultDelivery {
   append: Pick<MessageService, 'append'>['append'];
   assertWritable(channelId: string): void;
+  /** Called synchronously after a spectator system `vote_result` row commits (spec 2026-12-10 §5-1). */
+  startVoteResultRound(channelId: string, messageId: string): void;
 }
 
 export interface OpenVoteInput {
@@ -65,6 +68,7 @@ export class ChatVoteService {
       assertUserCanSpeak: () => { throw new Error('ChatVoteService guards missing: assertUserCanSpeak'); },
       assertUserCanVote: () => { throw new Error('ChatVoteService guards missing: assertUserCanVote'); },
     },
+    private readonly readUserSeat: (channelId: string) => RoomSeat = () => 'player',
   ) {
     this.runner = new ChatVoteRunner(repo, providers, createIsolatedProvider, consensusPath,
       chatCliInstructionsDir, timeoutMs);
@@ -112,12 +116,13 @@ export class ChatVoteService {
     }
     const snapshots = this.snapshotsOf(input.channelId);
     const userName = this.voteUserName(input.channelId, snapshots);
+    const openedSeat = this.readUserSeat(input.channelId);
     const contexts = buildVoteContexts(input.channelId, snapshots, this.messages,
-      voteQuestionPrompt(question, null, userName), userName);
+      voteQuestionPrompt(question, null, userName, openedSeat), userName);
     const voteId = randomUUID();
     const questionId = randomUUID();
     this.repo.open({ voteId, questionId, channelId: input.channelId, question,
-      participants: snapshots, participate: input.participate, proposalId: input.proposalId });
+      participants: snapshots, participate: input.participate, proposalId: input.proposalId, openedSeat });
     return this.started(voteId, questionId, input.channelId, snapshots, contexts);
   }
 
@@ -135,8 +140,10 @@ export class ChatVoteService {
     if (existing.status !== 'interrupted') return existing;
     const snapshots = this.snapshotsOf(existing.channelId);
     const userName = this.voteUserName(existing.channelId, snapshots);
+    // Keep the seat that originally opened the vote (spec 2026-12-10 §5-1).
+    const openedSeat = this.repo.openedSeatOf(existing.id);
     const contexts = buildVoteContexts(existing.channelId, snapshots, this.messages,
-      voteQuestionPrompt(existing.question, existing.questionDetail, userName), userName);
+      voteQuestionPrompt(existing.question, existing.questionDetail, userName, openedSeat), userName);
     const voteId = randomUUID();
     try {
       if (!this.repo.replaceInterrupted(existing.id, voteId, questionId, existing.channelId, snapshots)) {
@@ -205,18 +212,29 @@ export class ChatVoteService {
     this.resultDelivery.assertWritable(vote.channelId);
     if (vote.resultMessageId !== null) return vote;
     try {
-      // append commits before its message event starts the normal AI round.
-      // A DB trigger commits its durable delivery marker in the same insert.
-      // Only the question and four counts go out; a ballot ended without a
-      // choice counts as no answer, like an AI failure (spec 5-6).
-      const message = this.resultDelivery.append({
-        channelId: vote.channelId, meetingId: null, authorId: USER_AUTHOR_LITERAL,
-        authorKind: 'user', role: 'user', content: CHAT_VOTE_RESULT_CODE,
-        meta: { chatVoteResult: {
+      const seat = this.readUserSeat(vote.channelId);
+      const resultMeta = {
+        chatVoteResult: {
           voteId: vote.id, title: vote.question,
           counts: { agree: vote.counts.agree, oppose: vote.counts.oppose,
             abstain: vote.counts.abstain, failed: vote.counts.failed + vote.counts.skipped },
-        } },
+        },
+      };
+      if (seat === 'spectator') {
+        const message = this.resultDelivery.append({
+          channelId: vote.channelId, meetingId: null, authorId: 'system',
+          authorKind: 'system', role: 'system', content: CHAT_VOTE_RESULT_CODE,
+          meta: resultMeta,
+        });
+        this.resultDelivery.startVoteResultRound(vote.channelId, message.id);
+        return { ...vote, resultMessageId: message.id };
+      }
+      // Player seat: user public row; the message bridge starts the normal round.
+      // A DB trigger commits its durable delivery marker in the same insert.
+      const message = this.resultDelivery.append({
+        channelId: vote.channelId, meetingId: null, authorId: USER_AUTHOR_LITERAL,
+        authorKind: 'user', role: 'user', content: CHAT_VOTE_RESULT_CODE,
+        meta: resultMeta,
       });
       return { ...vote, resultMessageId: message.id };
     } catch (error) {

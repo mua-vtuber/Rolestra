@@ -49,6 +49,7 @@ function serviceFor(db: Database.Database, append?: MessageService['append']) {
         const row = db.prepare('SELECT read_only FROM channels WHERE id = ?').get(channelId) as { read_only: number } | undefined;
         if (!row || row.read_only) throw new Error('Channel not writable');
       },
+      startVoteResultRound: () => undefined,
     },
     { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined, assertUserCanVote: () => undefined },
   );

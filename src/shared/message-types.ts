@@ -139,15 +139,28 @@ export const CHAT_ROUND_ADVANCED_CODE = 'round_advanced' as const;
 export const CHAT_AUTO_RUN_STOPPED_CODE = 'auto_run_stopped' as const;
 export const CHAT_TURN_FAILED_NEUTRAL_CODE = 'turn_failed_neutral' as const;
 
-export function isChatVoteResultMessage(message: Pick<Message, 'authorKind' | 'role' | 'meta'>):
-  message is Pick<Message, 'authorKind' | 'role' | 'meta'> & { meta: MessageMeta & { chatVoteResult: ChatVoteResult } } {
-  const result = message.meta?.chatVoteResult;
-  return message.authorKind === 'user' && message.role === 'user' &&
-    result != null && typeof result.voteId === 'string' && typeof result.title === 'string' &&
+function hasValidChatVoteResultMeta(meta: MessageMeta | null | undefined): meta is MessageMeta & { chatVoteResult: ChatVoteResult } {
+  const result = meta?.chatVoteResult;
+  return result != null && typeof result.voteId === 'string' && typeof result.title === 'string' &&
     result.counts != null && ['agree', 'oppose', 'abstain', 'failed'].every((key) => {
       const count = result.counts[key as keyof ChatVoteResult['counts']];
       return Number.isSafeInteger(count) && count >= 0;
     });
+}
+
+/** Matches only the player-sent (user public) vote result shape (`modelFacingBody`, spec 2026-12-10 §5-1). */
+export function isUserVoteResultMessage(message: Pick<Message, 'authorKind' | 'role' | 'meta'>):
+  message is Pick<Message, 'authorKind' | 'role' | 'meta'> & { meta: MessageMeta & { chatVoteResult: ChatVoteResult } } {
+  return message.authorKind === 'user' && message.role === 'user' && hasValidChatVoteResultMeta(message.meta);
+}
+
+/** Matches both player-sent (user public) and spectator-sent (system public) vote result rows (spec 2026-12-10 §5-1). */
+export function isChatVoteResultMessage(message: Pick<Message, 'authorKind' | 'role' | 'meta'>):
+  message is Pick<Message, 'authorKind' | 'role' | 'meta'> & { meta: MessageMeta & { chatVoteResult: ChatVoteResult } } {
+  const isUserOrSystem =
+    (message.authorKind === 'user' && message.role === 'user') ||
+    (message.authorKind === 'system' && message.role === 'system');
+  return isUserOrSystem && hasValidChatVoteResultMeta(message.meta);
 }
 
 export function isChatPassMessage(message: Pick<Message, 'authorKind' | 'role' | 'meta'>): boolean {

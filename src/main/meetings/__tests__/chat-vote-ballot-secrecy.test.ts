@@ -55,7 +55,11 @@ function voteRoom() {
     }) as never,
     () => 'C:/chat-consensus', asAbsolutePath('C:/chat-cli-instructions', 'vote ballot secrecy'),
     undefined,
-    { append: (input) => rt.messages.append(input), assertWritable: (channelId) => rt.rooms.assertAppendAllowed(channelId) },
+    {
+      append: (input) => rt.messages.append(input),
+      assertWritable: (channelId) => rt.rooms.assertAppendAllowed(channelId),
+      startVoteResultRound: () => undefined,
+    },
     { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined, assertUserCanVote: () => undefined },
   );
   const hold = (providerId: string) => {

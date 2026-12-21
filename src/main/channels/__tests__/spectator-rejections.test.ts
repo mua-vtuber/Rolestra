@@ -102,7 +102,11 @@ function setup(initialSeat: 'player' | 'spectator' = 'spectator') {
   const votes = new ChatVoteService(
     voteRepo, rooms, messages, () => 'User', providerLookup,
     (provider) => provider, () => 'C:/consensus', INSTRUCTIONS_DIR, 5000,
-    { append: (input) => messages.append(input), assertWritable: (id) => rooms.assertAppendAllowed(id) },
+    {
+      append: (input) => messages.append(input),
+      assertWritable: (id) => rooms.assertAppendAllowed(id),
+      startVoteResultRound: () => undefined,
+    },
     guards,
   );
 

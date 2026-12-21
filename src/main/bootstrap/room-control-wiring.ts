@@ -46,6 +46,29 @@ export function createLateBoundRoomInputGuards(
   };
 }
 
+export interface LateBoundVoteResultRoundStarter {
+  bind(startRound: (channelId: string, messageId: string) => void): void;
+  startVoteResultRound(channelId: string, messageId: string): void;
+}
+
+export function createLateBoundVoteResultRoundStarter(): LateBoundVoteResultRoundStarter {
+  let starter: ((channelId: string, messageId: string) => void) | null = null;
+  return {
+    bind(startRound: (channelId: string, messageId: string) => void): void {
+      if (starter !== null) {
+        throw new Error('VoteResultRoundStarter already bound');
+      }
+      starter = startRound;
+    },
+    startVoteResultRound(channelId: string, messageId: string): void {
+      if (starter === null) {
+        throw new Error('VoteResultRoundStarter not bound');
+      }
+      starter(channelId, messageId);
+    },
+  };
+}
+
 export interface RoomControlRuntime {
   roundTrigger: RoundTriggerRegistry;
   autoRoundRunner: AutoRoundRunner;
@@ -97,6 +120,9 @@ export function wireRoomControlRuntime(
   });
 
   services.roomInputGuards?.bindGameOwner((channelId) => roundTrigger.assertNoGameOwner(channelId));
+  services.voteResultRoundStarter?.bind((channelId, messageId) => {
+    roundTrigger.startRound(channelId, { kind: 'vote_result', messageId });
+  });
 
   const roomContextQueries = new RoomContextQueries(db);
   const advanceRoundService = new ChatAdvanceRoundService({

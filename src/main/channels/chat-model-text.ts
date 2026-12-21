@@ -7,7 +7,7 @@
  */
 
 import {
-  isChatPassMessage, isChatVoteResultMessage,
+  isChatPassMessage, isUserVoteResultMessage,
   type Message as ChannelMessage,
 } from '../../shared/message-types';
 import type { RoomSeat } from '../../shared/room-seat-types';
@@ -143,7 +143,7 @@ export const CHAT_PASS_MODEL_LINE = 'The user added nothing and let the conversa
 
 /** Expand code-only public notices for every model input path. */
 export function modelFacingBody(message: Pick<ChannelMessage, 'authorKind' | 'role' | 'meta' | 'content'>): string {
-  if (isChatVoteResultMessage(message)) {
+  if (isUserVoteResultMessage(message)) {
     const { title, counts } = message.meta.chatVoteResult;
     return `The user shared the final vote result for proposal ${JSON.stringify(title)}. ` +
       `Final tally — agree: ${counts.agree}; oppose: ${counts.oppose}; abstain: ${counts.abstain}; unanswered: ${counts.failed}. ` +

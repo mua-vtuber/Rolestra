@@ -205,7 +205,7 @@ describe('model-visible system rows (spec 2026-12-10 §4-3, §4-4)', () => {
       room.id,
       [{ providerId: 'alice', displayName: 'ALICE', persona: 'p' }],
       rt.messages,
-      voteQuestionPrompt('Open the gate?', null, 'Mina'),
+      voteQuestionPrompt('Open the gate?', null, 'Mina', 'player'),
       'Mina',
     );
     const aliceText = contexts.get('alice')!.map((m) => m.content).join('\n');

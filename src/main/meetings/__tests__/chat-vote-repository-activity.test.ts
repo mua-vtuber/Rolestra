@@ -28,7 +28,7 @@ describe('ChatVoteRepository activity queries', () => {
     repo.open({
       voteId: 'v1', questionId: 'q1', channelId: 'room-1', question: 'Go?',
       participants: [{ providerId: 'p1', displayName: 'P1', persona: 'p' }],
-      participate: true, proposalId: null,
+      participate: true, proposalId: null, openedSeat: 'player',
     });
     expect(repo.hasRunningVote('room-1')).toBe(true);
 
@@ -50,7 +50,7 @@ describe('ChatVoteRepository activity queries', () => {
     repo.open({
       voteId: 'v1', questionId: 'q1', channelId: 'room-1', question: 'Q1?',
       participants: [{ providerId: 'p1', displayName: 'P1', persona: 'p' }],
-      participate: true, proposalId: null,
+      participate: true, proposalId: null, openedSeat: 'player',
     });
     expect(repo.hasPendingUserBallot('room-1')).toBe(true);
 
@@ -73,7 +73,7 @@ describe('ChatVoteRepository activity queries', () => {
     repo.open({
       voteId: 'v3', questionId: 'q3', channelId: 'room-1', question: 'Q3?',
       participants: [{ providerId: 'p1', displayName: 'P1', persona: 'p' }],
-      participate: false, proposalId: null,
+      participate: false, proposalId: null, openedSeat: 'player',
     });
     expect(repo.hasPendingUserBallot('room-1')).toBe(false);
   });

@@ -17,7 +17,13 @@ import { RoomOptionsService } from '../channels/room-options-service';
 import { RoomSeatRepository } from '../channels/room-seat-repository';
 import { RoomSeatService } from '../channels/room-seat-service';
 import { ScreenViewerResolver } from '../channels/screen-viewer';
-import { createLateBoundRoomInputGuards, type LateBoundRoomInputGuards } from './room-control-wiring';
+import { USER_SEAT_HOLDER } from '../../shared/room-seat-types';
+import {
+  createLateBoundRoomInputGuards,
+  createLateBoundVoteResultRoundStarter,
+  type LateBoundRoomInputGuards,
+  type LateBoundVoteResultRoundStarter,
+} from './room-control-wiring';
 import { getDatabase } from '../database/connection';
 import { AvatarStore } from '../members/avatar-store';
 import { MemberProfileRepository } from '../members/member-profile-repository';
@@ -73,6 +79,8 @@ export interface ChatServices {
   activityProbe: LateBoundActivityProbe;
   /** Late-bound input guards (`assertNoGameOwner` bound when `RoundTriggerRegistry` is built). */
   roomInputGuards: LateBoundRoomInputGuards;
+  /** Late-bound round starter for spectator system `vote_result` rows (spec 2026-12-10 §5-1). */
+  voteResultRoundStarter: LateBoundVoteResultRoundStarter;
   memberProfileService: MemberProfileService;
   /** The user's nickname: its only writer (spec 2026-10-22 user-nickname §5). */
   userNicknameService: UserNicknameService;
@@ -173,6 +181,7 @@ export function createChatServices(
       throw new Error(`Chat room archived: ${channelId}`);
     }
   };
+  const voteResultRoundStarter = createLateBoundVoteResultRoundStarter();
   const chatVoteRepository = new ChatVoteRepository(db);
   const chatVoteService = new ChatVoteService(
     chatVoteRepository, chatRoomService, messageService, readUserName,
@@ -196,8 +205,11 @@ export function createChatServices(
     {
       append: (input) => messageService.append(input),
       assertWritable: (channelId) => assertChatVoteChannel(channelId, true),
+      startVoteResultRound: (channelId, messageId) =>
+        voteResultRoundStarter.startVoteResultRound(channelId, messageId),
     },
     roomInputGuards,
+    (channelId) => roomSeatService.getEffectiveSeat(channelId, USER_SEAT_HOLDER),
   );
   chatRoomService.on('closed', ({ channelId }: { channelId: string }) => chatVoteService.interruptChannel(channelId));
 
@@ -220,6 +232,7 @@ export function createChatServices(
     screenViewerResolver,
     activityProbe,
     roomInputGuards,
+    voteResultRoundStarter,
     memberProfileService,
     userNicknameService: new UserNicknameService({
       config, providers: providerRegistry, rooms: chatRoomRepository,
