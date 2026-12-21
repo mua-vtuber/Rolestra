@@ -14,6 +14,7 @@ import { roomMenuItems } from '../RoomMenu';
 import { i18next } from '../../../i18n';
 import { ThemeProvider } from '../../../theme/theme-provider';
 import { DEFAULT_MODE, DEFAULT_THEME, useThemeStore } from '../../../theme/theme-store';
+import { useRoomStateStore } from '../../../stores/room-state-store';
 import type { ThemeKey } from '../../../theme/theme-tokens';
 import { chatChannelForTest } from '../../../../test-utils/channel-fixture';
 import type { Channel } from '../../../../shared/channel-types';
@@ -59,6 +60,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  useRoomStateStore.getState().reset();
   useThemeStore.setState({ themeKey: DEFAULT_THEME, mode: DEFAULT_MODE });
 });
 
@@ -113,6 +115,71 @@ describe('RoomHeader', () => {
     const dialog = screen.getByTestId('message-search-dialog');
     expect(dialog.getAttribute('data-scope')).toBe('channel');
     expect(screen.getByTestId('message-search-channel-label').textContent).toContain('새벽 감성 토크');
+  });
+
+  it('shows the observing badge when whispers are visible', () => {
+    useRoomStateStore.setState({
+      rooms: {
+        'room-1': {
+          userSeat: 'player',
+          options: { whisperVisibility: 'visible', progressionMode: 'manual' },
+          gameOwner: null,
+          seatError: null,
+        },
+      },
+    });
+    renderHeader('tactical', room, room.name, MEMBERS);
+    expect(screen.getByTestId('thread-whisper-observer-notice').textContent).toBe(t('room.header.observing'));
+    expect(screen.queryByTestId('thread-whisper-hidden-notice')).toBeNull();
+  });
+
+  it('shows the whispers-hidden badge when the room hides whispers', () => {
+    useRoomStateStore.setState({
+      rooms: {
+        'room-1': {
+          userSeat: 'player',
+          options: { whisperVisibility: 'hidden', progressionMode: 'manual' },
+          gameOwner: null,
+          seatError: null,
+        },
+      },
+    });
+    renderHeader('tactical', room, room.name, MEMBERS);
+    const badge = screen.getByTestId('thread-whisper-hidden-notice');
+    expect(badge.textContent).toBe(t('room.header.whispersHidden'));
+    expect(badge.getAttribute('title')).toBe(t('room.whisperHide.tooltip'));
+    expect(screen.queryByTestId('thread-whisper-observer-notice')).toBeNull();
+  });
+
+  it('shows the observing badge again in an archived room', () => {
+    useRoomStateStore.setState({
+      rooms: {
+        'room-1': {
+          userSeat: 'player',
+          options: { whisperVisibility: 'hidden', progressionMode: 'manual' },
+          gameOwner: null,
+          seatError: null,
+        },
+      },
+    });
+    renderHeader('tactical', { ...room, readOnly: true, archivedAt: 5 }, room.name, MEMBERS);
+    expect(screen.getByTestId('thread-whisper-observer-notice').textContent).toBe(t('room.header.observing'));
+    expect(screen.queryByTestId('thread-whisper-hidden-notice')).toBeNull();
+  });
+
+  it('uses the log variant keys in the retro layout', () => {
+    useRoomStateStore.setState({
+      rooms: {
+        'room-1': {
+          userSeat: 'player',
+          options: { whisperVisibility: 'hidden', progressionMode: 'manual' },
+          gameOwner: null,
+          seatError: null,
+        },
+      },
+    });
+    renderHeader('retro', room, room.name, MEMBERS);
+    expect(screen.getByTestId('thread-whisper-hidden-notice').textContent).toBe(t('room.header.whispersHiddenLog'));
   });
 });
 

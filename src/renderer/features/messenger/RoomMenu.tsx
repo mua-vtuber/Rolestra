@@ -17,6 +17,7 @@ import type { Channel } from '../../../shared/channel-types';
 export interface RoomMenuActions {
   onOpenVote?: () => void;
   onInvite?: () => void;
+  onOpenOptions?: () => void;
   onArchiveRoom?: () => void;
   onDeleteRoom?: () => void;
 }
@@ -35,6 +36,9 @@ export function roomMenuItems(
   }
   if (channel.isChatRoom && writable && actions.onInvite) {
     items.push({ testId: 'room-invite-open', label: t('rooms.invite.open'), run: actions.onInvite });
+  }
+  if (channel.isChatRoom && writable && actions.onOpenOptions) {
+    items.push({ testId: 'room-options-open', label: t('room.options.menu'), run: actions.onOpenOptions });
   }
   if (channel.isChatRoom && writable && actions.onArchiveRoom) {
     items.push({ testId: 'room-archive-open', label: t('rooms.archive'), run: actions.onArchiveRoom });

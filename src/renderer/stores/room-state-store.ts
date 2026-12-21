@@ -32,11 +32,12 @@ export const useRoomStateStore = create<RoomStateStore>()((set) => ({
   replaceAll: (list) => set(() => {
     const rooms: Record<string, RoomControlState> = {};
     for (const room of list) {
+      const seatError = room.seatError ?? null;
       rooms[room.id] = {
-        userSeat: room.userSeat,
-        options: room.options,
-        gameOwner: room.gameOwner,
-        seatError: room.seatError,
+        userSeat: room.userSeat === undefined ? 'player' : room.userSeat,
+        options: room.options ?? { whisperVisibility: 'visible', progressionMode: 'manual' },
+        gameOwner: room.gameOwner ?? null,
+        seatError,
       };
     }
     return { rooms };

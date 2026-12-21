@@ -5,11 +5,13 @@ import { Card, CardBody, CardHeader } from '../../components/primitives';
 import { useActiveChannel } from '../../hooks/use-active-channel';
 import { useChannelMembers } from '../../hooks/use-channel-members';
 import { useGlobalChannelLists } from '../../hooks/use-global-channel-lists';
+import { useRoomVotes } from '../../hooks/use-room-votes';
 import { useAppViewStore } from '../../stores/app-view-store';
 import { requestSettingsTab } from '../settings/settings-tab-route';
 import { InviteMembers } from '../rooms/InviteMembers';
 import { VotePanel } from '../votes/VotePanel';
 import { MemberRow } from './MemberRow';
+import { deriveRoomVoteFlags } from './room-control-state';
 import { UserMemberRow } from './UserMemberRow';
 
 export interface MemberPanelProps {
@@ -23,6 +25,8 @@ export function MemberPanel({ className }: MemberPanelProps): ReactElement {
   const activeChannel = available.find((channel) => channel.id === activeChannelId) ?? null;
   const memberChannels = activeChannel === null && authoritative === null ? null : available;
   const { members, loading, error } = useChannelMembers(activeChannelId, memberChannels);
+  const { votes } = useRoomVotes(activeChannel?.isChatRoom ? activeChannel.id : null);
+  const { votePendingForUser } = deriveRoomVoteFlags(votes);
   // The invite dialog belongs to one room: switching rooms drops it with the key below.
   const [inviteFor, setInviteFor] = useState<string | null>(null);
   const canInvite = activeChannel !== null && activeChannel.isChatRoom === true && !activeChannel.readOnly;
@@ -67,7 +71,12 @@ export function MemberPanel({ className }: MemberPanelProps): ReactElement {
             // The user's row leads a loaded list, even one with no AI.
             <>
               <ul data-testid="member-panel-list" className="flex flex-col gap-2">
-                <UserMemberRow onSetNickname={openNicknameSettings} />
+                <UserMemberRow
+                  channelId={activeChannel?.isChatRoom ? activeChannel.id : null}
+                  archived={activeChannel?.readOnly ?? false}
+                  votePendingForUser={votePendingForUser}
+                  onSetNickname={openNicknameSettings}
+                />
                 {members.map((member) => <MemberRow key={member.providerId} member={member} />)}
               </ul>
               {members.length === 0 ? (

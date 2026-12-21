@@ -121,12 +121,13 @@ export default {
     // Participant/Spectator Mode (spec 2026-12-10-participant-spectator-mode.md §6-4)
     // — `roomControlErrorKey` in src/renderer/features/rooms/room-control-errors.ts
     // composes feature-scoped rejection keys dynamically from `RoomControlRejection`
-    // and archive game-release error codes, and `chat-notice.ts` composes
-    // `messenger.notice.autoRunStopped.${reason}` from `AutoRunStopReason`.
-    // `room.{seat,options,progress}` and `messenger.narration` accept optional
-    // `.rejected` so subtree pruning before static UI callers land preserves
-    // the rejection keys.
-    /^translation:room\.(seat|options|progress)(\.rejected)?(\..+)?$/,
+    // and archive game-release error codes; `room-control-state.ts` returns
+    // `DisabledReason` keys passed to `t(reason.key)` in WhisperHideToggle,
+    // SeatToggle, RoomProgressControls, RoomOptionsDialog and UserMemberRow;
+    // and `chat-notice.ts` composes `messenger.notice.autoRunStopped.${reason}`.
+    /^translation:room\.(seat|options|progress)\.rejected(\..+)?$/,
+    /^translation:room\.(seat|options|progress|whisperHide)\.disabled(\..+)?$/,
+    /^translation:room\.progress\.(advanceRunning|needNarrationFirst|needMessageFirst)$/,
     /^translation:messenger\.narration(\.rejected)?(\..+)?$/,
     /^translation:messenger\.composer\.rejected(\..+)?$/,
     /^translation:messenger\.whisper\.sendErrors\.(spectator_cannot_send|game_in_progress)$/,
@@ -134,7 +135,6 @@ export default {
     /^translation:messenger\.notice\.autoRunStopped(\..+)?$/,
     /^translation:rooms\.invite\.rejected\.game_in_progress$/,
     /^translation:rooms\.archiveErrors(\..+)?$/,
-    /^translation:rooms\.list(\.seatError)?$/,
   ],
   failOnWarnings: false,
 };

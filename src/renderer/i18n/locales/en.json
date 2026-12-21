@@ -523,18 +523,47 @@
       "observing": "Watching whispers too",
       "observingLog": "[watching whispers too]",
       "participants": "Participants: {{names}}",
-      "search": "Search this chat"
+      "search": "Search this chat",
+      "whispersHidden": "Whispers hidden",
+      "whispersHiddenLog": "[whispers hidden]"
     },
     "options": {
+      "autoLimit": {
+        "help": "Choose between 1 and {{max}} rounds.",
+        "label": "Max rounds"
+      },
+      "disabled": {
+        "game": "Cannot change settings during a game",
+        "running": "Wait until the current round or auto run finishes"
+      },
+      "menu": "Room settings",
+      "progression": {
+        "auto": "Auto",
+        "label": "Progression",
+        "manual": "Manual"
+      },
       "rejected": {
         "game_in_progress": "Cannot change room settings while a game is in progress.",
         "room_archived": "Cannot change settings in an archived room.",
         "room_not_found": "Could not find this chat room.",
         "room_options_invalid": "Room settings are invalid.",
         "room_options_round_running": "Cannot change settings while a round is running. Try again when it finishes."
-      }
+      },
+      "save": "Save",
+      "title": "Room settings"
     },
     "progress": {
+      "advance": "Next round",
+      "advanceRunning": "Round in progress",
+      "counter": "{{done}} / {{limit}} rounds",
+      "disabled": {
+        "vote": "Wait for the active vote to finish"
+      },
+      "needMessageFirst": "Send a message first",
+      "needNarrationFirst": "Post a narration message first",
+      "pause": "Pause",
+      "pausing": "Stopping after this turn",
+      "play": "Play",
       "rejected": {
         "auto_run_already_running": "Auto progression is already running.",
         "auto_run_not_running": "Auto progression is not running.",
@@ -554,6 +583,17 @@
       }
     },
     "seat": {
+      "badgeSpectator": "Spectating",
+      "createLabel": "My seat",
+      "disabled": {
+        "autoRunning": "Pause auto progression before switching",
+        "game": "Cannot switch seats during a game",
+        "roundRunning": "Cannot switch while an AI is speaking",
+        "votePending": "Cast your ballot before switching"
+      },
+      "goToVote": "Go to my ballot",
+      "label": "My seat",
+      "player": "Player",
       "rejected": {
         "game_in_progress": "Cannot change seats while a game is in progress.",
         "room_archived": "Cannot change seats in an archived room.",
@@ -563,7 +603,18 @@
         "seat_change_auto_running": "Pause auto progression before changing seats.",
         "seat_change_round_running": "Cannot change seats while an AI is speaking.",
         "seat_change_vote_pending": "Cast your ballot before changing seats."
-      }
+      },
+      "spectator": "Spectator",
+      "toggle": "Switch seat"
+    },
+    "whisperHide": {
+      "disabled": {
+        "archived": "All whispers are visible in archived rooms",
+        "game": "Cannot change during a game",
+        "roundRunning": "Cannot change while a round is running"
+      },
+      "label": "Hide whispers",
+      "tooltip": "Archiving the room automatically makes all whispers visible again."
     }
   },
   "rooms": {

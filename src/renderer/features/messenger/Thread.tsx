@@ -21,9 +21,12 @@ import { useRoomViewerRefresh } from '../../hooks/use-room-viewer-refresh';
 import { markChannelRead } from '../../hooks/use-channel-summaries-sync';
 import { useDocumentVisible } from '../../hooks/use-document-visible';
 import { useGlobalChannelLists } from '../../hooks/use-global-channel-lists';
+import { useRoomVotes } from '../../hooks/use-room-votes';
 import { useActiveChannelStore } from '../../stores/active-channel-store';
 import { useChannelSummaryStore } from '../../stores/channel-summary-store';
 import { useDefaultRoomStore } from '../../stores/default-room-store';
+import { useRoomAutoRunStore } from '../../stores/room-auto-run-store';
+import { useRoomStateStore } from '../../stores/room-state-store';
 import { useWhisperDraftStore } from '../../stores/whisper-draft-store';
 import { useTheme } from '../../theme/use-theme';
 import { conversationLabel } from '../chat-list/chat-list-model';
@@ -35,6 +38,7 @@ import { MemberPanel } from './MemberPanel';
 import type { MessageSpeaker } from './Message';
 import { renderMessageList } from './MessageList';
 import { PassTurnButton } from './PassTurnButton';
+import { deriveRoomVoteFlags } from './room-control-state';
 import { RoomHeader } from './RoomHeader';
 import type { WhisperCandidatesState } from './whisper-input';
 import type { WhisperReplyTarget } from './WhisperReplyButton';
@@ -61,6 +65,15 @@ export function Thread({ onCreateRoom, className }: ThreadProps): ReactElement {
   const { members, error: membersError, membersChannelId } = useChannelMembers(activeChannelId, memberChannels);
   const { messages, loading, error, refresh, loadOlder, hasOlder, loadingOlder } = useChannelMessages(activeChannelId);
   useRoomViewerRefresh(activeChannelId, refresh);
+  const activeRoomControl = useRoomStateStore((state) =>
+    activeChannelId !== null ? state.rooms[activeChannelId] ?? null : null);
+  const { votes: roomVotes } = useRoomVotes(activeChannel?.isChatRoom ? activeChannel.id : null);
+  const { voteRunning, votePendingForUser } = useMemo(() => deriveRoomVoteFlags(roomVotes), [roomVotes]);
+  useEffect(() => {
+    if (activeChannel?.isChatRoom) {
+      void useRoomAutoRunStore.getState().load(activeChannel.id);
+    }
+  }, [activeChannel?.id, activeChannel?.isChatRoom]);
   const summary = useChannelSummaryStore((state) =>
     state.summaries?.find((item) => item.channelId === activeChannelId) ?? null);
   const visible = useDocumentVisible();
@@ -191,13 +204,28 @@ export function Thread({ onCreateRoom, className }: ThreadProps): ReactElement {
   const messageRows = renderMessageList((messages ?? []).filter((m) => m.channelId === activeChannel.id),
     speakers, token.messageLayout, i18n.language, whisperReply);
 
+  const handleGoToVote = (): void => {
+    setDrawerOpen(true);
+    setTimeout(() => {
+      const target = document.querySelector<HTMLElement>('[data-testid="vote-ballot-form"], [data-testid="vote-panel"]');
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+  };
+
   return (
     <div data-testid="thread" data-empty="false" data-channel-id={activeChannel.id}
       className={`flex h-full min-h-0 min-w-0 flex-1 ${className ?? ''}`}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
         <RoomHeader key={activeChannel.id} channel={activeChannel} title={title} members={members}
           drawerOpen={drawerOpen} onToggleDrawer={() => setDrawerOpen((open) => !open)}
-          onNavigate={(channelId) => selectChannelByUser(channelId)} />
+          onNavigate={(channelId) => selectChannelByUser(channelId)}
+          votePendingForUser={votePendingForUser} voteRunning={voteRunning} onGoToVote={handleGoToVote} />
+        {activeChannel.isChatRoom && activeRoomControl?.seatError !== null && activeRoomControl?.seatError !== undefined ? (
+          <p data-testid="room-seat-error-banner" role="alert"
+            className="border-b border-border-soft px-5 py-2 text-xs text-danger-text">
+            {t('rooms.list.seatError')}
+          </p>
+        ) : null}
         {activeChannel.isChatRoom && activeChannel.readOnly ? (
           <p data-testid="room-archived-notice" className="border-b border-border-soft px-5 py-2 text-xs text-fg-muted">
             {t('rooms.readOnly')}

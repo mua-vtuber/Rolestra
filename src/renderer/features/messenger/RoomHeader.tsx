@@ -16,6 +16,9 @@ import { useTranslation } from 'react-i18next';
 
 import { Avatar } from '../../components/members/Avatar';
 import { LineIcon } from '../../components/shell/LineIcon';
+import { channelHasActivity, useChatActivityStore } from '../../stores/chat-activity-store';
+import { roomAutoRunStateOf, useRoomAutoRunStore } from '../../stores/room-auto-run-store';
+import { useRoomStateStore } from '../../stores/room-state-store';
 import { useTheme } from '../../theme/use-theme';
 import { InviteMembers } from '../rooms/InviteMembers';
 import { RoomControls } from '../rooms/RoomControls';
@@ -23,7 +26,16 @@ import { OpenVoteDialog } from '../votes/OpenVoteDialog';
 import { MessageSearchView } from '../search/MessageSearchView';
 import type { Channel } from '../../../shared/channel-types';
 import type { MemberView } from '../../../shared/member-profile-types';
+import {
+  DEFAULT_ROOM_CONTROL_STATE,
+  screenViewerKindForRoom,
+  type RoomControlInputs,
+} from './room-control-state';
 import { RoomMenu } from './RoomMenu';
+import { RoomOptionsDialog } from './RoomOptionsDialog';
+import { RoomProgressControls } from './RoomProgressControls';
+import { SeatToggle } from './SeatToggle';
+import { WhisperHideToggle } from './WhisperHideToggle';
 
 /** Most avatars the bubble header stacks. */
 const HEADER_AVATAR_MAX = 3;
@@ -39,17 +51,32 @@ export interface RoomHeaderProps {
   onToggleDrawer: () => void;
   /** Jump to a message found by the in-room search. */
   onNavigate: (channelId: string) => void;
+  votePendingForUser?: boolean;
+  voteRunning?: boolean;
+  onGoToVote?: () => void;
 }
 
 export function RoomHeader({
   channel, title, members, drawerOpen, onToggleDrawer, onNavigate,
+  votePendingForUser = false, voteRunning = false, onGoToVote,
 }: RoomHeaderProps): ReactElement {
   const { t } = useTranslation();
   const { token } = useTheme();
   const [voteOpen, setVoteOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [roomAction, setRoomAction] = useState<'archive' | 'delete' | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const roomControl = useRoomStateStore((state) => state.rooms[channel.id]) ?? DEFAULT_ROOM_CONTROL_STATE;
+  const autoRunEntry = useRoomAutoRunStore((state) => state.byRoom[channel.id]);
+  const autoRun = roomAutoRunStateOf(
+    autoRunEntry ? { [channel.id]: autoRunEntry } : {},
+    channel.id,
+  );
+  const hasModelContext = autoRunEntry?.hasModelContext ?? false;
+  const roundActive = useChatActivityStore(
+    (state) => Boolean(state.activeRounds[channel.id]) || channelHasActivity(state, channel.id),
+  );
   const logLayout = token.messageLayout === 'log';
   const group = channel.isChatRoom === true;
   const names = (members ?? []).map((member) => member.displayName).join(', ');
@@ -58,6 +85,17 @@ export function RoomHeader({
     : t('room.header.members', { names, count: members.length });
   const canOpenVote = group && !channel.readOnly;
   const canInvite = group && !channel.readOnly;
+  const canOpenOptions = group && !channel.readOnly;
+  const viewerKind = screenViewerKindForRoom(roomControl, channel.readOnly);
+  const controlInputs: RoomControlInputs = {
+    room: roomControl,
+    archived: channel.readOnly,
+    autoRun,
+    roundActive,
+    votePendingForUser,
+    voteRunning,
+    hasModelContext,
+  };
 
   return (
     <header data-testid="room-header"
@@ -81,14 +119,31 @@ export function RoomHeader({
           <RoomMenu channel={channel} actions={{
             onOpenVote: canOpenVote ? () => setVoteOpen(true) : undefined,
             onInvite: canInvite ? () => setInviteOpen(true) : undefined,
+            onOpenOptions: canOpenOptions ? () => setOptionsOpen(true) : undefined,
             onArchiveRoom: channel.isChatRoom ? () => setRoomAction('archive') : undefined,
             onDeleteRoom: channel.isChatRoom ? () => setRoomAction('delete') : undefined,
           }} />
+          {group ? <WhisperHideToggle channelId={channel.id} inputs={controlInputs} /> : null}
         </div>
         <div data-testid="room-subtitle" className="truncate text-meta text-fg-muted">{subtitle}</div>
       </div>
+      {group ? <SeatToggle channelId={channel.id} inputs={controlInputs} onGoToVote={onGoToVote} /> : null}
+      {group ? <RoomProgressControls channelId={channel.id} inputs={controlInputs} /> : null}
       {group ? (
-        logLayout ? (
+        viewerKind === 'user-player' ? (
+          logLayout ? (
+            <span data-testid="thread-whisper-hidden-notice" title={t('room.whisperHide.tooltip')}
+              className="shrink-0 text-meta text-whisper-fg">
+              {t('room.header.whispersHiddenLog')}
+            </span>
+          ) : (
+            <span data-testid="thread-whisper-hidden-notice" title={t('room.whisperHide.tooltip')}
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 border border-whisper-border px-2.5 text-meta text-whisper-fg [clip-path:var(--clip-control)]">
+              <LineIcon name="eyeOff" size={14} stroke={2} />
+              {t('room.header.whispersHidden')}
+            </span>
+          )
+        ) : logLayout ? (
           <span data-testid="thread-whisper-observer-notice" title={t('messenger.whisper.observerNotice')}
             className="shrink-0 text-meta text-whisper-fg">
             {t('room.header.observingLog')}
@@ -116,6 +171,9 @@ export function RoomHeader({
       ) : null}
       {canInvite && inviteOpen ? (
         <InviteMembers open channelId={channel.id} onOpenChange={setInviteOpen} />
+      ) : null}
+      {canOpenOptions && optionsOpen ? (
+        <RoomOptionsDialog open channelId={channel.id} inputs={controlInputs} onOpenChange={setOptionsOpen} />
       ) : null}
       {channel.isChatRoom ? (
         <RoomControls channelId={channel.id} readOnly={channel.readOnly}

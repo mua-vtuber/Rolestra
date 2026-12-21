@@ -521,18 +521,47 @@
       "observing": "귓속말까지 보는 중",
       "observingLog": "[귓속말까지 보는 중]",
       "participants": "참가자: {{names}}",
-      "search": "이 대화에서 검색"
+      "search": "이 대화에서 검색",
+      "whispersHidden": "귓속말 숨김",
+      "whispersHiddenLog": "[귓속말 숨김]"
     },
     "options": {
+      "autoLimit": {
+        "help": "1부터 {{max}}바퀴까지 설정할 수 있어요.",
+        "label": "최대 바퀴 수"
+      },
+      "disabled": {
+        "game": "게임 중에는 설정을 바꿀 수 없어요",
+        "running": "진행 중인 대화가 끝나야 설정을 바꿀 수 있어요"
+      },
+      "menu": "방 설정",
+      "progression": {
+        "auto": "자동",
+        "label": "진행 방식",
+        "manual": "수동"
+      },
       "rejected": {
         "game_in_progress": "게임이 진행 중이라 방 설정을 바꿀 수 없어요.",
         "room_archived": "보관된 대화방의 설정은 바꿀 수 없어요.",
         "room_not_found": "이 대화방을 찾지 못했어요.",
         "room_options_invalid": "방 설정 값이 올바르지 않아요.",
         "room_options_round_running": "대화가 진행 중이라 설정을 바꿀 수 없어요. 끝난 뒤 다시 시도해 주세요."
-      }
+      },
+      "save": "저장",
+      "title": "방 설정"
     },
     "progress": {
+      "advance": "다음 바퀴",
+      "advanceRunning": "진행 중이에요",
+      "counter": "{{done}} / {{limit}} 바퀴",
+      "disabled": {
+        "vote": "투표가 끝나야 시작할 수 있어요"
+      },
+      "needMessageFirst": "먼저 메시지를 보내 주세요",
+      "needNarrationFirst": "먼저 진행 메시지를 올려 주세요",
+      "pause": "일시정지",
+      "pausing": "이번 차례가 끝나면 멈춰요",
+      "play": "재생",
       "rejected": {
         "auto_run_already_running": "이미 자동 진행이 돌고 있어요.",
         "auto_run_not_running": "멈출 자동 진행이 없어요.",
@@ -552,6 +581,17 @@
       }
     },
     "seat": {
+      "badgeSpectator": "관전 중",
+      "createLabel": "내 자리",
+      "disabled": {
+        "autoRunning": "자동 진행을 멈춘 뒤 바꿀 수 있어요",
+        "game": "게임 중에는 자리를 바꿀 수 없어요",
+        "roundRunning": "AI 가 말하는 중이라 바꿀 수 없어요",
+        "votePending": "내 표를 낸 뒤 바꿀 수 있어요"
+      },
+      "goToVote": "내 표 내러 가기",
+      "label": "내 자리",
+      "player": "참가자",
       "rejected": {
         "game_in_progress": "게임이 진행 중이라 자리를 바꿀 수 없어요.",
         "room_archived": "보관된 대화방에서는 자리를 바꿀 수 없어요.",
@@ -561,7 +601,18 @@
         "seat_change_auto_running": "자동 진행을 멈춘 뒤 바꿀 수 있어요.",
         "seat_change_round_running": "AI 가 말하는 중이라 바꿀 수 없어요.",
         "seat_change_vote_pending": "내 표를 낸 뒤 바꿀 수 있어요."
-      }
+      },
+      "spectator": "관전자",
+      "toggle": "자리 바꾸기"
+    },
+    "whisperHide": {
+      "disabled": {
+        "archived": "보관된 방은 귓속말이 모두 보여요",
+        "game": "게임 중에는 바꿀 수 없어요",
+        "roundRunning": "대화가 진행 중이라 바꿀 수 없어요"
+      },
+      "label": "귓속말 숨기기",
+      "tooltip": "대화방을 보관하면 귓속말이 자동으로 모두 보입니다"
     }
   },
   "rooms": {
