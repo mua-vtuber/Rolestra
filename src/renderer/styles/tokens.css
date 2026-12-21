@@ -89,6 +89,9 @@
   --color-whisper-bg: rgba(181,240,255,0.05);
   --color-notice-bg: rgba(103,175,255,0.09);
   --color-notice-fg: #9fb6d0;
+  --color-narration-bg: rgba(103,175,255,0.09);
+  --color-narration-fg: #b9d8f4;
+  --font-style-narration: italic;
   --color-name-palette-fg: #07111d;
   --color-log-mark: #9fb6d0;
   --overlay-screen: none;
@@ -178,6 +181,9 @@
   --color-whisper-bg: #f3f8fc;
   --color-notice-bg: #e4ebf3;
   --color-notice-fg: #4f6784;
+  --color-narration-bg: #e4ebf3;
+  --color-narration-fg: #2c4a6b;
+  --font-style-narration: italic;
   --color-name-palette-fg: #ffffff;
   --color-log-mark: #546c8a;
   --overlay-screen: none;
@@ -267,6 +273,9 @@
   --color-whisper-bg: rgba(181,240,255,0.05);
   --color-notice-bg: rgba(103,175,255,0.09);
   --color-notice-fg: #9fb6d0;
+  --color-narration-bg: rgba(103,175,255,0.09);
+  --color-narration-fg: #b9d8f4;
+  --font-style-narration: italic;
   --color-name-palette-fg: #07111d;
   --color-log-mark: #9fb6d0;
   --overlay-screen: none;
@@ -356,6 +365,9 @@
   --color-whisper-bg: transparent;
   --color-notice-bg: transparent;
   --color-notice-fg: #595959;
+  --color-narration-bg: transparent;
+  --color-narration-fg: #3a3a3a;
+  --font-style-narration: italic;
   --color-name-palette-fg: #f6f6f6;
   --color-log-mark: #595959;
   --overlay-screen: none;
@@ -445,6 +457,9 @@
   --color-whisper-bg: transparent;
   --color-notice-bg: transparent;
   --color-notice-fg: #9bc29b;
+  --color-narration-bg: transparent;
+  --color-narration-fg: #c7e5c6;
+  --font-style-narration: italic;
   --color-name-palette-fg: #081008;
   --color-log-mark: #9bc29b;
   --overlay-screen: repeating-linear-gradient(0deg, rgba(137,240,154,0.035) 0px, rgba(137,240,154,0.035) 1px, transparent 1px, transparent 3px);

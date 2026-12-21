@@ -16,16 +16,18 @@ import { useTranslation } from 'react-i18next';
 import { ChoiceGroup, ChoiceItem } from '../../components/primitives/choice-group';
 import {
   CHAT_VOTE_USER_REASON_MAX_CHARS, CHAT_VOTE_VALUES, voteBallotRejectionOf,
-  type ChatVoteBallotRejection, type ChatVoteValue,
+  type ChatVoteValue,
 } from '../../../shared/chat-vote-types';
+import { roomControlRejectionOf } from '../../../shared/room-control-types';
 import type { VoteAction } from '../../hooks/use-room-votes';
+import { roomControlErrorKey } from '../rooms/room-control-errors';
 
 export interface UserBallotFormProps {
   questionId: string;
   perform: (questionId: string, action: VoteAction) => Promise<void>;
 }
 
-type BallotFailure = ChatVoteBallotRejection | 'unknown';
+type BallotFailure = { reason: string; key: string | null };
 
 export function UserBallotForm({ questionId, perform }: UserBallotFormProps): ReactElement {
   const { t } = useTranslation();
@@ -46,7 +48,17 @@ export function UserBallotForm({ questionId, perform }: UserBallotFormProps): Re
     try {
       await perform(questionId, action);
     } catch (error) {
-      setFailure(voteBallotRejectionOf(error) ?? 'unknown');
+      const rejection = voteBallotRejectionOf(error);
+      if (rejection !== null) {
+        setFailure({ reason: rejection, key: `messenger.vote.ballotRejected.${rejection}` });
+      } else {
+        const controlKey = roomControlErrorKey('ballot', error);
+        setFailure(
+          controlKey !== null
+            ? { reason: roomControlRejectionOf(error) ?? 'unknown', key: controlKey }
+            : { reason: 'unknown', key: null },
+        );
+      }
     } finally {
       running.current = false;
       setBusy(null);
@@ -88,8 +100,8 @@ export function UserBallotForm({ questionId, perform }: UserBallotFormProps): Re
         </span>
       </label>
       {failure !== null ? (
-        <p data-testid="vote-ballot-error" data-reason={failure} role="alert" className="text-xs text-danger-text">
-          {failure === 'unknown' ? t('messenger.vote.ballotError') : t(`messenger.vote.ballotRejected.${failure}`)}
+        <p data-testid="vote-ballot-error" data-reason={failure.reason} role="alert" className="text-xs text-danger-text">
+          {failure.key !== null ? t(failure.key) : t('messenger.vote.ballotError')}
         </p>
       ) : null}
       <div className="flex flex-wrap justify-end gap-1">

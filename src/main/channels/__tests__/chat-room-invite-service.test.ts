@@ -16,6 +16,8 @@ import { ChannelRepository } from '../channel-repository';
 import { ChatRoomInviteRejectedError, ChatRoomInviteService } from '../chat-room-invite-service';
 import { ChatRoomRepository } from '../chat-room-repository';
 import { ChatRoomService } from '../chat-room-service';
+import { RoomSeatRepository } from '../room-seat-repository';
+import { RoomSeatService } from '../room-seat-service';
 import { MessageRepository } from '../message-repository';
 import { MessageService } from '../message-service';
 
@@ -76,14 +78,23 @@ beforeEach(() => {
   }) };
   const channelRepo = new ChannelRepository(db);
   repo = new ChatRoomRepository(db, channelRepo);
-  rooms = new ChatRoomService(repo, channelRepo, providers, profiles);
+  rooms = new ChatRoomService(repo, channelRepo, providers, profiles,
+    new RoomSeatService({ repo: new RoomSeatRepository(db), now: () => 1 }));
   messages = new MessageService(new MessageRepository(db), rooms);
   userName = 'User';
-  service = new ChatRoomInviteService(repo, providers, profiles, messages, () => userName);
-  roomId = rooms.create({ name: 'Room', participants: [def('p1'), def('p2')] }).id;
+  service = new ChatRoomInviteService(repo, providers, profiles, messages, () => userName, {
+    assertNoGameOwner: () => undefined,
+  });
+  roomId = rooms.create({
+    name: 'Room', participants: [def('p1'), def('p2')],
+    userSeat: 'player', progressionMode: 'manual', autoRoundLimit: null,
+  }).id;
   const fullIds = Array.from({ length: CHAT_ROOM_MAX_PARTICIPANTS }, (_, n) => `f${n}`);
   for (const id of fullIds) names.set(id, `Full ${id}`);
-  fullRoomId = rooms.create({ name: 'Full', participants: fullIds.map(def) }).id;
+  fullRoomId = rooms.create({
+    name: 'Full', participants: fullIds.map(def),
+    userSeat: 'player', progressionMode: 'manual', autoRoundLimit: null,
+  }).id;
   insertChannel(db, DM_ID, null, 'dm');
 });
 

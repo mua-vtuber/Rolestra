@@ -130,7 +130,7 @@ describe('MessageService', () => {
     messageService.appendWhisper({ channelId, authorId: 'bob', recipientId: 'alice', recipientKind: 'member',
       senderName: 'Bob', recipientName: 'Alice', sourceMessageId: source.id,
       replyToMessageId: secret.id, threadSeq: 2, content: 'reply apricot' });
-    expect(messageService.listByChannel(channelId, { limit: 1 }).map((m) => m.content))
+    expect(messageService.listByChannel(channelId, { limit: 1 }, { kind: 'public' }).map((m) => m.content))
       .toEqual(['public apricot']);
     expect(messageService.listByChannel(channelId, {}, { kind: 'observer' }).map((m) => m.id))
       .toContain(secret.id);
@@ -138,7 +138,7 @@ describe('MessageService', () => {
       .toContain(secret.id);
     expect(messageService.listByChannel(channelId, {}, { kind: 'provider', providerId: 'charlie' }).map((m) => m.id))
       .not.toContain(secret.id);
-    expect(messageService.search('hidden')).toEqual([]);
+    expect(messageService.search('hidden', {}, { kind: 'public' })).toEqual([]);
     expect(messageService.searchWithContext('hidden', { channelId }, { kind: 'observer' })[0]?.id)
       .toBe(secret.id);
     for (const providerId of ['alice', 'bob']) {
@@ -149,9 +149,9 @@ describe('MessageService', () => {
     }
     expect(messageService.searchWithContext('hidden', { channelId },
       { kind: 'provider', providerId: 'charlie' })).toEqual([]);
-    expect(messageService.searchWithContext('apricot', { channelId, limit: 1 })[0]?.id)
+    expect(messageService.searchWithContext('apricot', { channelId, limit: 1 }, { kind: 'public' })[0]?.id)
       .toBe(publicMessage.id);
-    expect(messageRepo.get(secret.id)).toBeNull();
+    expect(messageRepo.get(secret.id, { kind: 'public' })).toBeNull();
     expect(messageRepo.get(secret.id, { kind: 'observer' })?.whisper?.recipientId).toBe('bob');
     expect(db.prepare('SELECT id FROM messages WHERE channel_id = ? AND id = ?').get(channelId, secret.id))
       .toEqual({ id: secret.id });
@@ -242,7 +242,7 @@ describe('MessageService', () => {
       expect(msg.role).toBe('user');
       expect(msg.content).toBe('hello world');
       expect(msg.meta).toBeNull();
-      expect(messageRepo.get(msg.id)).toEqual(msg);
+      expect(messageRepo.get(msg.id, { kind: 'observer' })).toEqual(msg);
     });
 
     it('throws UserAuthorMismatchError when authorKind=user but authorId!="user"', async () => {
@@ -271,7 +271,7 @@ describe('MessageService', () => {
       } catch {
         /* expected */
       }
-      expect(messageService.listByChannel(channelId)).toHaveLength(0);
+      expect(messageService.listByChannel(channelId, {}, { kind: 'observer' })).toHaveLength(0);
     });
 
     it('wraps the DB trigger into AuthorTriggerError when member authorId is unknown', async () => {
@@ -318,7 +318,7 @@ describe('MessageService', () => {
       });
       // Read it back cold through the repo to make sure it's really in SQL,
       // not just cached in the service.
-      const loaded = messageRepo.get(msg.id);
+      const loaded = messageRepo.get(msg.id, { kind: 'observer' });
       expect(loaded?.meta).toEqual({
         mentions: ['prov-a'],
         approvalRef: 'appr-123',
@@ -336,7 +336,7 @@ describe('MessageService', () => {
         content: 'no meta',
         meta: null,
       });
-      const loaded = messageRepo.get(msg.id);
+      const loaded = messageRepo.get(msg.id, { kind: 'observer' });
       expect(loaded?.meta).toBeNull();
       // And the raw column is SQL NULL (not the string "null").
       const raw = db
@@ -415,7 +415,7 @@ describe('MessageService', () => {
         expect(saved!.id).toMatch(/^[0-9a-f-]{36}$/);
 
         // (c) the row is actually in the DB (insert committed before emit).
-        expect(messageRepo.get(saved!.id)).toEqual(saved);
+        expect(messageRepo.get(saved!.id, { kind: 'observer' })).toEqual(saved);
 
         // (d) the failure was routed through the structured logger, not
         // console.warn — this is what replaces "listener error crashes
@@ -525,7 +525,7 @@ describe('MessageService', () => {
         content: 'third',
       });
 
-      const listed = messageService.listByChannel(channelId);
+      const listed = messageService.listByChannel(channelId, {}, { kind: 'observer' });
       expect(listed.map((m) => m.id)).toEqual([c.id, b.id, a.id]);
     });
 
@@ -557,7 +557,7 @@ describe('MessageService', () => {
 
       const older = messageService.listByChannel(channelId, {
         before: c.createdAt,
-      });
+      }, { kind: 'observer' });
       // Strictly older than C.
       expect(older.map((m) => m.id)).toEqual([b.id, a.id]);
     });
@@ -573,7 +573,7 @@ describe('MessageService', () => {
           content: `m${i}`,
         });
       }
-      const two = messageService.listByChannel(channelId, { limit: 2 });
+      const two = messageService.listByChannel(channelId, { limit: 2 }, { kind: 'observer' });
       expect(two).toHaveLength(2);
     });
 
@@ -587,18 +587,18 @@ describe('MessageService', () => {
           content: String(i), meta: null, createdAt: 1000,
         });
       }
-      const first = messageService.listByChannel(channelId, { limit: 50 });
+      const first = messageService.listByChannel(channelId, { limit: 50 }, { kind: 'observer' });
       const second = messageService.listByChannel(channelId, {
         limit: 50, beforeMessageId: first.at(-1)?.id,
-      });
+      }, { kind: 'observer' });
       const third = messageService.listByChannel(channelId, {
         limit: 50, beforeMessageId: second.at(-1)?.id,
-      });
+      }, { kind: 'observer' });
       expect([...first, ...second, ...third]).toHaveLength(101);
       expect(new Set([...first, ...second, ...third].map((row) => row.id)).size).toBe(101);
       expect(() => messageService.listByChannel(otherChannelId, {
         beforeMessageId: first.at(-1)?.id,
-      })).toThrow('cursor not found');
+      }, { kind: 'observer' })).toThrow('cursor not found');
     });
   });
 });

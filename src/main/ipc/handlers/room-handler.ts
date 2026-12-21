@@ -2,10 +2,19 @@ import type { IpcRequest, IpcResponse } from '../../../shared/ipc-types';
 import type { ChatRoomInviteService } from '../../channels/chat-room-invite-service';
 import type { ChatRoomService } from '../../channels/chat-room-service';
 import type { DefaultRoomService } from '../../channels/default-room-service';
+import type { RoundTriggerRegistry } from '../../channels/round-trigger';
+import { buildRoomView } from './room-control-handler';
 
 let accessor: (() => ChatRoomService) | null = null;
 let inviteAccessor: (() => ChatRoomInviteService) | null = null;
 let defaultRoomAccessor: (() => DefaultRoomService) | null = null;
+let archiveRoundTriggerAccessor: (() => Pick<RoundTriggerRegistry, 'endGameForArchive'>) | null = null;
+
+export function setRoomArchiveRoundTriggerAccessor(
+  fn: () => Pick<RoundTriggerRegistry, 'endGameForArchive'>,
+): void {
+  archiveRoundTriggerAccessor = fn;
+}
 
 export function setChatRoomServiceAccessor(fn: () => ChatRoomService): void {
   accessor = fn;
@@ -21,15 +30,26 @@ export function getChatRoomServiceOrNull(): ChatRoomService | null {
 }
 
 export function handleRoomCreate(data: IpcRequest<'room:create'>): IpcResponse<'room:create'> {
-  return { room: getChatRoomService().create(data) };
+  const record = getChatRoomService().create({
+    name: data.name,
+    participants: data.participants,
+    userSeat: data.userSeat ?? 'player',
+    progressionMode: data.progressionMode ?? 'manual',
+    autoRoundLimit: data.autoRoundLimit ?? null,
+  });
+  return { room: buildRoomView(record) };
 }
 
 export function handleRoomList(): IpcResponse<'room:list'> {
-  return { rooms: getChatRoomService().list() };
+  return { rooms: getChatRoomService().list().map(buildRoomView) };
 }
 
 export function handleRoomArchive(data: IpcRequest<'room:archive'>): IpcResponse<'room:archive'> {
-  return { room: getChatRoomService().archive(data.channelId) };
+  if (!archiveRoundTriggerAccessor) {
+    throw new Error('room handler: archive round trigger not initialized');
+  }
+  archiveRoundTriggerAccessor().endGameForArchive(data.channelId);
+  return { room: buildRoomView(getChatRoomService().archive(data.channelId)) };
 }
 
 export function handleRoomDelete(data: IpcRequest<'room:delete'>): IpcResponse<'room:delete'> {
@@ -68,5 +88,9 @@ function getDefaultRoomService(): DefaultRoomService {
 export function handleRoomEnsureDefault(
   data: IpcRequest<'room:ensure-default'>,
 ): IpcResponse<'room:ensure-default'> {
-  return getDefaultRoomService().provisionIfDue(data.language);
+  const result = getDefaultRoomService().provisionIfDue(data.language);
+  if (result.status === 'created') {
+    return { status: 'created', room: buildRoomView(result.room) };
+  }
+  return result;
 }

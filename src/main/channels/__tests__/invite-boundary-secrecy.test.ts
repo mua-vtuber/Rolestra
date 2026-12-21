@@ -165,6 +165,8 @@ describe.each<Kind>(['cli', 'api'])('invited AI never receives pre-join rows (%s
         cooldown: async () => undefined,
       }) as never,
       () => 'C:/chat-consensus', asAbsolutePath('C:/chat-cli-instructions', 'invite-boundary-secrecy'),
+      undefined, undefined,
+      { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined, assertUserCanVote: () => undefined },
     );
     // The question goes to everyone (user decision 8).
     const vote = votes.openVote({ channelId: room.id, question: 'Proposal', participate: false, proposalId: null });
@@ -205,7 +207,7 @@ describe.each<Kind>(['cli', 'api'])('invited AI never receives pre-join rows (%s
       const source = rt.messages.append(userRow(room, 'ROUND_BEFORE_INVITE'));
       rt.invite(room, ['late']);
       scriptRound(rt, ['x', 'y']);
-      await rt.responder.handle(source, room);
+      await rt.startRound(room, source, 'user_message');
       expect(rt.publicReplies(room.id, 'y')).toContain(`y line ${roundNo}`);
       expect(rt.callsFor('late')).toHaveLength(0);
       expect(rt.notices(room.id)).toEqual([]);

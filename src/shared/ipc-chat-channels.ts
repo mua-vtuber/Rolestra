@@ -3,10 +3,13 @@
  * whispers and votes (split out of `ipc-types.ts`, whose `IpcChannelMap`
  * joins this map with the setup channels).
  */
+import type { AutoRunState } from './auto-run-types';
 import type { ChannelSummary } from './channel-summary-types';
 import type {
-  ChatRoom, ChatRoomMember, CreateChatRoomInput, CreateChatRoomParticipant, EnsureDefaultRoomResponse,
+  ChatRoom, ChatRoomMember, CreateChatRoomParticipant, CreateChatRoomRequest, EnsureDefaultRoomResponse,
 } from './chat-room-types';
+import type { ProgressionMode, RoomOptions, WhisperVisibility } from './room-options-types';
+import type { RoomSeat } from './room-seat-types';
 import type { AppLocale } from './locale-types';
 import type { Message } from './message-types';
 import type { ChatVote, ChatVoteProposal, ChatVoteValue } from './chat-vote-types';
@@ -50,12 +53,41 @@ export type ChatIpcChannelMap = {
     response: { success: true };
   };
   'room:create': {
-    request: CreateChatRoomInput;
+    request: CreateChatRoomRequest;
     response: { room: ChatRoom };
   };
   'room:list': {
     request: undefined;
     response: { rooms: ChatRoom[] };
+  };
+  'room:update-options': {
+    request: {
+      channelId: string;
+      whisperVisibility?: WhisperVisibility;
+      progressionMode?: ProgressionMode;
+      autoRoundLimit?: number;
+    };
+    response: { options: RoomOptions };
+  };
+  'room:set-user-seat': {
+    request: { channelId: string; seat: RoomSeat };
+    response: { seat: RoomSeat; changed: boolean };
+  };
+  'room:post-narration': {
+    request: { channelId: string; text: string };
+    response: { messageId: string };
+  };
+  'room:auto-run-start': {
+    request: { channelId: string };
+    response: { state: AutoRunState };
+  };
+  'room:auto-run-pause': {
+    request: { channelId: string };
+    response: { state: AutoRunState };
+  };
+  'room:get-auto-run': {
+    request: { channelId: string };
+    response: { state: AutoRunState; hasModelContext: boolean };
   };
   'room:archive': {
     request: { channelId: string };
@@ -116,6 +148,14 @@ export type ChatIpcChannelMap = {
   'chat:send-whisper': {
     request: { channelId: string; recipientProviderId: string; content: string };
     response: { message: Message };
+  };
+  /**
+   * Spectator manual round advance (spec 2026-12-10 §1-3, §6-1).
+   * Stores a hidden `round_advanced` system row and starts one round.
+   */
+  'chat:advance-round': {
+    request: { channelId: string };
+    response: { sourceMessageId: string };
   };
   /**
    * Channels with a round running or waiting right now (QA M1): the state

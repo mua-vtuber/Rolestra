@@ -5,9 +5,11 @@
  * 서로 다른 도메인이므로 둘 다 유지한다. import 시 별칭으로 구분한다.
  */
 
+import type { AutoRunStopReason } from './auto-run-types';
 import type { ChatVoteResult } from './chat-vote-types';
 import type { PlanningDesignCheckCardMeta } from './planning-design-check-types';
 import type { ProviderFailureCause } from './provider-failure-types';
+import type { RoomSeat } from './room-seat-types';
 import type {
   MinutesCardMeta, OpinionCardMeta, ReviewGateCardMeta, WireframeCheckpointCardMeta,
 } from './legacy-message-card-types';
@@ -23,6 +25,8 @@ export type MessageRole = 'user' | 'assistant' | 'system' | 'tool';
 export type MessageViewer =
   | { kind: 'public' }
   | { kind: 'observer' }
+  /** Screen viewer for a hidden-whisper room (spec 2026-12-10 §3-1). */
+  | { kind: 'user-player' }
   | { kind: 'provider'; providerId: string }
   /**
    * Public rows after this AI's room join boundary, no whisper at all, no
@@ -86,6 +90,10 @@ export const CHAT_ERROR_CODES = [
 ] as const;
 export type ChatErrorCode = (typeof CHAT_ERROR_CODES)[number];
 
+/** Which chat action failed — determines whether a hidden-whisper room neutralises the notice (spec §3-1). */
+export const CHAT_ERROR_SCOPES = ['public_turn', 'ai_whisper', 'user_whisper'] as const;
+export type ChatErrorScope = (typeof CHAT_ERROR_SCOPES)[number];
+
 export function isChatErrorCode(value: unknown): value is ChatErrorCode {
   return typeof value === 'string' && (CHAT_ERROR_CODES as readonly string[]).includes(value);
 }
@@ -125,16 +133,34 @@ export function isChatSilenceNotice(value: unknown): value is ChatSilenceNotice 
  */
 export const CHAT_PASS_CODE = 'user_pass' as const;
 export const CHAT_VOTE_RESULT_CODE = 'vote_result' as const;
+export const CHAT_SEAT_CHANGED_CODE = 'seat_changed' as const;
+export const CHAT_NARRATION_CODE = 'narration' as const;
+export const CHAT_ROUND_ADVANCED_CODE = 'round_advanced' as const;
+export const CHAT_AUTO_RUN_STOPPED_CODE = 'auto_run_stopped' as const;
+export const CHAT_TURN_FAILED_NEUTRAL_CODE = 'turn_failed_neutral' as const;
 
-export function isChatVoteResultMessage(message: Pick<Message, 'authorKind' | 'role' | 'meta'>):
-  message is Pick<Message, 'authorKind' | 'role' | 'meta'> & { meta: MessageMeta & { chatVoteResult: ChatVoteResult } } {
-  const result = message.meta?.chatVoteResult;
-  return message.authorKind === 'user' && message.role === 'user' &&
-    result != null && typeof result.voteId === 'string' && typeof result.title === 'string' &&
+function hasValidChatVoteResultMeta(meta: MessageMeta | null | undefined): meta is MessageMeta & { chatVoteResult: ChatVoteResult } {
+  const result = meta?.chatVoteResult;
+  return result != null && typeof result.voteId === 'string' && typeof result.title === 'string' &&
     result.counts != null && ['agree', 'oppose', 'abstain', 'failed'].every((key) => {
       const count = result.counts[key as keyof ChatVoteResult['counts']];
       return Number.isSafeInteger(count) && count >= 0;
     });
+}
+
+/** Matches only the player-sent (user public) vote result shape (`modelFacingBody`, spec 2026-12-10 §5-1). */
+export function isUserVoteResultMessage(message: Pick<Message, 'authorKind' | 'role' | 'meta'>):
+  message is Pick<Message, 'authorKind' | 'role' | 'meta'> & { meta: MessageMeta & { chatVoteResult: ChatVoteResult } } {
+  return message.authorKind === 'user' && message.role === 'user' && hasValidChatVoteResultMeta(message.meta);
+}
+
+/** Matches both player-sent (user public) and spectator-sent (system public) vote result rows (spec 2026-12-10 §5-1). */
+export function isChatVoteResultMessage(message: Pick<Message, 'authorKind' | 'role' | 'meta'>):
+  message is Pick<Message, 'authorKind' | 'role' | 'meta'> & { meta: MessageMeta & { chatVoteResult: ChatVoteResult } } {
+  const isUserOrSystem =
+    (message.authorKind === 'user' && message.role === 'user') ||
+    (message.authorKind === 'system' && message.role === 'system');
+  return isUserOrSystem && hasValidChatVoteResultMeta(message.meta);
 }
 
 export function isChatPassMessage(message: Pick<Message, 'authorKind' | 'role' | 'meta'>): boolean {
@@ -169,7 +195,7 @@ export function isChatMemberInvitedMessage(message: Pick<Message, 'authorKind' |
  * (`chatMemberInvited`)은 모델에게도 보이므로 이 목록에 없다(명세 2026-10-22 7-2) —
  * 화면에서 알림 줄로 보이는 것은 `authorKind === 'system'` 조건이 맡는다.
  */
-export const OBSERVER_NOTICE_META_KEYS = ['chatError', 'chatSilence'] as const;
+export const OBSERVER_NOTICE_META_KEYS = ['chatError', 'chatSilence', 'chatErrorNeutral'] as const;
 
 export function isObserverNotice(message: Pick<Message, 'role' | 'meta'>): boolean {
   const meta = message.meta;
@@ -196,6 +222,8 @@ export interface MessageMeta {
    * 모델 입력에도 들어가지 않는다 (`message-visibility.ts`).
    */
   chatError?: ChatErrorCode;
+  /** Which action failed: `public_turn`, `ai_whisper`, or `user_whisper` (spec 2026-12-10 §3-1). */
+  chatErrorScope?: ChatErrorScope;
   /** 실패 원인 코드. chatError === 'provider_error' 일 때만. */
   chatErrorCause?: ProviderFailureCause;
   /** 원인의 짧은 표식(HTTP 503, ENOTFOUND, claude, 모델 이름). 제공자 글·키 값은 절대 없음. */
@@ -217,6 +245,16 @@ export interface MessageMeta {
    * {@link CHAT_MEMBER_INVITED_CODE} 를 `content` 로 쓴다.
    */
   chatMemberInvited?: ChatMemberInvitedNotice;
+  /** User seat change notice (`role='system'`, spec 2026-12-10 §1-2). */
+  chatSeatChanged?: { seat: RoomSeat };
+  /** Spectator narration (`role='system'`, spec 2026-12-10 §1-4). */
+  chatNarration?: { text: string };
+  /** Hidden system source row for advance/auto rounds (`role='system'`, spec 2026-12-10 §1-3). */
+  chatRoundAdvanced?: Record<string, never>;
+  /** Auto-run stop notice (`role='system'`, spec 2026-12-10 §1-6). */
+  chatAutoRunStopped?: { reason: AutoRunStopReason; roundsDone: number; limit: number };
+  /** Neutralised failure row projected for a hidden-whisper screen viewer (spec 2026-12-10 §3-1). */
+  chatErrorNeutral?: true;
   [k: string]: unknown;
 }
 

@@ -33,7 +33,7 @@ describe('shared vote result model context', () => {
     rt.script('bob', publicReply('reaction B'));
     const message = rt.messages.append({ channelId: room.id, authorId: 'user', authorKind: 'user', role: 'user',
       content: 'vote_result', meta: { chatVoteResult: result } });
-    await rt.responder.handle(message, room);
+    await rt.startRound(room, message, 'vote_result');
 
     expect(rt.roundStatus(message.id)).toBe('finished');
     for (const id of ['alice', 'bob']) {
@@ -58,7 +58,7 @@ describe('shared vote result model context', () => {
       content: 'vote_result', meta: { chatVoteResult: result } });
     rt.messages.append({ channelId: room.id, authorId: 'user', authorKind: 'user', role: 'user',
       content: 'Let us vote on the forest' });
-    expect(rt.messages.search('vote', { channelId: room.id }).map((hit) => hit.content))
+    expect(rt.messages.search('vote', { channelId: room.id }, { kind: 'observer' }).map((hit) => hit.content))
       .toEqual(['Let us vote on the forest']);
     expect(rt.messages.searchWithContext('vote', { channelId: room.id }, { kind: 'observer' }).map((hit) => hit.content))
       .toEqual(['Let us vote on the forest']);

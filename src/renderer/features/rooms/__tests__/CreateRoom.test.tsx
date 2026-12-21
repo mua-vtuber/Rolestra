@@ -58,10 +58,13 @@ describe('CreateRoom', () => {
     fireEvent.click(screen.getByTestId('room-create-submit'));
     await waitFor(() => expect(created).toHaveBeenCalledWith('room-1'));
     expect(invoke).toHaveBeenCalledWith('room:create', {
-      name: 'Mystery', participants: [
+      name: 'Mystery',
+      participants: [
         { providerId: 'ai-a', personaSource: 'default' },
         { providerId: 'ai-b', personaSource: 'custom', customPersona: 'A cheerful witness' },
       ],
+      userSeat: 'player',
+      progressionMode: 'manual',
     });
   });
 
@@ -98,5 +101,34 @@ describe('CreateRoom', () => {
     fireEvent.click(screen.getByTestId('room-create-submit'));
     expect(await screen.findByTestId('room-create-error')).toBeTruthy();
     expect((screen.getByTestId('room-create-name') as HTMLInputElement).value).toBe('Draft');
+  });
+
+  it('has seat and progression fields, no whisper or topic field, and sends autoRoundLimit only for auto', async () => {
+    await i18next.changeLanguage('ko');
+    const invoke = vi.fn(async () => ({ room: { id: 'room-auto' } }));
+    vi.stubGlobal('arena', { invoke });
+    const created = vi.fn();
+    render(<CreateRoom open onOpenChange={() => {}} onCreated={created} />);
+    expect(screen.queryByTestId('room-create-whisper')).toBeNull();
+    expect(screen.queryByTestId('room-create-topic')).toBeNull();
+    expect(screen.queryByTestId('room-create-auto-limit')).toBeNull();
+
+    fireEvent.change(screen.getByTestId('room-create-name'), { target: { value: 'Watch Room' } });
+    fireEvent.click(screen.getByTestId('room-participant-ai-a'));
+    fireEvent.click(screen.getByTestId('room-create-seat-spectator'));
+    fireEvent.click(screen.getByTestId('room-create-progression-auto'));
+    const limitInput = screen.getByTestId('room-create-auto-limit') as HTMLInputElement;
+    expect(limitInput.value).toBe('5');
+    fireEvent.change(limitInput, { target: { value: '12' } });
+    fireEvent.click(screen.getByTestId('room-create-submit'));
+
+    await waitFor(() => expect(created).toHaveBeenCalledWith('room-auto'));
+    expect(invoke).toHaveBeenCalledWith('room:create', {
+      name: 'Watch Room',
+      participants: [{ providerId: 'ai-a', personaSource: 'default' }],
+      userSeat: 'spectator',
+      progressionMode: 'auto',
+      autoRoundLimit: 12,
+    });
   });
 });

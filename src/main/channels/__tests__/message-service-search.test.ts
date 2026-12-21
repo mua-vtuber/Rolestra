@@ -132,7 +132,7 @@ describe('MessageService', () => {
         content: 'apple pie',
       });
 
-      const hits = messageService.search('banana', { channelId });
+      const hits = messageService.search('banana', { channelId }, { kind: 'observer' });
       expect(hits).toHaveLength(1);
       expect(hits[0]!.content).toBe('banana tree');
       // bm25 is negative (smaller = more relevant).
@@ -169,7 +169,7 @@ describe('MessageService', () => {
 
       const hits = messageService.search('strawberry', {
         projectId: target.id,
-      });
+      }, { kind: 'observer' });
       expect(hits).toHaveLength(1);
       expect(hits[0]!.channelId).toBe(targetCh.id);
     });
@@ -195,14 +195,14 @@ describe('MessageService', () => {
         content: 'also watermelon here',
       });
 
-      const hits = messageService.search('watermelon');
+      const hits = messageService.search('watermelon', {}, { kind: 'observer' });
       expect(hits).toHaveLength(2);
     });
 
     it('throws SearchScopeError when both channelId and projectId are given', async () => {
       const { channelId, projectId } = await makeChannel();
       expect(() =>
-        messageService.search('foo', { channelId, projectId }),
+        messageService.search('foo', { channelId, projectId }, { kind: 'observer' }),
       ).toThrow(SearchScopeError);
     });
 
@@ -219,7 +219,7 @@ describe('MessageService', () => {
       });
       // FTS5 parses an unterminated quoted phrase as a syntax error.
       expect(() =>
-        messageService.search('"unterminated phrase', { channelId }),
+        messageService.search('"unterminated phrase', { channelId }, { kind: 'observer' }),
       ).toThrow(InvalidQueryError);
     });
 
@@ -251,7 +251,7 @@ describe('MessageService', () => {
 
       let caught: unknown;
       try {
-        svc.search('any query');
+        svc.search('any query', {}, { kind: 'observer' });
       } catch (err) {
         caught = err;
       }
@@ -278,7 +278,7 @@ describe('MessageService', () => {
         content: 'pineapple once, with other words around it',
       });
 
-      const hits = messageService.search('pineapple', { channelId });
+      const hits = messageService.search('pineapple', { channelId }, { kind: 'observer' });
       expect(hits).toHaveLength(2);
       expect(hits[0]!.id).toBe(denser.id);
       expect(hits[0]!.rank).toBeLessThanOrEqual(hits[1]!.rank);
@@ -300,6 +300,7 @@ describe('MessageService', () => {
       const limited = messageService.search(
         'keyword0 OR keyword1 OR keyword2',
         { channelId, limit: 2 },
+        { kind: 'observer' },
       );
       expect(limited).toHaveLength(2);
     });
@@ -326,7 +327,7 @@ describe('MessageService', () => {
 
       const hits = messageService.searchWithContext('pineapple', {
         projectId: project.id,
-      });
+      }, { kind: 'observer' });
       expect(hits).toHaveLength(1);
       expect(hits[0]!.channelName).toBe('general');
       expect(hits[0]!.projectName).toBe('Alpha');
@@ -337,7 +338,7 @@ describe('MessageService', () => {
     it('propagates SearchScopeError when both scope options given', async () => {
       const { channelId, projectId } = await makeChannel();
       expect(() =>
-        messageService.searchWithContext('x', { channelId, projectId }),
+        messageService.searchWithContext('x', { channelId, projectId }, { kind: 'observer' }),
       ).toThrow(SearchScopeError);
     });
 
@@ -351,7 +352,7 @@ describe('MessageService', () => {
         content: 'indexable content',
       });
       expect(() =>
-        messageService.searchWithContext('"no close quote', { channelId }),
+        messageService.searchWithContext('"no close quote', { channelId }, { kind: 'observer' }),
       ).toThrow(InvalidQueryError);
     });
 
@@ -369,6 +370,7 @@ describe('MessageService', () => {
       const hits = messageService.searchWithContext(
         'match0 OR match1 OR match2 OR match3',
         { channelId, limit: 2 },
+        { kind: 'observer' },
       );
       expect(hits).toHaveLength(2);
     });
@@ -389,7 +391,7 @@ describe('MessageService', () => {
         role: 'user',
         content: 'just one avocado here',
       });
-      const hits = messageService.searchWithContext('avocado', { channelId });
+      const hits = messageService.searchWithContext('avocado', { channelId }, { kind: 'observer' });
       expect(hits[0]!.id).toBe(denser.id);
       expect(hits[0]!.rank).toBeLessThanOrEqual(hits[1]!.rank);
     });

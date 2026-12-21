@@ -4,6 +4,7 @@ import type {
   ChatVoteUserBallotStatus, ChatVoteValue,
 } from '../../shared/chat-vote-types';
 import { isProviderFailureCause, type ProviderFailureCause } from '../../shared/provider-failure-types';
+import { isRoomSeat, type RoomSeat } from '../../shared/room-seat-types';
 import { ChatVoteOpenRejectedError } from './chat-vote-errors';
 import { ChatVoteProposalRepository } from './chat-vote-proposal-repository';
 
@@ -39,6 +40,8 @@ export interface OpenVoteRecord {
   participate: boolean;
   /** The proposal this vote opens, marked `opened` in the same transaction. */
   proposalId: string | null;
+  /** User seat at the moment the vote was opened (spec 2026-12-10 §5-1). */
+  openedSeat: RoomSeat;
 }
 export type UserBallotSettlement =
   | { status: 'submitted'; vote: ChatVoteValue; reason: string | null }
@@ -102,6 +105,17 @@ export class ChatVoteRepository {
     return row?.channel_id ?? null;
   }
 
+  /** Reads the seat that opened `voteId` (spec 2026-12-10 §5-1). */
+  openedSeatOf(voteId: string): RoomSeat {
+    const row = this.db.prepare('SELECT opened_seat FROM chat_votes WHERE id = ?')
+      .get(voteId) as { opened_seat: string } | undefined;
+    if (!row) throw new Error(`Chat vote not found: ${voteId}`);
+    if (!isRoomSeat(row.opened_seat)) {
+      throw new Error(`Invalid opened_seat ${JSON.stringify(row.opened_seat)} for vote ${voteId}`);
+    }
+    return row.opened_seat;
+  }
+
   private fromRow(row: VoteRow): ChatVote {
     const delivery = this.db.prepare('SELECT message_id FROM chat_vote_result_deliveries WHERE vote_id = ?')
       .get(row.id) as { message_id: string } | undefined;
@@ -147,7 +161,7 @@ export class ChatVoteRepository {
           author_label, title, content, status, round, created_at, updated_at)
         VALUES (?, NULL, NULL, ?, 'user-raised', NULL, ?, ?, NULL, 'pending', 0, ?, ?)`)
         .run(record.questionId, record.channelId, VOTE_QUESTION_AUTHOR_LABEL, record.question, now, now);
-      this.insertVote(record.voteId, record.questionId, record.channelId, record.participants, now);
+      this.insertVote(record.voteId, record.questionId, record.channelId, record.participants, record.openedSeat, now);
       if (record.participate) {
         this.db.prepare("INSERT INTO chat_vote_user_ballots (vote_id, status) VALUES (?, 'pending')")
           .run(record.voteId);
@@ -159,18 +173,32 @@ export class ChatVoteRepository {
     })();
   }
 
+  /** True when the room has a vote in `running` status (AI running or waiting for user). */
+  hasRunningVote(channelId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM chat_votes WHERE channel_id = ? AND status = 'running'")
+      .get(channelId) !== undefined;
+  }
+
+  /** True when a running or interrupted vote in the room still has a pending user ballot. */
+  hasPendingUserBallot(channelId: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM chat_votes v
+      JOIN chat_vote_user_ballots b ON b.vote_id = v.id
+      WHERE v.channel_id = ? AND v.status IN ('running', 'interrupted') AND b.status = 'pending'`)
+      .get(channelId) !== undefined;
+  }
+
   private assertNoRunningVote(channelId: string): void {
     // The partial unique index `chat_votes_one_running_per_channel` stays the
     // final guard; this check turns the common case into a named refusal.
-    if (this.db.prepare("SELECT 1 FROM chat_votes WHERE channel_id = ? AND status = 'running'").get(channelId)) {
+    if (this.hasRunningVote(channelId)) {
       throw new ChatVoteOpenRejectedError('vote_running', channelId);
     }
   }
 
   private insertVote(id: string, questionId: string, channelId: string,
-    participants: VoteParticipantSnapshot[], now: number): void {
-    this.db.prepare(`INSERT INTO chat_votes(id,opinion_id,channel_id,status,created_at)
-      VALUES (?, ?, ?, 'running', ?)`).run(id, questionId, channelId, now);
+    participants: VoteParticipantSnapshot[], openedSeat: RoomSeat, now: number): void {
+    this.db.prepare(`INSERT INTO chat_votes(id,opinion_id,channel_id,status,opened_seat,created_at)
+      VALUES (?, ?, ?, 'running', ?, ?)`).run(id, questionId, channelId, openedSeat, now);
     const insert = this.db.prepare(`INSERT INTO chat_vote_participants
       (vote_id,provider_id,display_name,persona,sort_order,status)
       VALUES (?,?,?,?,?,'pending')`);
@@ -180,20 +208,26 @@ export class ChatVoteRepository {
   /**
    * Replaces an interrupted vote with a fresh running one in one transaction
    * (spec 2026-10-21 restart §1, unified-vote 5-5). The old AI ballots go with
-   * the old vote through ON DELETE CASCADE; the user's ballot is carried to
-   * the new vote unchanged (a pending one stays pending). Returns false,
-   * writing nothing, when the old vote is no longer interrupted; another
+   * the old vote through ON DELETE CASCADE; the user's ballot and `opened_seat`
+   * are carried to the new vote unchanged (a pending one stays pending). Returns
+   * false, writing nothing, when the old vote is no longer interrupted; another
    * running vote in the room throws `vote_running` and rolls the delete back.
    */
   replaceInterrupted(oldId: string, id: string, questionId: string, channelId: string,
     participants: VoteParticipantSnapshot[]): boolean {
     return this.db.transaction(() => {
+      const oldVote = this.db.prepare("SELECT opened_seat FROM chat_votes WHERE id = ? AND status = 'interrupted'")
+        .get(oldId) as { opened_seat: string } | undefined;
+      if (!oldVote) return false;
+      if (!isRoomSeat(oldVote.opened_seat)) {
+        throw new Error(`Invalid opened_seat ${JSON.stringify(oldVote.opened_seat)} for vote ${oldId}`);
+      }
       const ballot = this.db.prepare('SELECT status, vote, reason, settled_at FROM chat_vote_user_ballots WHERE vote_id = ?')
         .get(oldId) as BallotRow | undefined;
       const removed = this.db.prepare("DELETE FROM chat_votes WHERE id = ? AND status = 'interrupted'").run(oldId);
       if (removed.changes === 0) return false;
       this.assertNoRunningVote(channelId);
-      this.insertVote(id, questionId, channelId, participants, Date.now());
+      this.insertVote(id, questionId, channelId, participants, oldVote.opened_seat, Date.now());
       if (ballot) {
         this.db.prepare(`INSERT INTO chat_vote_user_ballots (vote_id, status, vote, reason, settled_at)
           VALUES (?, ?, ?, ?, ?)`).run(id, ballot.status, ballot.vote, ballot.reason, ballot.settled_at);

@@ -59,6 +59,7 @@ describe('RoomAutoResponder.closeRoom cleans up the CLI coordinator even if the 
       },
       userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
       readUserName: () => MODEL_USER_DEFAULT_NAME,
+      readUserSeat: () => 'player',
     } as unknown as RoomAutoResponderDeps);
 
     expect(() => responder.closeRoom('room-1')).not.toThrow();

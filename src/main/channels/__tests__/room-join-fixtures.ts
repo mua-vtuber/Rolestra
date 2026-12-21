@@ -53,7 +53,7 @@ export function seedJoinBoundaryRoom(): JoinBoundaryRoom {
   for (const id of ['p1', 'late']) insertProvider(db, id);
   insertChannel(db, JOIN_ROOM_ID, null, 'user');
   const rooms = new ChatRoomRepository(db, new ChannelRepository(db));
-  rooms.insert(JOIN_ROOM_ID, 1);
+  rooms.insert(JOIN_ROOM_ID, 1, { whisperVisibility: 'visible', progressionMode: 'manual', autoRoundLimit: null });
   rooms.insertMember(roomMember(JOIN_ROOM_ID, 'p1', 0), null);
   const repo = new MessageRepository(db);
   const messages = new MessageService(repo);

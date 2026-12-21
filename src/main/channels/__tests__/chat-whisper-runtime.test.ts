@@ -90,9 +90,14 @@ function setup(outputs: Record<string, string[]>) {
     memberProfileLookup: { getProfile: vi.fn() },
     consensusPath: () => '/consensus', roomService, roundRepository,
     userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
-      readUserName: () => MODEL_USER_DEFAULT_NAME,
+    readUserName: () => MODEL_USER_DEFAULT_NAME,
+    readUserSeat: () => 'player',
   } as unknown as RoomAutoResponderDeps);
-  return { responder, rows, append, appendWhisper, listByChannel, calls,
+  const startRound = (msg: Message, ch: Channel): Promise<void> => {
+    if (!roundRepository.claim(ch.id, msg.id)) return Promise.resolve();
+    return responder.enqueueRound(ch, msg, 'user_message');
+  };
+  return { responder, startRound, rows, append, appendWhisper, listByChannel, calls,
     roundRepository, providers, archive: () => { archivedAt = 1; },
     deleteRoom: () => { deleted = true; rows.length = 0; } };
 }
@@ -109,7 +114,7 @@ describe('whispers with the 2026-09-28 rules', () => {
       bob: ['{"reply":"private ack"}', turn('room reply')],
       carol: [turn('carol reply')],
     });
-    await setupResult.responder.handle(source, channel);
+    await setupResult.startRound(source, channel);
     expect(setupResult.appendWhisper).toHaveBeenCalledTimes(2);
     expect(setupResult.appendWhisper.mock.calls[0]?.[0]).toMatchObject({
       authorId: 'alice', recipientId: 'bob', sourceMessageId: 'user-1', replyToMessageId: null,
@@ -126,7 +131,7 @@ describe('whispers with the 2026-09-28 rules', () => {
     expect(carol?.messages.map((m) => m.content).join('\n')).not.toContain('secret plan');
     expect(carol?.messages.map((m) => m.content).join('\n')).not.toContain('private ack');
     expect(setupResult.listByChannel.mock.calls.every((call) => call[2]?.kind === 'provider')).toBe(true);
-    await setupResult.responder.handle(source, channel);
+    await setupResult.startRound(source, channel);
     expect(setupResult.calls.map((call) => call.id)).toEqual(['alice', 'bob', 'alice', 'bob', 'carol']);
     expect(setupResult.roundRepository.finish).toHaveBeenCalledWith('room', 'user-1');
   });
@@ -134,7 +139,7 @@ describe('whispers with the 2026-09-28 rules', () => {
   it('never persists malformed output or forged recipients as public content', async () => {
     const run = setup({ alice: [turn('looks fine', [['outsider', 'secret']])],
       bob: ['not JSON'], carol: [turn('ok')] });
-    await run.responder.handle(source, channel);
+    await run.startRound(source, channel);
     expect(run.appendWhisper).not.toHaveBeenCalled();
     expect(errorCodes(run)).toEqual(['invalid_response', 'invalid_response']);
     expect(JSON.stringify(run.rows)).not.toContain('secret');
@@ -148,7 +153,7 @@ describe('whispers with the 2026-09-28 rules', () => {
       bob: [turn(null, [['carol', 'chain secret']]), turn(null, [['carol', 'own turn secret']]), '{"reply":null}'],
       carol: ['{"reply":"carol answers"}', turn('hello')],
     });
-    await run.responder.handle(source, channel);
+    await run.startRound(source, channel);
     expect(run.appendWhisper.mock.calls.map((call) => [call[0].authorId, call[0].recipientId, call[0].content]))
       .toEqual([['alice', 'bob', 'first secret'], ['bob', 'carol', 'own turn secret'],
         ['carol', 'bob', 'carol answers']]);
@@ -163,13 +168,13 @@ describe('whispers with the 2026-09-28 rules', () => {
       removed.providers.delete('bob');
       yield turn(null, [['bob', 'private after removal']]);
     });
-    await removed.responder.handle(source, channel);
+    await removed.startRound(source, channel);
     expect(removed.appendWhisper).not.toHaveBeenCalled();
     expect(errorCodes(removed)).toContain('recipient_unavailable');
     expect(JSON.stringify(removed.rows)).not.toContain('private after removal');
 
     const self = setup({ alice: [turn(null, [['alice', 'self secret']])] });
-    await self.responder.handle(source, channel);
+    await self.startRound(source, channel);
     expect(self.appendWhisper).not.toHaveBeenCalled();
     expect(errorCodes(self)).toContain('invalid_response');
   });
@@ -184,7 +189,7 @@ describe('whispers with the 2026-09-28 rules', () => {
       yield '{"reply":"late private reply"}';
     });
     bob.streamCompletion = recipientStream;
-    const pending = run.responder.handle(source, channel);
+    const pending = run.startRound(source, channel);
     await vi.waitFor(() => expect(recipientStream).toHaveBeenCalledOnce());
     expect(run.appendWhisper).toHaveBeenCalledOnce();
     run.archive();
@@ -208,7 +213,7 @@ describe('whispers with the 2026-09-28 rules', () => {
         await new Promise<never>(() => undefined);
         yield 'unreachable private output';
       });
-      const pending = run.responder.handle(source, channel);
+      const pending = run.startRound(source, channel);
       await vi.advanceTimersByTimeAsync(60_000);
       await pending;
       expect(run.append.mock.calls.some((call) => call[0].meta?.chatError === 'timeout')).toBe(true);
@@ -228,9 +233,9 @@ describe('whispers with the 2026-09-28 rules', () => {
       yield turn(null, [['bob', 'late secret']]);
     });
     alice.streamCompletion = stream;
-    const first = run.responder.handle(source, channel);
+    const first = run.startRound(source, channel);
     await vi.waitFor(() => expect(stream).toHaveBeenCalledOnce());
-    const queued = run.responder.handle({ ...source, id: 'user-2' }, channel);
+    const queued = run.startRound({ ...source, id: 'user-2' }, channel);
     run.archive();
     run.responder.closeRoom('room');
     release?.();

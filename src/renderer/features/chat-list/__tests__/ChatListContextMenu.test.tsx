@@ -86,7 +86,7 @@ afterEach(() => {
 describe('ChatListColumn context menu', () => {
   it.each(CHANNELS)('offers the same actions as the header for $id', async (channel) => {
     const header = render(<RoomMenu channel={channel} actions={{
-      onOpenVote: vi.fn(), onInvite: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(),
+      onOpenVote: vi.fn(), onInvite: vi.fn(), onOpenOptions: vi.fn(), onArchiveRoom: vi.fn(), onDeleteRoom: vi.fn(),
     }} />);
     fireEvent.click(screen.getByTestId('room-menu-open'));
     const headerLabels = screen.getAllByRole('menuitem').map((item) => item.textContent);
@@ -120,7 +120,7 @@ describe('ChatListColumn context menu', () => {
     renderColumn();
     rightClick('room-2');
     expect((await screen.findAllByRole('menuitem')).map((item) => item.dataset.testid))
-      .toEqual(['chat-open-vote', 'room-invite-open', 'room-archive-open']);
+      .toEqual(['chat-open-vote', 'room-invite-open', 'room-options-open', 'room-archive-open']);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     showArchive();

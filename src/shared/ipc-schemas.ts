@@ -31,6 +31,13 @@ import { validateUserNickname } from './user-profile-types';
 import { APP_LOCALES } from './locale-types';
 import { CHAT_ROOM_MAX_PARTICIPANTS, ROOM_CUSTOM_PERSONA_MAX_CHARS } from './chat-room-types';
 import { CHAT_USER_MESSAGE_MAX_CHARS } from './chat-message-limits';
+import { roomControlRejectedMessage } from './room-control-types';
+import {
+  AUTO_ROUND_LIMIT_MAX,
+  PROGRESSION_MODES,
+  WHISPER_VISIBILITIES,
+} from './room-options-types';
+import { ROOM_SEATS } from './room-seat-types';
 import {
   CHAT_VOTE_QUESTION_MAX_CHARS, CHAT_VOTE_USER_REASON_MAX_CHARS, CHAT_VOTE_VALUES,
 } from './chat-vote-types';
@@ -227,11 +234,44 @@ export const v3ChannelSchemas = {
     channelId: z.string().min(1).max(128),
     messageId: z.string().min(1).max(128),
   }),
-  'room:create': z.object({
+  'room:create': z.strictObject({
     name: z.string().trim().min(1).max(200),
     participants: chatRoomParticipantsSchema,
+    userSeat: z.enum(ROOM_SEATS).default('player'),
+    progressionMode: z.enum(PROGRESSION_MODES).default('manual'),
+    autoRoundLimit: z.number().int().min(1).max(AUTO_ROUND_LIMIT_MAX).optional(),
+  }).superRefine((value, ctx) => {
+    if (value.progressionMode === 'auto' && value.autoRoundLimit === undefined) {
+      ctx.addIssue({ code: 'custom', message: roomControlRejectedMessage('room_options_invalid', 'new') });
+    }
+    if (value.progressionMode === 'manual' && value.autoRoundLimit !== undefined) {
+      ctx.addIssue({ code: 'custom', message: roomControlRejectedMessage('room_options_invalid', 'new') });
+    }
   }),
   'room:list': z.undefined(),
+  'room:update-options': z.strictObject({
+    channelId: z.string().min(1).max(128),
+    whisperVisibility: z.enum(WHISPER_VISIBILITIES).optional(),
+    progressionMode: z.enum(PROGRESSION_MODES).optional(),
+    autoRoundLimit: z.number().int().min(1).max(AUTO_ROUND_LIMIT_MAX).optional(),
+  }),
+  'room:set-user-seat': z.strictObject({
+    channelId: z.string().min(1).max(128),
+    seat: z.enum(ROOM_SEATS),
+  }),
+  'room:post-narration': z.strictObject({
+    channelId: z.string().min(1).max(128),
+    text: z.string(),
+  }),
+  'room:auto-run-start': z.strictObject({
+    channelId: z.string().min(1).max(128),
+  }),
+  'room:auto-run-pause': z.strictObject({
+    channelId: z.string().min(1).max(128),
+  }),
+  'room:get-auto-run': z.strictObject({
+    channelId: z.string().min(1).max(128),
+  }),
   'room:archive': z.object({ channelId: z.string().min(1).max(128) }),
   'room:delete': z.object({ channelId: z.string().min(1).max(128) }),
   'room:get-members': z.object({ channelId: z.string().min(1).max(128) }),
@@ -255,6 +295,7 @@ export const v3ChannelSchemas = {
     recipientProviderId: z.string().min(1).max(128),
     content: z.string().max(CHAT_USER_MESSAGE_MAX_CHARS).refine((value) => value.trim().length > 0),
   }),
+  'chat:advance-round': z.strictObject({ channelId: z.string().min(1).max(128) }),
   'chat:list-active-rounds': z.undefined(),
   ...voteChannelSchemas,
   'member:list': z.undefined(),

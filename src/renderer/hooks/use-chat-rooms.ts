@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ChatRoom } from '../../shared/chat-room-types';
 import { invoke } from '../ipc/invoke';
+import { useRoomStateStore } from '../stores/room-state-store';
 import { subscribeChannelsInvalidation } from './channel-invalidation-bus';
 
 export function useChatRooms(): { rooms: ChatRoom[] | null; loading: boolean; error: Error | null } {
@@ -16,7 +17,11 @@ export function useChatRooms(): { rooms: ChatRoom[] | null; loading: boolean; er
       setLoading(true);
       try {
         const result = await load();
-        if (alive && version === request) { setRooms(result.rooms); setError(null); }
+        if (alive && version === request) {
+          useRoomStateStore.getState().replaceAll(result.rooms);
+          setRooms(result.rooms);
+          setError(null);
+        }
       } catch (reason) {
         if (alive && version === request) setError(reason instanceof Error ? reason : new Error(String(reason)));
       } finally {

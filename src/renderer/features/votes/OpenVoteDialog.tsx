@@ -17,9 +17,13 @@ import { useTranslation } from 'react-i18next';
 
 import { notifyVotesChanged } from '../../hooks/vote-invalidation-bus';
 import { invoke } from '../../ipc/invoke';
+import { roomAutoRunStateOf, useRoomAutoRunStore } from '../../stores/room-auto-run-store';
+import { useRoomStateStore } from '../../stores/room-state-store';
 import {
-  CHAT_VOTE_QUESTION_MAX_CHARS, voteOpenRejectionOf, type ChatVoteOpenRejection,
+  CHAT_VOTE_QUESTION_MAX_CHARS, voteOpenRejectionOf,
 } from '../../../shared/chat-vote-types';
+import { roomControlRejectionOf } from '../../../shared/room-control-types';
+import { roomControlErrorKey } from '../rooms/room-control-errors';
 
 /** The proposal a dialog was opened from. */
 export interface OpenVoteProposal {
@@ -35,7 +39,7 @@ export interface OpenVoteDialogProps {
   proposal?: OpenVoteProposal | null;
 }
 
-type OpenFailure = ChatVoteOpenRejection | 'unknown';
+type OpenFailure = { reason: string; key: string | null };
 
 export function OpenVoteDialog({ open, channelId, onOpenChange, proposal = null }: OpenVoteDialogProps): ReactElement {
   const { t } = useTranslation();
@@ -45,6 +49,11 @@ export function OpenVoteDialog({ open, channelId, onOpenChange, proposal = null 
   const [failure, setFailure] = useState<OpenFailure | null>(null);
   const submitting = useRef(false);
   const opened = useRef(false);
+
+  const isSpectator = useRoomStateStore((state) => state.rooms[channelId]?.userSeat === 'spectator');
+  const autoRun = useRoomAutoRunStore((state) => roomAutoRunStateOf(state.byRoom, channelId));
+  const autoRunBusy = autoRun.kind === 'running' || autoRun.kind === 'pausing';
+  const effectiveParticipate = isSpectator ? false : participate;
 
   const length = question.trim().length;
   const tooLong = length > CHAT_VOTE_QUESTION_MAX_CHARS;
@@ -57,16 +66,25 @@ export function OpenVoteDialog({ open, channelId, onOpenChange, proposal = null 
     setFailure(null);
     try {
       await invoke('vote:open', {
-        channelId, question: question.trim(), participate, proposalId: proposal?.id ?? null,
+        channelId, question: question.trim(), participate: effectiveParticipate, proposalId: proposal?.id ?? null,
       });
       opened.current = true;
       notifyVotesChanged(channelId);
       onOpenChange(false);
     } catch (reason) {
       const rejection = voteOpenRejectionOf(reason);
-      setFailure(rejection ?? 'unknown');
-      // The proposal list on screen is stale: read it again so the closed one leaves.
-      if (rejection === 'proposal_closed') notifyVotesChanged(channelId);
+      if (rejection !== null) {
+        setFailure({ reason: rejection, key: `messenger.vote.openRejected.${rejection}` });
+        // The proposal list on screen is stale: read it again so the closed one leaves.
+        if (rejection === 'proposal_closed') notifyVotesChanged(channelId);
+      } else {
+        const controlKey = roomControlErrorKey('voteOpen', reason);
+        setFailure(
+          controlKey !== null
+            ? { reason: roomControlRejectionOf(reason) ?? 'unknown', key: controlKey }
+            : { reason: 'unknown', key: null },
+        );
+      }
     } finally {
       submitting.current = false;
       setPending(false);
@@ -107,17 +125,28 @@ export function OpenVoteDialog({ open, channelId, onOpenChange, proposal = null 
               ) : null}
             </label>
             <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" data-testid="open-vote-participate" checked={participate} disabled={pending}
+              <input type="checkbox" data-testid="open-vote-participate" checked={effectiveParticipate}
+                disabled={pending || isSpectator}
                 onChange={(event) => setParticipate(event.target.checked)}
                 className="mt-0.5 accent-brand" />
               <span className="flex flex-col gap-0.5">
                 <span>{t('messenger.vote.open.participate')}</span>
                 <span className="text-xs text-fg-muted">{t('messenger.vote.open.participateHelp')}</span>
+                {isSpectator ? (
+                  <span data-testid="open-vote-participate-disabled-spectator" className="text-xs text-fg-muted">
+                    {t('messenger.vote.open.participateDisabledSpectator')}
+                  </span>
+                ) : null}
               </span>
             </label>
+            {autoRunBusy ? (
+              <p data-testid="open-vote-pauses-auto-run" className="text-xs text-fg-muted">
+                {t('messenger.vote.open.pausesAutoRun')}
+              </p>
+            ) : null}
             {failure !== null ? (
-              <p data-testid="open-vote-error" data-reason={failure} role="alert" className="text-sm text-danger-text">
-                {failure === 'unknown' ? t('messenger.vote.open.generic') : t(`messenger.vote.openRejected.${failure}`)}
+              <p data-testid="open-vote-error" data-reason={failure.reason} role="alert" className="text-sm text-danger-text">
+                {failure.key !== null ? t(failure.key) : t('messenger.vote.open.generic')}
               </p>
             ) : null}
             <div className="flex justify-end gap-2">

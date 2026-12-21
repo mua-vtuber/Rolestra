@@ -21,11 +21,12 @@ import { useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
-  chatVotePhase, voteOpenRejectionOf, type ChatVote, type ChatVoteOpenRejection,
+  chatVotePhase, voteOpenRejectionOf, type ChatVote,
 } from '../../../shared/chat-vote-types';
 import type { VoteAction } from '../../hooks/use-room-votes';
 import { useUserDisplayName } from '../../hooks/use-user-display-name';
 import { failureCauseText } from '../messenger/failure-cause-text';
+import { roomControlErrorKey } from '../rooms/room-control-errors';
 import { UserBallotForm } from './UserBallotForm';
 
 export interface VoteItemProps {
@@ -52,7 +53,7 @@ export function VoteItem({ vote, readOnly, perform }: VoteItemProps): ReactEleme
   // A refused restart keeps main's reason code (another vote running, no AI
   // left), so the row can say why instead of only "try again".
   const [failure, setFailure] = useState<
-    { kind: 'restart' | 'sendResult'; rejection: ChatVoteOpenRejection | null } | null
+    { kind: 'restart' | 'sendResult'; key: string | null } | null
   >(null);
   const running = useRef(false);
 
@@ -65,7 +66,16 @@ export function VoteItem({ vote, readOnly, perform }: VoteItemProps): ReactEleme
       await perform(vote.questionId, { kind });
     } catch (error) {
       // The action failed: the row says so and the button stays for a retry.
-      setFailure({ kind, rejection: kind === 'restart' ? voteOpenRejectionOf(error) : null });
+      let key: string | null = null;
+      if (kind === 'restart') {
+        const rejection = voteOpenRejectionOf(error);
+        key = rejection !== null
+          ? `messenger.vote.openRejected.${rejection}`
+          : roomControlErrorKey('voteRestart', error);
+      } else {
+        key = roomControlErrorKey('voteSendResult', error);
+      }
+      setFailure({ kind, key });
     } finally {
       running.current = false;
       setBusy(null);
@@ -114,7 +124,7 @@ export function VoteItem({ vote, readOnly, perform }: VoteItemProps): ReactEleme
       </div>
       {failure !== null ? (
         <p data-testid="vote-action-error" role="alert" className="text-xs text-danger-text">
-          {failure.rejection !== null ? t(`messenger.vote.openRejected.${failure.rejection}`)
+          {failure.key !== null ? t(failure.key)
             : failure.kind === 'restart' ? t('messenger.vote.restartError') : t('messenger.vote.sendError')}
         </p>
       ) : null}

@@ -31,6 +31,15 @@ import {
   handleMessageAppend, handleMessageListByChannel, handleMessageSearch,
 } from './handlers/message-handler';
 import { handleChatPassTurn } from './handlers/chat-pass-handler';
+import {
+  handleChatAdvanceRound,
+  handleRoomAutoRunPause,
+  handleRoomAutoRunStart,
+  handleRoomGetAutoRun,
+  handleRoomPostNarration,
+  handleRoomSetUserSeat,
+  handleRoomUpdateOptions,
+} from './handlers/room-control-handler';
 import { handleChatSendWhisper } from './handlers/chat-user-whisper-handler';
 import { handleChatListActiveRounds } from './handlers/chat-round-handler';
 import {
@@ -183,6 +192,30 @@ export function registerIpcHandlers(
   });
   handle('room:create', (data) => handleRoomCreate(data));
   handle('room:list', () => handleRoomList());
+  handle('room:update-options', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleRoomUpdateOptions(data);
+  });
+  handle('room:set-user-seat', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleRoomSetUserSeat(data);
+  });
+  handle('room:post-narration', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleRoomPostNarration(data);
+  });
+  handle('room:auto-run-start', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleRoomAutoRunStart(data);
+  });
+  handle('room:auto-run-pause', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleRoomAutoRunPause(data);
+  });
+  handle('room:get-auto-run', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleRoomGetAutoRun(data);
+  });
   handle('room:archive', (data) => handleRoomArchive(data));
   handle('room:delete', (data) => handleRoomDelete(data));
   handle('room:get-members', (data) => handleRoomGetMembers(data));
@@ -219,6 +252,10 @@ export function registerIpcHandlers(
   handle('chat:send-whisper', (data) => {
     requireChatChannel(channels, data.channelId, rooms);
     return handleChatSendWhisper(data);
+  });
+  handle('chat:advance-round', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleChatAdvanceRound(data);
   });
   handle('chat:list-active-rounds', () => handleChatListActiveRounds());
 

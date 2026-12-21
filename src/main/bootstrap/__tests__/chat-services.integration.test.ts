@@ -86,8 +86,8 @@ describe('chat-only Main composition on an existing database', () => {
     initDatabaseRoot(arena);
     runMigrations();
     const second = createChatServices(arena, asAbsolutePath(path.join(directory, 'chat-cli-instructions'), 'test'), NO_RESTORE_FAILURES);
-    expect(second.messageService.listByChannel(room.id)[0]?.content).toBe('saved room hello');
-    expect(second.messageService.listByChannel(archivedChannel.id)[0]?.content).toBe('saved archived hello');
+    expect(second.messageService.listByChannel(room.id, {}, { kind: 'observer' })[0]?.content).toBe('saved room hello');
+    expect(second.messageService.listByChannel(archivedChannel.id, {}, { kind: 'observer' })[0]?.content).toBe('saved archived hello');
     expect(new ProjectRepository(getDatabase()).get('archived-project')?.status).toBe('archived');
     expect((getDatabase().prepare(`SELECT status FROM queue_items WHERE id = 'old-in-progress'`).get() as { status: string }).status).toBe('in_progress');
     expect((getDatabase().prepare(`SELECT role FROM member_profiles WHERE provider_id = 'saved-provider'`).get() as { role: string }).role).toBe('friend');
@@ -153,7 +153,7 @@ describe('chat-only Main composition on an existing database', () => {
 
     expect((getDatabase().prepare(`SELECT COUNT(*) AS n FROM channels WHERE kind = 'system_general'`)
       .get() as { n: number }).n).toBe(0);
-    expect(services.messageService.listByChannel('room').map((message) => message.content)).toEqual(['kept r1']);
+    expect(services.messageService.listByChannel('room', {}, { kind: 'observer' }).map((message) => message.content)).toEqual(['kept r1']);
     expect(services.channelSummaryRepository.listSummaries().map((summary) => summary.channelId)).toEqual(['room']);
   });
 

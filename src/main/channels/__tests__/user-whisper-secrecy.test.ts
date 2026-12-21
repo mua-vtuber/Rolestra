@@ -196,6 +196,8 @@ describe('user whispers stay out of the other AI input', () => {
           cooldown: async () => undefined,
         }) as never,
         () => 'C:/chat-consensus', asAbsolutePath('C:/chat-cli-instructions', 'user-whisper-secrecy'),
+        undefined, undefined,
+        { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined, assertUserCanVote: () => undefined },
       );
       const vote = votes.openVote({ channelId: room.id, question: 'Proposal', participate: false, proposalId: null });
       await settleUntil(() => votes.getVote(vote.questionId)?.status === 'completed');

@@ -9,13 +9,28 @@
  */
 
 import type { IpcRequest, IpcResponse } from '../../../shared/ipc-types';
+import { USER_SEAT_HOLDER } from '../../../shared/room-seat-types';
+import { groupScreenViewers } from '../../channels/message-search-queries';
 import type { MessageService } from '../../channels/message-service';
-import { USER_AUTHOR_LITERAL } from '../../channels/message-service';
+import type { RoundTriggerRegistry } from '../../channels/round-trigger';
+import type { ScreenViewerResolver } from '../../channels/screen-viewer';
 
 let messageAccessor: (() => MessageService) | null = null;
+let screenViewerAccessor: (() => ScreenViewerResolver) | null = null;
+let roundTriggerAccessor: (() => Pick<RoundTriggerRegistry, 'getRoundTrigger'>) | null = null;
 
 export function setMessageServiceAccessor(fn: () => MessageService): void {
   messageAccessor = fn;
+}
+
+export function setScreenViewerResolverAccessor(fn: () => ScreenViewerResolver): void {
+  screenViewerAccessor = fn;
+}
+
+export function setRoundTriggerRegistryAccessor(
+  fn: () => Pick<RoundTriggerRegistry, 'getRoundTrigger'>,
+): void {
+  roundTriggerAccessor = fn;
 }
 
 function getService(): MessageService {
@@ -25,21 +40,26 @@ function getService(): MessageService {
   return messageAccessor();
 }
 
-/** message:append */
+function getScreenViewerResolver(): ScreenViewerResolver {
+  if (!screenViewerAccessor) {
+    throw new Error('message handler: screen viewer resolver not initialized');
+  }
+  return screenViewerAccessor();
+}
+
+function getRoundTriggerRegistry(): Pick<RoundTriggerRegistry, 'getRoundTrigger'> {
+  if (!roundTriggerAccessor) {
+    throw new Error('message handler: round trigger registry not initialized');
+  }
+  return roundTriggerAccessor();
+}
+
+/** message:append — routed through the room's active RoundTrigger (chat or game, spec §1-5). */
 export function handleMessageAppend(
   data: IpcRequest<'message:append'>,
 ): IpcResponse<'message:append'> {
-  const message = getService().append({
-    channelId: data.channelId,
-    meetingId: null,
-    authorId: USER_AUTHOR_LITERAL,
-    authorKind: 'user',
-    role: 'user',
-    content: data.content,
-    meta: data.mentions && data.mentions.length > 0
-      ? { mentions: data.mentions }
-      : null,
-  });
+  const trigger = getRoundTriggerRegistry().getRoundTrigger(data.channelId);
+  const message = trigger.acceptUserMessage(data.channelId, USER_SEAT_HOLDER, data);
   return { message };
 }
 
@@ -47,11 +67,12 @@ export function handleMessageAppend(
 export function handleMessageListByChannel(
   data: IpcRequest<'message:list-by-channel'>,
 ): IpcResponse<'message:list-by-channel'> {
+  const viewer = getScreenViewerResolver().resolveScreenViewer(data.channelId);
   const messages = getService().listByChannel(data.channelId, {
     limit: data.limit,
     before: data.beforeCreatedAt,
     beforeMessageId: data.beforeMessageId,
-  }, { kind: 'observer' });
+  }, viewer);
   return { messages };
 }
 
@@ -60,9 +81,13 @@ export function handleMessageSearch(
   data: IpcRequest<'message:search'>,
 ): IpcResponse<'message:search'> {
   const svc = getService();
-  const opts = data.scope.kind === 'chats'
-    ? { chatsOnly: true, limit: data.limit }
-    : { channelId: data.scope.channelId, limit: data.limit };
-  const hits = svc.searchWithContext(data.query, opts, { kind: 'observer' });
+  const resolver = getScreenViewerResolver();
+  if (data.scope.kind === 'chats') {
+    const groups = groupScreenViewers(resolver.resolveAllChatRoomViewers());
+    const hits = svc.searchWithContext(data.query, { chatsOnly: true, limit: data.limit }, groups);
+    return { hits };
+  }
+  const viewer = resolver.resolveScreenViewer(data.scope.channelId);
+  const hits = svc.searchWithContext(data.query, { channelId: data.scope.channelId, limit: data.limit }, viewer);
   return { hits };
 }

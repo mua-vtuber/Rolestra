@@ -15,10 +15,16 @@ export interface TrackedChatCall {
   turn: ChatTurnCall;
 }
 
+interface TrackedController {
+  controller: AbortController;
+  stoppable: boolean;
+  started: boolean;
+}
+
 export class ChatCallTracker {
   /** Calls whose `queued` or `writing` went out and whose `idle` is still due. */
   private readonly activeByChannel = new Map<string, Map<string, TrackedChatCall>>();
-  private readonly controllersByChannel = new Map<string, Set<AbortController>>();
+  private readonly controllersByChannel = new Map<string, Map<AbortController, TrackedController>>();
 
   markActive(channelId: string, call: TrackedChatCall): void {
     let calls = this.activeByChannel.get(channelId);
@@ -46,13 +52,22 @@ export class ChatCallTracker {
     return calls ? [...calls.values()] : [];
   }
 
-  addController(channelId: string, controller: AbortController): void {
+  addController(channelId: string, controller: AbortController, options?: { stoppable?: boolean }): void {
     let controllers = this.controllersByChannel.get(channelId);
     if (!controllers) {
-      controllers = new Set();
+      controllers = new Map();
       this.controllersByChannel.set(channelId, controllers);
     }
-    controllers.add(controller);
+    controllers.set(controller, {
+      controller,
+      stoppable: options?.stoppable ?? false,
+      started: false,
+    });
+  }
+
+  markStarted(channelId: string, controller: AbortController): void {
+    const entry = this.controllersByChannel.get(channelId)?.get(controller);
+    if (entry) entry.started = true;
   }
 
   removeController(channelId: string, controller: AbortController): void {
@@ -63,16 +78,28 @@ export class ChatCallTracker {
   }
 
   /**
+   * Aborts only stoppable calls that have NOT started execution yet (e.g.
+   * queued on the shared CLI queue, plan D-12). In-flight calls keep running.
+   */
+  abortUnstarted(channelId: string, reason: unknown): void {
+    for (const entry of this.controllersByChannel.get(channelId)?.values() ?? []) {
+      if (entry.stoppable && !entry.started) {
+        entry.controller.abort(reason);
+      }
+    }
+  }
+
+  /**
    * Aborts every running call of one channel. The controllers stay listed
    * until their own call removes them on its way out.
    */
   abortChannel(channelId: string): void {
-    for (const controller of this.controllersByChannel.get(channelId) ?? []) controller.abort();
+    for (const controller of this.controllersByChannel.get(channelId)?.keys() ?? []) controller.abort();
   }
 
   abortAll(): void {
     for (const controllers of this.controllersByChannel.values()) {
-      for (const controller of controllers) controller.abort();
+      for (const controller of controllers.keys()) controller.abort();
     }
   }
 }

@@ -30,6 +30,7 @@ import { buildRoomMemberSnapshot } from './chat-room-member-snapshot';
 import type { ChatRoomRepository } from './chat-room-repository';
 import type { ChatRoomProfileLookup, ChatRoomProviderLookup } from './chat-room-service';
 import type { AppendMessageInput, MessageService } from './message-service';
+import type { RoomInputGuards } from './room-input-guards';
 
 /** Author id of the stored invite notice (a system row, migration 005 trigger allows it). */
 const INVITE_NOTICE_AUTHOR_ID = 'system';
@@ -49,6 +50,7 @@ export class ChatRoomInviteService {
     private readonly messages: Pick<MessageService, 'appendNotices'>,
     /** The user's current model name (`readModelUserName`); read once per invite. */
     private readonly readUserName: () => string,
+    private readonly guards: Pick<RoomInputGuards, 'assertNoGameOwner'>,
   ) {}
 
   invite(channelId: string, participants: CreateChatRoomParticipant[]): ChatRoomMember[] {
@@ -60,6 +62,7 @@ export class ChatRoomInviteService {
     const room = this.repo.get(channelId);
     if (!room) return reject('room_not_found');
     if (room.archivedAt !== null || room.readOnly) return reject('room_archived');
+    this.guards.assertNoGameOwner(channelId);
 
     const existing = this.repo.listMembers(channelId);
     const memberIds = new Set(existing.map((member) => member.providerId));

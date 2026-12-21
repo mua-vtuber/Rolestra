@@ -16,13 +16,13 @@ import {
   mkProvider,
 } from './room-auto-responder-fixtures';
 import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
-import { userNameHintLine } from '../chat-whisper-output';
+import { turnPresenceLines } from '../chat-whisper-output';
 
-/** Every room API call ends with the room turn hint and the user-name line (spec 2026-10-22 6-3). */
+/** Every room API call ends with the room turn hint and seat presence lines (spec 2026-12-10 §5-4). */
 function expectRoomHint(message: { role: string; content: string } | undefined): void {
   expect(message?.role).toBe('system');
   expect(message?.content.startsWith('Room turn:')).toBe(true);
-  expect(message?.content.endsWith(`\n${userNameHintLine(MODEL_USER_DEFAULT_NAME)}`)).toBe(true);
+  expect(message?.content.endsWith(`\n${turnPresenceLines('player', MODEL_USER_DEFAULT_NAME).join('\n')}`)).toBe(true);
 }
 
 function historyRow(id: string, authorId: string, content: string, createdAt: number,
@@ -52,6 +52,7 @@ describe('RoomAutoResponder', () => {
       roomService: service,
       userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
       readUserName: () => MODEL_USER_DEFAULT_NAME,
+      readUserSeat: () => 'player',
     } as unknown as RoomAutoResponderDeps);
   }
 
@@ -71,7 +72,7 @@ describe('RoomAutoResponder', () => {
     const provider = mkProvider(() => yieldChunks([output.slice(0, 7), output.slice(7)]));
     providerLookup.get.mockReturnValue(provider);
 
-    await responder.handle(mkChannelMessage('hi'), roomChannel);
+    await responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
 
     expect(messageService.append).toHaveBeenCalledTimes(1);
     expect(messageService.append).toHaveBeenCalledWith({
@@ -89,7 +90,7 @@ describe('RoomAutoResponder', () => {
     const stream = vi.fn(() => yieldChunks([publicTurn('unused')]));
     providerLookup.get.mockReturnValue(mkProvider(stream));
 
-    await expect(responder.handle(mkChannelMessage('hi'), roomChannel))
+    await expect(responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message'))
       .rejects.toThrow(`Chat room not found: ${ROOM_ID}`);
     expect(stream).not.toHaveBeenCalled();
     expect(messageService.append).not.toHaveBeenCalled();
@@ -97,10 +98,10 @@ describe('RoomAutoResponder', () => {
 
   it('uses a system author when a frozen room participant provider was removed', async () => {
     providerLookup.get.mockReturnValue(undefined);
-    await responder.handle(mkChannelMessage('hi'), roomChannel);
+    await responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
     expect(messageService.append).toHaveBeenCalledWith(expect.objectContaining({
       authorId: 'system', authorKind: 'system', role: 'system',
-      content: 'provider_unavailable', meta: { chatError: 'provider_unavailable' },
+      content: 'provider_unavailable', meta: { chatError: 'provider_unavailable', chatErrorScope: 'public_turn' },
     }), undefined);
   });
 
@@ -114,7 +115,7 @@ describe('RoomAutoResponder', () => {
     providerLookup.get.mockReturnValue(provider);
     roomService.get.mockImplementation(() => ({ ...roomChannel, archivedAt }));
     roomService.assertActive.mockImplementation(() => { if (archivedAt !== null) throw new Error('Room archived'); });
-    await responder.handle(mkChannelMessage('hi'), roomChannel);
+    await responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
     expect(messageService.append).not.toHaveBeenCalled();
   });
 
@@ -126,9 +127,9 @@ describe('RoomAutoResponder', () => {
       yield publicTurn('late reply');
     });
     providerLookup.get.mockReturnValue(mkProvider(stream));
-    const first = responder.handle(mkChannelMessage('first'), roomChannel);
+    const first = responder.enqueueRound(roomChannel, mkChannelMessage('first'), 'user_message');
     for (let n = 0; n < 5; n += 1) await Promise.resolve();
-    const second = responder.handle(mkChannelMessage('second'), roomChannel);
+    const second = responder.enqueueRound(roomChannel, mkChannelMessage('second'), 'user_message');
     const shutdown = responder.shutdown();
     release?.();
     await Promise.all([first, second, shutdown]);
@@ -140,7 +141,7 @@ describe('RoomAutoResponder', () => {
     const stream = vi.fn((_messages: unknown, _persona: string, _options?: unknown,
       _signal?: AbortSignal) => yieldChunks([publicTurn('ok')]));
     providerLookup.get.mockReturnValue(mkProvider(stream as never, 'Provider legacy voice'));
-    await responder.handle(mkChannelMessage('hi'), roomChannel);
+    await responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
     expect(roomService.getEffectivePersona).toHaveBeenCalledWith(ROOM_ID, 'p-claude');
     expect(stream.mock.calls[0]?.[1]).toContain(ROOM_PERSONA);
     expect(stream.mock.calls[0]?.[1]).toContain('Room output:');
@@ -162,7 +163,7 @@ describe('RoomAutoResponder', () => {
     messageService.listByChannel.mockReturnValue([historyRow('m-late', 'late', 'late said', 2), userMessage]);
     roomService.listMembers.mockReturnValue([memberP1, memberLate]);
     roomService.listRoundMembers.mockReturnValue([memberP1]);
-    await responder.handle(userMessage, roomChannel);
+    await responder.enqueueRound(roomChannel, userMessage, 'user_message');
     expect(roomService.listRoundMembers).toHaveBeenCalledWith(ROOM_ID, userMessage.id);
     expect(providerCalls.map((c) => c.providerId)).toEqual(['p1']);
     expect(providerCalls[0]?.messages.some((m) => m.content.startsWith('[Speaker: "Late"]'))).toBe(true);
@@ -171,7 +172,7 @@ describe('RoomAutoResponder', () => {
   it('resets the provider conversation context before streaming', async () => {
     const provider = mkProvider(() => yieldChunks([publicTurn('ok')]));
     providerLookup.get.mockReturnValue(provider);
-    await responder.handle(mkChannelMessage('hi'), roomChannel);
+    await responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
     expect(provider.resetConversationContext).toHaveBeenCalledTimes(1);
   });
 
@@ -187,7 +188,7 @@ describe('RoomAutoResponder', () => {
       historyRow('m-old', 'user', 'oldest', 1),
     ]);
 
-    await responder.handle(mkChannelMessage('newest'), roomChannel);
+    await responder.enqueueRound(roomChannel, mkChannelMessage('newest'), 'user_message');
 
     const messages = stream.mock.calls[0]![0];
     expect(messages.slice(0, -1).map((m) => m.content)).toEqual([
@@ -214,7 +215,7 @@ describe('RoomAutoResponder', () => {
       historyRow('old-user', 'user', 'line one\nline two', 1),
     ]);
 
-    await responder.handle(mkChannelMessage('hi'), roomChannel);
+    await responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
 
     const aliceCall = aliceStream.mock.calls[0]!;
     expect(aliceCall[1]).toContain(ROOM_PERSONA);
@@ -245,7 +246,7 @@ describe('RoomAutoResponder', () => {
       historyRow('legacy-system-row', 'p-claude', '응답 실패: spawn claude.exe ENOENT', 2, 'system'),
     ]);
 
-    await responder.handle(mkChannelMessage('hi'), roomChannel);
+    await responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
 
     expect(stream).not.toHaveBeenCalled();
     expect(messageService.append).toHaveBeenCalledOnce();
@@ -253,7 +254,9 @@ describe('RoomAutoResponder', () => {
       role: 'system', content: 'provider_error', meta: { chatError: 'provider_error' },
     });
     // Room notices are code-only: neither the refused row nor its old text is stored.
-    expect(messageService.append.mock.calls[0]![0].meta).toEqual({ chatError: 'provider_error' });
+    expect(messageService.append.mock.calls[0]![0].meta).toEqual({
+      chatError: 'provider_error', chatErrorScope: 'public_turn',
+    });
     expect(JSON.stringify(messageService.append.mock.calls[0]![0])).not.toContain('ENOENT');
   });
 
@@ -262,7 +265,7 @@ describe('RoomAutoResponder', () => {
     providerLookup.get.mockReturnValue(mkProvider(stream));
     roomService.getEffectivePersona.mockReturnValue('');
 
-    await expect(responder.handle(mkChannelMessage('hi'), roomChannel)).resolves.toBeUndefined();
+    await expect(responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message')).resolves.toBeUndefined();
 
     expect(stream).not.toHaveBeenCalled();
     expect(messageService.append).toHaveBeenCalledOnce();
@@ -274,7 +277,7 @@ describe('RoomAutoResponder', () => {
   it('appends a code-only system notice when provider streamCompletion throws', async () => {
     providerLookup.get.mockReturnValue(mkProvider(() => yieldThenThrow([], new Error('rate limited'))));
 
-    await responder.handle(mkChannelMessage('hi'), roomChannel);
+    await responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
 
     expect(messageService.append).toHaveBeenCalledTimes(1);
     const arg = messageService.append.mock.calls[0]![0];
@@ -285,20 +288,20 @@ describe('RoomAutoResponder', () => {
       authorKind: 'member',
       role: 'system',
       content: 'provider_error',
-      meta: { chatError: 'provider_error' },
+      meta: { chatError: 'provider_error', chatErrorScope: 'public_turn' },
     });
     expect(JSON.stringify(arg)).not.toContain('rate limited');
   });
 
   it('warns and noops when the round has no member', async () => {
     roomService.listRoundMembers.mockReturnValue([]);
-    await responder.handle(mkChannelMessage('hi'), roomChannel);
+    await responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
     expect(messageService.append).not.toHaveBeenCalled();
   });
 
   it('reports invalid_response when the provider yields no tokens', async () => {
     providerLookup.get.mockReturnValue(mkProvider(() => yieldChunks([])));
-    await responder.handle(mkChannelMessage('hi'), roomChannel);
+    await responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
     expect(messageService.append).toHaveBeenCalledOnce();
     expect(messageService.append.mock.calls[0]![0]).toMatchObject({
       role: 'system', content: 'invalid_response', meta: { chatError: 'invalid_response' },
@@ -314,7 +317,7 @@ describe('RoomAutoResponder', () => {
       historyRow('m-user', 'user', 'hi', 1),
     ]);
 
-    await responder.handle(mkChannelMessage('hi'), roomChannel);
+    await responder.enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
     const messages = stream.mock.calls[0]![0];
     expect(messages.slice(0, -1).map((m) => m.content)).toEqual(['[Speaker: "User"]\nhi']);
     expectRoomHint(messages.at(-1));

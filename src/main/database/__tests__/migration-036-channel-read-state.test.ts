@@ -154,7 +154,7 @@ describe('036 backfill — history stored before unread tracking counts as read'
     seedExistingChats(db);
     runMigrations(db, BEFORE_042);
     message(db, 'g4', 'general', 'ai');
-    new ChannelSummaryRepository(db).markRead('general', 'g4');
+    new ChannelSummaryRepository(db, { resolveScreenViewers: () => new Map() }).markRead('general', 'g4');
     const before = markers(db);
     message(db, 'g6', 'general', 'ai');
     expect(() => db.exec(migration036!.sql)).not.toThrow();

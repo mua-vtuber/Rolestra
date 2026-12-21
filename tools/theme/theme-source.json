@@ -85,6 +85,9 @@
     "whisperBg": "#f3f8fc",
     "noticeBg": "#e4ebf3",
     "noticeFg": "#4f6784",
+    "narrationBg": "#e4ebf3",
+    "narrationFg": "#2c4a6b",
+    "narrationFontStyle": "italic",
     "namePalette": [
       "#0072ad",
       "#1e7853",
@@ -181,6 +184,9 @@
     "whisperBg": "rgba(181,240,255,0.05)",
     "noticeBg": "rgba(103,175,255,0.09)",
     "noticeFg": "#9fb6d0",
+    "narrationBg": "rgba(103,175,255,0.09)",
+    "narrationFg": "#b9d8f4",
+    "narrationFontStyle": "italic",
     "namePalette": [
       "#61c8ff",
       "#7de5a8",
@@ -277,6 +283,9 @@
     "whisperBg": "transparent",
     "noticeBg": "transparent",
     "noticeFg": "#595959",
+    "narrationBg": "transparent",
+    "narrationFg": "#3a3a3a",
+    "narrationFontStyle": "italic",
     "namePalette": [
       "#1c1c1c",
       "#1c1c1c",
@@ -373,6 +382,9 @@
     "whisperBg": "transparent",
     "noticeBg": "transparent",
     "noticeFg": "#9bc29b",
+    "narrationBg": "transparent",
+    "narrationFg": "#c7e5c6",
+    "narrationFontStyle": "italic",
     "namePalette": [
       "#7fd6e0",
       "#e8d27a",

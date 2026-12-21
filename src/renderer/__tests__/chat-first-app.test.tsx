@@ -63,6 +63,8 @@ function stubBridge(options: {
       case 'provider:list': return { providers: [] };
       case 'provider:list-inactive-cli': return { inactive: [] };
       case 'chat:list-active-rounds': return { channelIds: [] };
+      case 'room:get-auto-run': return { state: { kind: 'idle' }, hasModelContext: false };
+      case 'vote:list': return { result: [] };
       case 'channel:list-summaries': return { summaries: typeof options.summaries === 'function'
         ? options.summaries() : options.summaries ?? SUMMARIES };
       default: throw new Error(`unexpected IPC: ${channel}`);

@@ -1,7 +1,10 @@
 /** Live Main → Renderer push events for free chat. */
+import type { AutoRunState, AutoRunStreamStopReason } from './auto-run-types';
 import type { Message } from './message-types';
 import type { MemberView, WorkStatus } from './member-profile-types';
 import type { NotificationKind, NotificationPrefs } from './notification-types';
+import type { RoomOptions } from './room-options-types';
+import type { RoomGameOwner, RoomSeat } from './room-seat-types';
 
 export interface StreamChannelMessagePayload {
   message: Message;
@@ -74,6 +77,36 @@ export interface StreamChatRoundPayload {
   active: boolean;
 }
 
+/** Room user seat changed (`room:set-user-seat`, spec 2026-12-10 §6-2). */
+export interface StreamRoomSeatChangedPayload {
+  channelId: string;
+  seat: RoomSeat;
+}
+
+/** Screen viewer switched (`whisperVisibility` toggle or archiving a hidden room, spec §6-2). */
+export interface StreamRoomViewerChangedPayload {
+  channelId: string;
+}
+
+/** Room options changed (`room:update-options`, spec §6-2). */
+export interface StreamRoomOptionsChangedPayload {
+  channelId: string;
+  options: RoomOptions;
+}
+
+/** Auto-run state transition (`AutoRoundRunner`, spec §6-2). */
+export interface StreamRoomAutoRunPayload {
+  channelId: string;
+  state: AutoRunState;
+  stopReason?: AutoRunStreamStopReason;
+}
+
+/** Room game owner registered or released (`RoundTriggerRegistry`, spec §6-2). */
+export interface StreamRoomGameOwnerChangedPayload {
+  channelId: string;
+  gameOwner: RoomGameOwner | null;
+}
+
 export type StreamEvent =
   | { type: 'stream:channel-message'; payload: StreamChannelMessagePayload }
   | { type: 'stream:member-status-changed'; payload: StreamMemberStatusChangedPayload }
@@ -81,7 +114,12 @@ export type StreamEvent =
   | { type: 'stream:notification-clicked'; payload: StreamNotificationClickedPayload }
   | { type: 'stream:notification-prefs-changed'; payload: StreamNotificationPrefsChangedPayload }
   | { type: 'stream:chat-activity'; payload: StreamChatActivityPayload }
-  | { type: 'stream:chat-round'; payload: StreamChatRoundPayload };
+  | { type: 'stream:chat-round'; payload: StreamChatRoundPayload }
+  | { type: 'stream:room-seat-changed'; payload: StreamRoomSeatChangedPayload }
+  | { type: 'stream:room-viewer-changed'; payload: StreamRoomViewerChangedPayload }
+  | { type: 'stream:room-options-changed'; payload: StreamRoomOptionsChangedPayload }
+  | { type: 'stream:room-auto-run'; payload: StreamRoomAutoRunPayload }
+  | { type: 'stream:room-game-owner-changed'; payload: StreamRoomGameOwnerChangedPayload };
 
 export type StreamEventType = StreamEvent['type'];
 export const LIVE_STREAM_EVENTS = [
@@ -92,6 +130,11 @@ export const LIVE_STREAM_EVENTS = [
   'stream:notification-prefs-changed',
   'stream:chat-activity',
   'stream:chat-round',
+  'stream:room-seat-changed',
+  'stream:room-viewer-changed',
+  'stream:room-options-changed',
+  'stream:room-auto-run',
+  'stream:room-game-owner-changed',
 ] as const satisfies readonly StreamEventType[];
 
 export type StreamEventOf<T extends StreamEventType> = Extract<StreamEvent, { type: T }>;

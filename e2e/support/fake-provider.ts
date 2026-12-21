@@ -106,6 +106,12 @@ const E2E_PROPOSE_MODEL = 'e2e-propose';
 
 /** Model that always answers HTTP 503 (a busy service). */
 export const E2E_BUSY_MODEL = 'e2e-busy';
+/** Model that emits both public text and a whisper to the configured recipient on every room turn. */
+export const E2E_SPECTATOR_WHISPER_MODEL = 'e2e-spectator-whisper';
+/** Model that answers HTTP 503 ONLY on AI-to-AI private whisper reply turns. */
+export const E2E_WHISPER_REPLY_FAIL_MODEL = 'e2e-whisper-reply-fail';
+/** Public line emitted by {@link E2E_SPECTATOR_WHISPER_MODEL}. */
+export const E2E_SPECTATOR_PUBLIC_TEXT = 'E2E_SPECTATOR_PUBLIC';
 
 /** The one model the fake Ollama lists in `/api/tags`. */
 export const FAKE_OLLAMA_MODEL = 'chat-first-model';
@@ -145,6 +151,8 @@ const VOTE_REPLIES: Record<string, string> = {
   'e2e-invite-a': JSON.stringify({ opinion: 'The default room agrees.', vote: 'agree' }),
   'e2e-invite-b': JSON.stringify({ opinion: 'The default room disagrees.', vote: 'oppose' }),
   [E2E_PROPOSE_MODEL]: JSON.stringify({ opinion: 'Plan B is worth trying.', vote: 'agree' }),
+  [E2E_SPECTATOR_WHISPER_MODEL]: JSON.stringify({ opinion: 'Spectator vote agree.', vote: 'agree' }),
+  [E2E_WHISPER_REPLY_FAIL_MODEL]: JSON.stringify({ opinion: 'Reply fail vote oppose.', vote: 'oppose' }),
 };
 
 /** Models that answer a user whisper with {@link E2E_USER_WHISPER_TEXT}.bReply. */
@@ -182,6 +190,18 @@ function decideReply(body: ChatRequest, whisperRecipientName: string | null, use
   if (isGroup && body.model === E2E_PROPOSE_MODEL) return JSON.stringify({ public: E2E_PROPOSAL_PUBLIC, whispers: [] });
   if (isGroup && has(PASS_ROUND_MARKER)) {
     return JSON.stringify({ public: passPublicLine(body.model ?? 'unknown'), whispers: [] });
+  }
+  if (isGroup && body.model === E2E_SPECTATOR_WHISPER_MODEL) {
+    if (whisperRecipientName) {
+      const recipientId = hintParticipants(body.messages).find((item) => item.name === whisperRecipientName)?.id;
+      if (recipientId) {
+        return JSON.stringify({
+          public: E2E_SPECTATOR_PUBLIC_TEXT,
+          whispers: [{ recipientId, content: E2E_WHISPER_TEXT.root }],
+        });
+      }
+    }
+    return JSON.stringify({ public: E2E_SPECTATOR_PUBLIC_TEXT, whispers: [] });
   }
   if (isGroup && body.model === 'e2e-whisper-a' && latestUserMessage.includes('E2E_WHISPER_ROOT')) {
     if (!whisperRecipientName) throw new Error('Whisper E2E recipient was not configured');
@@ -221,7 +241,12 @@ function captureChatRequest(request: IncomingMessage, response: ServerResponse, 
         response.writeHead(400).end('Invalid JSON');
         return;
       }
-      if (body.model === E2E_BUSY_MODEL) {
+      const isPrivateReplyRequest = body.messages.some((message) => message.content.includes(PRIVATE_REPLY_MARKER));
+      const isUserWhisperReply = body.messages.some((message) => message.content.includes(USER_WHISPER_REPLY_MARKER));
+      if (
+        body.model === E2E_BUSY_MODEL ||
+        (body.model === E2E_WHISPER_REPLY_FAIL_MODEL && isPrivateReplyRequest && !isUserWhisperReply)
+      ) {
         state.requests.push({ ...body, reply: '', authorization: request.headers.authorization, rawBody });
         response.writeHead(503, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: { message: 'The fake service is busy.' } }));

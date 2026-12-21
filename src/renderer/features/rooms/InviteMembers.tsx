@@ -33,6 +33,7 @@ import {
   ParticipantPicker, isParticipantChoiceValid, participantRequests,
   type ParticipantCandidate, type ParticipantDraft,
 } from './ParticipantPicker';
+import { roomControlErrorKey } from './room-control-errors';
 
 export interface InviteMembersProps {
   open: boolean;
@@ -47,14 +48,15 @@ type RoomMembersState =
 
 const LOADING: RoomMembersState = { status: 'loading' };
 
-/** A refusal code from main, or `unknown` for any other failure. */
-type InviteFailure = RoomInviteRejectionCode | 'unknown';
+/** A refusal code from main, a room-control rejection key, or `unknown`. */
+type InviteFailure = RoomInviteRejectionCode | { controlKey: string } | 'unknown';
 
 function causeOf(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
 }
 
 function failureText(t: TFunction, failure: InviteFailure): string {
+  if (typeof failure === 'object') return t(failure.controlKey);
   switch (failure) {
     case 'room_not_found': return t('rooms.invite.rejected.room_not_found');
     case 'room_archived': return t('rooms.invite.rejected.room_archived');
@@ -140,9 +142,14 @@ export function InviteMembers({ open, channelId, onOpenChange }: InviteMembersPr
       await notifyChannelsChanged();
       onOpenChange(false);
     } catch (reason) {
-      const nextFailure = roomInviteRejectionOf(reason) ?? 'unknown';
-      setFailure(nextFailure);
-      if (STALE_MEMBER_REFUSALS.has(nextFailure)) setRoomReadCount((count) => count + 1);
+      const inviteRejection = roomInviteRejectionOf(reason);
+      if (inviteRejection !== null) {
+        setFailure(inviteRejection);
+        if (STALE_MEMBER_REFUSALS.has(inviteRejection)) setRoomReadCount((count) => count + 1);
+      } else {
+        const controlKey = roomControlErrorKey('invite', reason);
+        setFailure(controlKey !== null ? { controlKey } : 'unknown');
+      }
     } finally {
       submitting.current = false;
       setPending(false);

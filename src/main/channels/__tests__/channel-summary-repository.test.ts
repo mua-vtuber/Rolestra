@@ -3,9 +3,37 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { runMigrations } from '../../database/migrator';
 import { migrations } from '../../database/migrations';
+import { ChannelRepository } from '../channel-repository';
 import { ChannelSummaryRepository } from '../channel-summary-repository';
+import { ChatRoomRepository } from '../chat-room-repository';
+import { ChatRoomService } from '../chat-room-service';
+import type { RoomActivityProbe } from '../room-activity-probe';
+import { RoomOptionsService } from '../room-options-service';
+import { ScreenViewerResolver } from '../screen-viewer';
 import { CHANNEL_PREVIEW_MAX_CHARS } from '../../../shared/channel-summary-types';
 import type { ChannelSummary } from '../../../shared/channel-summary-types';
+
+const IDLE_PROBE: RoomActivityProbe = {
+  isRoundActive: () => false,
+  hasUserWhisperReplyRunning: () => false,
+  autoRunState: () => 'idle',
+  hasRunningVote: () => false,
+  hasPendingUserBallot: () => false,
+};
+
+function makeSummaryRepo(database: Database.Database): ChannelSummaryRepository {
+  const channelRepo = new ChannelRepository(database);
+  const roomRepo = new ChatRoomRepository(database, channelRepo);
+  const roomService = new ChatRoomService(roomRepo, channelRepo, { get: () => undefined }, {
+    getProfile: () => { throw new Error('unused'); },
+  });
+  const optionsService = new RoomOptionsService({
+    repo: roomRepo,
+    probe: IDLE_PROBE,
+    guards: { assertNoGameOwner: () => undefined },
+  });
+  return new ChannelSummaryRepository(database, new ScreenViewerResolver({ options: optionsService, rooms: roomService }));
+}
 
 let db: Database.Database;
 let clock = 1_000;
@@ -90,7 +118,7 @@ describe('ChannelSummaryRepository.listSummaries — which channels', () => {
     channel('legacy-project', 'user', 'legacy', 'p');
     channel('stray-user-channel', 'user', 'not a room');
 
-    const repo = new ChannelSummaryRepository(db);
+    const repo = makeSummaryRepo(db);
     const list = repo.listSummaries();
 
     expect(repo.listSummaries().map((s) => s.kind).sort()).toEqual(['room', 'room']);
@@ -107,13 +135,13 @@ describe('ChannelSummaryRepository.listSummaries — last message and activity',
   it('uses the newest row, breaking same-millisecond ties by insertion order', () => {
     message('lobby', { id: 'u1', author: 'user', kind: 'user', role: 'user', content: 'first', at: 50 });
     message('lobby', { id: 'a1', author: 'ai-a', kind: 'member', role: 'assistant', content: 'second', at: 50 });
-    const summary = byId(new ChannelSummaryRepository(db).listSummaries(), 'lobby');
+    const summary = byId(makeSummaryRepo(db).listSummaries(), 'lobby');
     expect(summary.lastMessage).toMatchObject({ id: 'a1', authorId: 'ai-a', content: 'second', visibility: 'public' });
     expect(summary.lastActivityAt).toBe(50);
   });
 
   it('falls back to the channel creation time for an empty channel', () => {
-    const summary = byId(new ChannelSummaryRepository(db).listSummaries(), 'lobby');
+    const summary = byId(makeSummaryRepo(db).listSummaries(), 'lobby');
     expect(summary.lastMessage).toBeNull();
     expect(summary.lastActivityAt).toBe(10);
   });
@@ -122,7 +150,7 @@ describe('ChannelSummaryRepository.listSummaries — last message and activity',
     room('room-1', 'Room', [['ai-a', 'Alice'], ['ai-b', 'Bob']]);
     message('room-1', { id: 'src', author: 'user', kind: 'user', role: 'user', content: 'hi' });
     whisper('room-1', 'w1', 'ai-a', 'ai-b', 'src');
-    const last = byId(new ChannelSummaryRepository(db).listSummaries(), 'room-1').lastMessage;
+    const last = byId(makeSummaryRepo(db).listSummaries(), 'room-1').lastMessage;
     expect(last).toMatchObject({
       id: 'w1', visibility: 'whisper', content: null,
       whisper: { senderName: 'AI-A', recipientName: 'AI-B', recipientKind: 'member', threadSeq: 1, isReply: false },
@@ -138,25 +166,25 @@ describe('ChannelSummaryRepository.listSummaries — last message and activity',
         whisper_source_message_id, whisper_reply_to_message_id, whisper_thread_seq)
       VALUES ('uw1', 'room-1', 'user', 'user', 'user', 'psst', ?, 'whisper', 'ai-a', 'member', 'user', 'AI-A', 'uw1', NULL, 1)`)
       .run(clock);
-    const last = byId(new ChannelSummaryRepository(db).listSummaries(), 'room-1').lastMessage;
+    const last = byId(makeSummaryRepo(db).listSummaries(), 'room-1').lastMessage;
     expect(last).toMatchObject({ authorKind: 'user', whisper: { recipientKind: 'member' } });
   });
 
   it('keeps notice and pass rows as codes', () => {
     message('lobby', { id: 'n1', author: 'ai-a', kind: 'member', role: 'system', content: 'turn_passed',
       meta: { chatSilence: { code: 'turn_passed', speakerName: 'Alice' }, opinion: { ignored: true } } });
-    let last = byId(new ChannelSummaryRepository(db).listSummaries(), 'lobby').lastMessage;
+    let last = byId(makeSummaryRepo(db).listSummaries(), 'lobby').lastMessage;
     expect(last).toMatchObject({ content: 'turn_passed', notice: { chatSilence: { code: 'turn_passed', speakerName: 'Alice' } } });
     expect(last?.notice).not.toHaveProperty('opinion');
 
     message('lobby', { id: 'p1', author: 'user', kind: 'user', role: 'user', content: 'user_pass', meta: { chatPass: 'user_pass' } });
-    last = byId(new ChannelSummaryRepository(db).listSummaries(), 'lobby').lastMessage;
+    last = byId(makeSummaryRepo(db).listSummaries(), 'lobby').lastMessage;
     expect(last).toMatchObject({ id: 'p1', notice: { chatPass: 'user_pass' } });
   });
 
   it('cuts the preview text in SQL', () => {
     message('lobby', { id: 'long', author: 'ai-a', kind: 'member', role: 'assistant', content: '가'.repeat(500) });
-    const last = byId(new ChannelSummaryRepository(db).listSummaries(), 'lobby').lastMessage;
+    const last = byId(makeSummaryRepo(db).listSummaries(), 'lobby').lastMessage;
     expect(last?.content).toBe('가'.repeat(CHANNEL_PREVIEW_MAX_CHARS));
     expect(last?.notice).toBeNull();
   });
@@ -164,14 +192,14 @@ describe('ChannelSummaryRepository.listSummaries — last message and activity',
   it('preserves the exhausted AI name in the initial chat list summary', () => {
     message('lobby', { id: 'quota', author: 'ai-a', kind: 'member', role: 'system', content: 'usage_limit',
       meta: { chatError: 'usage_limit', chatErrorSpeakerName: 'Alice', unrelated: 'not for previews' } });
-    const last = byId(new ChannelSummaryRepository(db).listSummaries(), 'lobby').lastMessage;
+    const last = byId(makeSummaryRepo(db).listSummaries(), 'lobby').lastMessage;
     expect(last?.notice).toEqual({ chatError: 'usage_limit', chatErrorSpeakerName: 'Alice' });
   });
 
   it('carries the failure cause code and marker into the preview (spec 2026-10-08 F3)', () => {
     message('lobby', { id: 'busy', author: 'ai-a', kind: 'member', role: 'system', content: 'provider_error',
       meta: { chatError: 'provider_error', chatErrorCause: 'service-busy', chatErrorCauseDetail: 'HTTP 503' } });
-    const last = byId(new ChannelSummaryRepository(db).listSummaries(), 'lobby').lastMessage;
+    const last = byId(makeSummaryRepo(db).listSummaries(), 'lobby').lastMessage;
     expect(last?.notice).toEqual({
       chatError: 'provider_error', chatErrorCause: 'service-busy', chatErrorCauseDetail: 'HTTP 503',
     });
@@ -192,12 +220,12 @@ describe('ChannelSummaryRepository — unread count and read marker', () => {
 
   it('counts AI public messages and whispers only — not notices, the user or pass rows', () => {
     seedRoom();
-    expect(byId(new ChannelSummaryRepository(db).listSummaries(), 'room-1').unreadCount).toBe(2);
+    expect(byId(makeSummaryRepo(db).listSummaries(), 'room-1').unreadCount).toBe(2);
   });
 
   it('does not count an invite notice as unread and carries it as a notice (spec 2026-10-20 7-9)', () => {
     seedRoom();
-    const repo = new ChannelSummaryRepository(db);
+    const repo = makeSummaryRepo(db);
     const unreadBefore = byId(repo.listSummaries(), 'room-1').unreadCount;
     message('room-1', { id: 'inv', author: 'system', kind: 'system', role: 'system', content: 'member_invited',
       meta: { chatMemberInvited: { providerId: 'p9', displayName: 'Nine' } } });
@@ -209,7 +237,7 @@ describe('ChannelSummaryRepository — unread count and read marker', () => {
 
   it('marks read up to a message, and only messages after it count again', () => {
     seedRoom();
-    const repo = new ChannelSummaryRepository(db);
+    const repo = makeSummaryRepo(db);
     repo.markRead('room-1', 'p1');
     expect(byId(repo.listSummaries(), 'room-1').unreadCount).toBe(0);
     message('room-1', { id: 'a2', author: 'ai-b', kind: 'member', role: 'assistant', content: 'new' });
@@ -218,7 +246,7 @@ describe('ChannelSummaryRepository — unread count and read marker', () => {
 
   it('never moves the marker back when an older message is marked', () => {
     seedRoom();
-    const repo = new ChannelSummaryRepository(db);
+    const repo = makeSummaryRepo(db);
     repo.markRead('room-1', 'p1');
     repo.markRead('room-1', 'a1');
     expect(byId(repo.listSummaries(), 'room-1').unreadCount).toBe(0);
@@ -226,21 +254,21 @@ describe('ChannelSummaryRepository — unread count and read marker', () => {
 
   it('marking an earlier message leaves later AI messages unread', () => {
     seedRoom();
-    const repo = new ChannelSummaryRepository(db);
+    const repo = makeSummaryRepo(db);
     repo.markRead('room-1', 'a1');
     expect(byId(repo.listSummaries(), 'room-1').unreadCount).toBe(1);
   });
 
   it('keeps the marker across a restart (new repository on the same database)', () => {
     seedRoom();
-    new ChannelSummaryRepository(db).markRead('room-1', 'p1');
-    expect(byId(new ChannelSummaryRepository(db).listSummaries(), 'room-1').unreadCount).toBe(0);
+    makeSummaryRepo(db).markRead('room-1', 'p1');
+    expect(byId(makeSummaryRepo(db).listSummaries(), 'room-1').unreadCount).toBe(0);
   });
 
   it('refuses a message that is unknown or belongs to another channel', () => {
     seedRoom();
     message('lobby', { id: 'g1', author: 'ai-a', kind: 'member', role: 'assistant', content: 'other' });
-    const repo = new ChannelSummaryRepository(db);
+    const repo = makeSummaryRepo(db);
     expect(() => repo.markRead('room-1', 'g1')).toThrow('Message g1 not found in channel room-1');
     expect(() => repo.markRead('room-1', 'missing')).toThrow('Message missing not found in channel room-1');
   });
@@ -278,21 +306,24 @@ describe('ChannelSummaryRepository — query cost', () => {
   }
 
   it('runs the same number of SQL statements for 1 and for 30 channels', () => {
-    const few = countExecutions(() => new ChannelSummaryRepository(db).listSummaries());
+    const few = countExecutions(() => makeSummaryRepo(db).listSummaries());
     for (let index = 0; index < 30; index += 1) {
       room(`room-${index}`, `Room ${index}`, [['ai-a', 'Alice'], ['ai-b', 'Bob']]);
       message(`room-${index}`, { id: `m-${index}`, author: 'ai-a', kind: 'member', role: 'assistant', content: 'x' });
     }
-    const many = countExecutions(() => new ChannelSummaryRepository(db).listSummaries());
-    expect(few).toBe(2);
+    const many = countExecutions(() => makeSummaryRepo(db).listSummaries());
+    expect(few).toBeLessThanOrEqual(6);
     expect(many).toBe(few);
   });
 
   it('reads the last message and the unread rows through indexes, without a sort pass', () => {
-    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${ChannelSummaryRepository.SUMMARY_SQL}`).all() as Array<{ detail: string }>)
-      .map((row) => row.detail).join('\n');
-    expect(plan).toContain('idx_messages_channel_time');
-    expect(plan).toContain('idx_messages_channel_unread');
-    expect(plan).not.toMatch(/TEMP B-TREE FOR ORDER BY/);
+    for (const viewerKind of ['observer', 'user-player'] as const) {
+      const sql = ChannelSummaryRepository.summarySql(viewerKind, 1);
+      const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('lobby') as Array<{ detail: string }>)
+        .map((row) => row.detail).join('\n');
+      expect(plan, viewerKind).toContain('idx_messages_channel_time');
+      expect(plan, viewerKind).toContain('idx_messages_channel_unread');
+      expect(plan, viewerKind).not.toMatch(/TEMP B-TREE FOR ORDER BY/);
+    }
   });
 });

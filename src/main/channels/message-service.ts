@@ -53,7 +53,7 @@ import {
 import type {
   AppendMessageInput, AppendUserWhisperInput, AppendWhisperInput, ListByChannelInput, SearchInput,
 } from './message-service-types';
-import { MessageRepository } from './message-repository';
+import { MessageRepository, type SearchViewer } from './message-repository';
 import { buildAiWhisperRow, buildUserWhisperRow } from './message-whisper-rows';
 
 export {
@@ -63,8 +63,12 @@ export type {
   AppendMessageInput, AppendUserWhisperInput, AppendWhisperInput, ListByChannelInput, SearchInput,
 } from './message-service-types';
 
-/** Row checks read whisper roots and sources regardless of who may see them. */
-const OBSERVER_VIEWER: MessageViewer = { kind: 'observer' };
+/**
+ * Internal integrity lookup viewer (spec 2026-12-10 §3-3): used solely to
+ * resolve whisper roots/sources and round source rows inside main. Never
+ * returned to a screen, summary or stream.
+ */
+const INTERNAL_INTEGRITY_VIEWER: MessageViewer = { kind: 'observer' };
 
 // ── Event typing ──────────────────────────────────────────────────────
 
@@ -228,7 +232,7 @@ export class MessageService extends EventEmitter {
   appendWhisper(input: AppendWhisperInput, withinTransaction?: (message: Message) => void): Message {
     this.roomGuard?.assertAppendAllowed(input.channelId);
     const message = buildAiWhisperRow(input, {
-      get: (id) => this.repo.get(id, OBSERVER_VIEWER),
+      get: (id) => this.repo.get(id, INTERNAL_INTEGRITY_VIEWER),
       hasWhisperThreadMessage: (rootId, seq) => this.repo.hasWhisperThreadMessage(rootId, seq),
     });
     if (withinTransaction) {
@@ -294,10 +298,18 @@ export class MessageService extends EventEmitter {
   }
 
   /**
+   * Internal integrity lookup by id (never sent to screens or streams). Finds
+   * hidden round-source rows such as `round_advanced` (plan D-1).
+   */
+  get(id: string): Message | null {
+    return this.repo.get(id, INTERNAL_INTEGRITY_VIEWER);
+  }
+
+  /**
    * Lists messages in a channel newest-first. Both parameters are
    * forwarded to the repository verbatim (which clamps `limit`).
    */
-  listByChannel(channelId: string, opts: ListByChannelInput = {}, viewer?: MessageViewer): Message[] {
+  listByChannel(channelId: string, opts: ListByChannelInput, viewer: MessageViewer): Message[] {
     return this.repo.listByChannel(channelId, opts, viewer);
   }
 
@@ -310,7 +322,7 @@ export class MessageService extends EventEmitter {
    * column filters). SQLite syntax errors are wrapped as
    * {@link InvalidQueryError}.
    */
-  search(query: string, opts: SearchInput = {}, viewer?: MessageViewer): MessageSearchResult[] {
+  search(query: string, opts: SearchInput, viewer: SearchViewer): MessageSearchResult[] {
     if (opts.channelId !== undefined && opts.projectId !== undefined) {
       throw new SearchScopeError();
     }
@@ -333,7 +345,7 @@ export class MessageService extends EventEmitter {
    * `MessageSearchHit[]` 를 반환한다. `MessageSearchView` 가 이 메서드를
    * 호출하고, `search()` 는 snippet 없는 경량 경로로 남는다.
    */
-  searchWithContext(query: string, opts: SearchInput = {}, viewer?: MessageViewer): MessageSearchHit[] {
+  searchWithContext(query: string, opts: SearchInput, viewer: SearchViewer): MessageSearchHit[] {
     const scopes = [opts.channelId !== undefined, opts.projectId !== undefined, opts.chatsOnly === true];
     if (scopes.filter(Boolean).length > 1) {
       throw new SearchScopeError();

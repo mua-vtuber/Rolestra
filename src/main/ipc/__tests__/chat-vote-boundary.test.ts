@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Channel } from '../../../shared/channel-types';
-import type { ChatRoom } from '../../../shared/chat-room-types';
+import type { ChatRoomRecord } from '../../../shared/chat-room-types';
 import { CURRENT_SCHEMA_VERSION, LIVE_IPC_CHANNELS } from '../../../shared/ipc-types';
 import { v3ChannelSchemas } from '../../../shared/ipc-schemas';
 import {
@@ -42,7 +42,7 @@ const channelRows = new Map<string, Channel>([
 ]);
 const channels = { get: (id: string) => channelRows.get(id) ?? null };
 const ROOMS = new Set(['room', 'archived', 'readonly']);
-const rooms = { get: (id: string): ChatRoom | null => {
+const rooms = { get: (id: string): ChatRoomRecord | null => {
   const base = channelRows.get(id);
   return base && ROOMS.has(id) ? { ...base, isChatRoom: true, archivedAt: id === 'archived' ? 123 : null } : null;
 } };

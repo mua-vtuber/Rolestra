@@ -94,7 +94,7 @@ describe('whisper chain lifecycle (W3)', () => {
     rt.restart();
 
     expect(rt.roundStatus(source.id)).toBe('interrupted');
-    await rt.responder.handle(source, room);
+    await rt.startRound(room, source, 'user_message');
     expect(rt.calls).toHaveLength(2);
     await rt.sendUser(room, 'U2');
     expect(rt.calls.map((call) => call.providerId)).toEqual(['alice', 'bob', 'alice', 'bob']);

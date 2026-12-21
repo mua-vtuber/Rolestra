@@ -111,6 +111,9 @@ export interface ThemeToken {
   whisperBg: string;
   noticeBg: string;
   noticeFg: string;
+  narrationBg: string;
+  narrationFg: string;
+  narrationFontStyle: 'normal' | 'italic';
   namePalette: NamePalette;
   namePaletteFg: string;
   logMark: string;
@@ -210,6 +213,9 @@ export const THEMES: Record<ThemeComboKey, ThemeToken> = {
     whisperBg: "#f3f8fc",
     noticeBg: "#e4ebf3",
     noticeFg: "#4f6784",
+    narrationBg: "#e4ebf3",
+    narrationFg: "#2c4a6b",
+    narrationFontStyle: "italic",
     namePalette: ["#0072ad", "#1e7853", "#985a0c", "#c23a62"],
     namePaletteFg: "#ffffff",
     logMark: "#546c8a",
@@ -301,6 +307,9 @@ export const THEMES: Record<ThemeComboKey, ThemeToken> = {
     whisperBg: "rgba(181,240,255,0.05)",
     noticeBg: "rgba(103,175,255,0.09)",
     noticeFg: "#9fb6d0",
+    narrationBg: "rgba(103,175,255,0.09)",
+    narrationFg: "#b9d8f4",
+    narrationFontStyle: "italic",
     namePalette: ["#61c8ff", "#7de5a8", "#ffd166", "#ff7da6"],
     namePaletteFg: "#07111d",
     logMark: "#9fb6d0",
@@ -392,6 +401,9 @@ export const THEMES: Record<ThemeComboKey, ThemeToken> = {
     whisperBg: "transparent",
     noticeBg: "transparent",
     noticeFg: "#595959",
+    narrationBg: "transparent",
+    narrationFg: "#3a3a3a",
+    narrationFontStyle: "italic",
     namePalette: ["#1c1c1c", "#1c1c1c", "#1c1c1c", "#1c1c1c"],
     namePaletteFg: "#f6f6f6",
     logMark: "#595959",
@@ -483,6 +495,9 @@ export const THEMES: Record<ThemeComboKey, ThemeToken> = {
     whisperBg: "transparent",
     noticeBg: "transparent",
     noticeFg: "#9bc29b",
+    narrationBg: "transparent",
+    narrationFg: "#c7e5c6",
+    narrationFontStyle: "italic",
     namePalette: ["#7fd6e0", "#e8d27a", "#c9a8ff", "#e08a63"],
     namePaletteFg: "#081008",
     logMark: "#9bc29b",

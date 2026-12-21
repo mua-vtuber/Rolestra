@@ -1,8 +1,19 @@
 import type { Channel } from './channel-types';
+import type { ProgressionMode, RoomOptions } from './room-options-types';
+import type { RoomGameOwner, RoomSeat } from './room-seat-types';
 
-export interface ChatRoom extends Channel {
+/** Stored chat room row without runtime seat/option/game projections. */
+export interface ChatRoomRecord extends Channel {
   isChatRoom: true;
   archivedAt: number | null;
+}
+
+/** Renderer-facing chat room view returned by `room:list`, `room:create`, `room:archive` and `room:ensure-default`. */
+export interface ChatRoom extends ChatRoomRecord {
+  userSeat: RoomSeat | null;
+  options: RoomOptions;
+  gameOwner: RoomGameOwner | null;
+  seatError: 'room_seat_missing' | null;
 }
 
 /**
@@ -26,6 +37,13 @@ export type ChatRoomPersonaSource = 'default' | 'custom';
  * changed anything; the other three say why no room was made. A database or
  * creation failure is an IPC error, never one of these.
  */
+/** Service-side result of `DefaultRoomService.provisionIfDue` before IPC view enrichment. */
+export type EnsureDefaultRoomRecord =
+  | { status: 'created'; room: ChatRoomRecord }
+  | { status: 'already_provisioned' }
+  | { status: 'no_providers' }
+  | { status: 'restore_incomplete' };
+
 export type EnsureDefaultRoomResponse =
   | { status: 'created'; room: ChatRoom }
   | { status: 'already_provisioned' }
@@ -38,9 +56,22 @@ export interface CreateChatRoomParticipant {
   customPersona?: string;
 }
 
+/** IPC request for `room:create`; zod supplies defaults (`player`, `manual`). */
+export interface CreateChatRoomRequest {
+  name: string;
+  participants: CreateChatRoomParticipant[];
+  userSeat?: RoomSeat;
+  progressionMode?: ProgressionMode;
+  autoRoundLimit?: number;
+}
+
+/** Service input for `ChatRoomService.create` after defaults are resolved. */
 export interface CreateChatRoomInput {
   name: string;
   participants: CreateChatRoomParticipant[];
+  userSeat: RoomSeat;
+  progressionMode: ProgressionMode;
+  autoRoundLimit: number | null;
 }
 
 /**

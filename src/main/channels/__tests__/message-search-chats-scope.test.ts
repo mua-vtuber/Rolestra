@@ -44,7 +44,7 @@ afterEach(() => db.close());
 
 describe('message search — every chat conversation', () => {
   it('finds room messages, including archived rooms, but excludes system_general, legacy DMs and other channels', () => {
-    const hits = new MessageRepository(db).searchWithContext('needle', { chatsOnly: true });
+    const hits = new MessageRepository(db).searchWithContext('needle', { chatsOnly: true }, { kind: 'observer' });
     expect(hits.map((hit) => hit.channelId).sort()).toEqual(['archived-room', 'room']);
   });
 
@@ -54,15 +54,15 @@ describe('message search — every chat conversation', () => {
     message('ranked-room', 'room', 'limited in a room');
     const repo = new MessageRepository(db);
 
-    expect(repo.searchWithContext('limited', { limit: 1 })[0]?.channelId).toBe('dm');
-    const hits = repo.searchWithContext('limited', { chatsOnly: true, limit: 1 });
+    expect(repo.searchWithContext('limited', { limit: 1 }, { kind: 'observer' })[0]?.channelId).toBe('dm');
+    const hits = repo.searchWithContext('limited', { chatsOnly: true, limit: 1 }, { kind: 'observer' });
     expect(hits.map((hit) => hit.channelId)).toEqual(['room']);
-    expect(repo.searchWithContext('limited', { channelId: 'dm' })[0]?.id).toBe('ranked-dm');
+    expect(repo.searchWithContext('limited', { channelId: 'dm' }, { kind: 'observer' })[0]?.id).toBe('ranked-dm');
   });
 
   it('cannot be combined with a channel or project scope', () => {
     const service = new MessageService(new MessageRepository(db));
-    expect(() => service.searchWithContext('needle', { chatsOnly: true, channelId: 'room' }))
+    expect(() => service.searchWithContext('needle', { chatsOnly: true, channelId: 'room' }, { kind: 'observer' }))
       .toThrow(SearchScopeError);
   });
 });

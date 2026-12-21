@@ -27,6 +27,7 @@ type IconName =
   | 'people'
   | 'lock'
   | 'eye'
+  | 'eyeOff'
   | 'more'
   | 'panel';
 
@@ -171,6 +172,13 @@ const ICON_PATHS: Record<IconName, (c: PathProps) => React.ReactNode> = {
     <>
       <path {...(c as React.SVGProps<SVGPathElement>)} d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8Z" />
       <circle {...(c as React.SVGProps<SVGCircleElement>)} cx="8" cy="8" r="1.9" />
+    </>
+  ),
+  eyeOff: (c) => (
+    <>
+      <path {...(c as React.SVGProps<SVGPathElement>)} d="M2.5 2.5 13.5 13.5" />
+      <path {...(c as React.SVGProps<SVGPathElement>)} d="M6.4 4A6.8 6.8 0 0 1 8 3.8C12 3.8 14.2 8 14.2 8a10.4 10.4 0 0 1-2.4 2.8" />
+      <path {...(c as React.SVGProps<SVGPathElement>)} d="M9.6 12A6.8 6.8 0 0 1 8 12.2C4 12.2 1.8 8 1.8 8a10.4 10.4 0 0 1 2.4-2.8" />
     </>
   ),
   more: (c) => (

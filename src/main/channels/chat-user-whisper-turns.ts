@@ -15,8 +15,10 @@
 import type { Channel } from '../../shared/channel-types';
 import type { ChatRoomMember } from '../../shared/chat-room-types';
 import { USER_AUTHOR_LITERAL, type Message as ChannelMessage } from '../../shared/message-types';
+import type { RoomSeat } from '../../shared/room-seat-types';
 import type { ChatRoomService } from './chat-room-service';
 import type { ChatTurnCall } from './chat-room-turns';
+import type { ChatTurnCallResult } from './chat-room-turn-types';
 import type { ChatUserWhisperReplyRepository } from './chat-user-whisper-reply-repository';
 import type { MessageService } from './message-service';
 import {
@@ -39,8 +41,8 @@ export interface ChatUserWhisperTurnsDeps {
    * its row, so a crash in between cannot later read as an interrupted reply.
    */
   userWhisperReplies: Pick<ChatUserWhisperReplyRepository, 'finish'>;
-  /** Runs one provider call. False when it failed (a notice is stored) or the room closed. */
-  callTurn(turn: ChatTurnCall): Promise<boolean>;
+  /** Runs one provider call. */
+  callTurn(turn: ChatTurnCall): Promise<ChatTurnCallResult>;
   isChannelClosed(channelId: string): boolean;
   assertChannelActive(channelId: string): void;
   /**
@@ -49,6 +51,8 @@ export interface ChatUserWhisperTurnsDeps {
    * failure notice (`RoomAutoResponder.replyToUserWhisper`).
    */
   turnUserName(roomMembers: ChatRoomMember[] | null, providerId: string): string;
+  /** Reads the user's effective seat for this call (spec 2026-12-10 §5-4). */
+  readUserSeat(channelId: string): RoomSeat;
 }
 
 /** Thrown when a row that is not a user -> AI whisper of the room reaches the reply call. */
@@ -74,13 +78,14 @@ export class ChatUserWhisperTurns {
     const recipient = roomMembers.find((member) => member.providerId === providerId);
     if (!recipient) throw new WhisperRecipientUnavailableError();
     const speakerName = recipient.displayName;
+    const userSeat = this.deps.readUserSeat(channel.id);
     const userName = this.deps.turnUserName(roomMembers, providerId);
     // Every row that ends the call lands in one transaction with `finished` (F22).
     const finish = (): void => this.deps.userWhisperReplies.finish(whisper.id);
     // Filled by `consume`; an object so the flow after the await reads what the closure wrote.
     const decided: { outcome: 'replied' | 'declined' | null } = { outcome: null };
-    const completed = await this.deps.callTurn({
-      channel, providerId, roomMembers, userName,
+    const result = await this.deps.callTurn({
+      channel, providerId, roomMembers, userName, userSeat,
       // A live CLI session may already have read the whisper during a round
       // turn; the reply then runs from the hint alone (spec 8-3).
       requiresNewInput: false,
@@ -108,7 +113,7 @@ export class ChatUserWhisperTurns {
         decided.outcome = 'replied';
       },
     });
-    if (!completed) return this.deps.isChannelClosed(channel.id) ? 'closed' : 'failed';
+    if (result !== 'completed') return this.deps.isChannelClosed(channel.id) ? 'closed' : 'failed';
     if (decided.outcome === null) throw new Error(`User whisper reply completed without output: ${whisper.id}`);
     return decided.outcome;
   }

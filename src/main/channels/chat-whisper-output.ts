@@ -12,9 +12,12 @@ import { ParticipantAliasCollisionError } from './participant-alias';
  * `chat-model-text.ts`; re-exported here so callers keep one import.
  */
 export {
-  CHAT_PASS_MODEL_LINE, memberJoinedModelLine, modelFacingBody, privateReplyHint, roomOutputPersona,
-  roomTurnHint, toModelInputMessage, userNameHintLine, userRenamedModelLine, userWhisperReplyHint,
-  whisperThreadReplyHint, type ChatRoundSourceKind,
+  ADVANCE_ROUND_LINE, CHAT_PASS_MODEL_LINE, memberJoinedModelLine, modelFacingBody,
+  NARRATION_LINE, NARRATION_ROUND_LINE, NARRATION_RULE_LINE, PLAYER_WHISPER_SENTENCE,
+  privateReplyHint, roomOutputPersona, roomTurnHint, SEAT_JOINED_LINE, SEAT_LEFT_LINE,
+  SPECTATOR_VOTE_PROPOSAL_LINE, SPECTATOR_VOTE_RESULT_LINE, SPECTATOR_WHISPER_SENTENCE,
+  toModelInputMessage, turnPresenceLines, userNameHintLine, userRenamedModelLine,
+  userWhisperReplyHint, VOTE_PROPOSAL_LINE, whisperThreadReplyHint, type ChatRoundSourceKind,
 } from './chat-model-text';
 
 /**

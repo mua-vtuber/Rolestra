@@ -116,8 +116,14 @@
       "placeholder": "Send a message",
       "placeholderLog": "Type a message and press Enter",
       "readOnlyBadge": "Read-only — this channel does not accept new messages",
+      "rejected": {
+        "game_in_progress": "Cannot send a chat message while a game is in progress.",
+        "spectator_cannot_send": "Spectators cannot send messages."
+      },
       "send": "Send",
       "sendLog": "[send]",
+      "spectatorDisabled": "You cannot send messages while spectating.",
+      "switchToPlayer": "Switch to player",
       "whisperChipRemove": "Remove whisper recipient",
       "whisperMode": "Whisper: {{name}}",
       "whisperNoMatch": "No participant matches, so this cannot be sent. Pick one from the list or remove the leading @.",
@@ -173,8 +179,32 @@
       "removeMember": "Remove {{name}}",
       "setNickname": "Set my name"
     },
+    "narration": {
+      "placeholder": "Describe a scene or situation, e.g. The power suddenly goes out.",
+      "queued": "This will apply on the next round.",
+      "rejected": {
+        "game_in_progress": "Cannot post narration while a game is in progress.",
+        "narration_invalid": "Narration text is empty, too long, or contains unsupported characters.",
+        "room_archived": "Cannot post narration in an archived room.",
+        "room_not_found": "Could not find this chat room.",
+        "seat_not_allowed": "Only spectators can post narration."
+      },
+      "submit": "Post"
+    },
     "notice": {
-      "memberInvited": "{{name}} was invited."
+      "autoRunStopped": {
+        "all_silent": "Stopped because everyone stayed silent.",
+        "limit_reached": "Finished all {{rounds}} rounds.",
+        "round_failed": "Stopped because a turn failed."
+      },
+      "memberInvited": "{{name}} was invited.",
+      "narration": "[Narration] {{text}}",
+      "seatChanged": {
+        "player": "{{name}} joined the conversation.",
+        "spectator": "{{name}} switched to spectator."
+      },
+      "turnFailedNeutral": "{{name}}'s response failed.",
+      "turnFailedNeutralUnknown": "An AI response failed."
     },
     "pane": {
       "memberPanel": "Participants and consensus",
@@ -184,11 +214,14 @@
       "button": "Pass",
       "buttonLog": "[pass]",
       "buttonTitle": "Let the AIs continue without writing anything",
+      "disabledByAutoRun": "Pass is unavailable while auto progression is running.",
       "errors": {
         "failed": "Could not pass. ({{reason}})",
+        "gameInProgress": "You can't pass while a game is in progress.",
         "noParticipants": "There are no AI participants to continue the conversation.",
         "roomArchived": "You can't pass in an archived conversation.",
-        "roundRunning": "A round is already in progress. Try again when it ends."
+        "roundRunning": "A round is already in progress. Try again when it ends.",
+        "spectatorCannotSend": "Spectators cannot pass turns."
       },
       "row": "Passed"
     },
@@ -218,7 +251,9 @@
       "ballotError": "Could not record your ballot. Please try again.",
       "ballotRejected": {
         "already_answered": "Your ballot was already recorded.",
+        "game_in_progress": "Cannot submit a ballot while a game is in progress.",
         "not_participating": "You are not taking part in this vote.",
+        "spectator_cannot_vote": "Spectators cannot vote.",
         "vote_not_running": "This vote is no longer running."
       },
       "choice": {
@@ -253,7 +288,9 @@
         "fromProposal": "{{name}}'s proposal",
         "generic": "Could not open the vote.",
         "participate": "I take part in the vote too",
+        "participateDisabledSpectator": "Spectators cannot take part in a vote.",
         "participateHelp": "If you do not take part, you watch the AIs vote. Your ballot and reason are not shown to any AI until you send the result.",
+        "pausesAutoRun": "Opening a vote pauses auto progression.",
         "questionCount": "{{length}} / {{max}}",
         "questionLabel": "Question",
         "questionPlaceholder": "A question the AIs can answer with agree, oppose or abstain",
@@ -263,8 +300,10 @@
         "title": "Open vote"
       },
       "openRejected": {
+        "game_in_progress": "Cannot open a vote while a game is in progress.",
         "no_participants": "There is no AI in this room.",
         "proposal_closed": "This proposal was already handled.",
+        "spectator_cannot_vote": "Spectators cannot take part in a vote.",
         "user_name_in_use": "Your name is the same as an AI name in this room, so the vote cannot open. Change your name in Settings › General.",
         "user_name_invalid": "Your saved name breaks the name rule, so the vote cannot open. Save your name again in Settings › General.",
         "vote_running": "A new vote can open once the running vote in this room ends."
@@ -290,9 +329,16 @@
       "restart": "Start again",
       "restartError": "Could not start the vote again. Please try again.",
       "restarting": "Starting again...",
+      "restartRejected": {
+        "game_in_progress": "Cannot restart a vote while a game is in progress.",
+        "spectator_cannot_vote": "Spectators cannot restart a vote they joined."
+      },
       "sendError": "Could not send the vote result. Please try again.",
       "sending": "Sending…",
       "sendResult": "Send result",
+      "sendResultRejected": {
+        "game_in_progress": "Cannot send vote results while a game is in progress."
+      },
       "sent": "Sent",
       "skippedLine": "No ballot from me",
       "untitled": "(Untitled)",
@@ -331,10 +377,12 @@
       "routeIdentity": "Sender ID: {{senderId}} → Recipient ID: {{recipientId}}",
       "sendErrors": {
         "failed": "The whisper could not be sent. ({{reason}})",
+        "game_in_progress": "You cannot whisper while a game is in progress.",
         "not_room": "Whispers can be sent only in chat rooms.",
         "recipient_not_in_room": "The recipient is not in this room.",
         "recipient_unavailable": "The recipient's AI was removed, so this cannot be sent.",
-        "room_archived": "You cannot whisper in an archived conversation."
+        "room_archived": "You cannot whisper in an archived conversation.",
+        "spectator_cannot_send": "Spectators cannot send whispers."
       },
       "threadReplyLabel": "Reply {{position}}/{{max}}",
       "unknownSpeakerName": "AI",
@@ -495,12 +543,107 @@
       "observing": "Watching whispers too",
       "observingLog": "[watching whispers too]",
       "participants": "Participants: {{names}}",
-      "search": "Search this chat"
+      "search": "Search this chat",
+      "whispersHidden": "Whispers hidden",
+      "whispersHiddenLog": "[whispers hidden]"
+    },
+    "options": {
+      "autoLimit": {
+        "help": "Choose between 1 and {{max}} rounds.",
+        "label": "Max rounds"
+      },
+      "disabled": {
+        "game": "Cannot change settings during a game",
+        "running": "Wait until the current round or auto run finishes"
+      },
+      "menu": "Room settings",
+      "progression": {
+        "auto": "Auto",
+        "label": "Progression",
+        "manual": "Manual"
+      },
+      "rejected": {
+        "game_in_progress": "Cannot change room settings while a game is in progress.",
+        "room_archived": "Cannot change settings in an archived room.",
+        "room_not_found": "Could not find this chat room.",
+        "room_options_invalid": "Room settings are invalid.",
+        "room_options_round_running": "Cannot change settings while a round is running. Try again when it finishes."
+      },
+      "save": "Save",
+      "title": "Room settings"
+    },
+    "progress": {
+      "advance": "Next round",
+      "advanceRunning": "Round in progress",
+      "counter": "{{done}} / {{limit}} rounds",
+      "disabled": {
+        "vote": "Wait for the active vote to finish"
+      },
+      "needMessageFirst": "Send a message first",
+      "needNarrationFirst": "Post a narration message first",
+      "pause": "Pause",
+      "pausing": "Stopping after this turn",
+      "play": "Play",
+      "rejected": {
+        "auto_run_already_running": "Auto progression is already running.",
+        "auto_run_not_running": "Auto progression is not running.",
+        "auto_run_vote_running": "Cannot start auto progression while a vote is running.",
+        "game_in_progress": "Cannot control room progression while a game is in progress.",
+        "no_participants": "There are no AI participants in this room.",
+        "notice_write_failed": "Auto progression stopped because the stop notice could not be saved.",
+        "progression_is_auto": "Manual advance is unavailable in an auto-progression room.",
+        "progression_not_auto": "Auto progression is only available in auto-progression rooms.",
+        "room_archived": "Cannot advance an archived room.",
+        "room_not_found": "Could not find this chat room.",
+        "room_options_invalid": "Room progression settings are invalid.",
+        "room_seat_missing": "Cannot advance because your seat information for this room is missing.",
+        "round_no_context": "Post a narration message first.",
+        "round_running": "A round is already running. Try again after it finishes.",
+        "seat_not_allowed": "This action is not allowed for your current seat."
+      }
+    },
+    "seat": {
+      "badgeSpectator": "Spectating",
+      "createLabel": "My seat",
+      "disabled": {
+        "autoRunning": "Pause auto progression before switching",
+        "game": "Cannot switch seats during a game",
+        "roundRunning": "Cannot switch while an AI is speaking",
+        "votePending": "Cast your ballot before switching"
+      },
+      "goToVote": "Go to my ballot",
+      "label": "My seat",
+      "player": "Player",
+      "rejected": {
+        "game_in_progress": "Cannot change seats while a game is in progress.",
+        "room_archived": "Cannot change seats in an archived room.",
+        "room_not_found": "Could not find this chat room.",
+        "room_seat_invalid": "Invalid seat value.",
+        "room_seat_missing": "Could not find your seat information for this room.",
+        "seat_change_auto_running": "Pause auto progression before changing seats.",
+        "seat_change_round_running": "Cannot change seats while an AI is speaking.",
+        "seat_change_vote_pending": "Cast your ballot before changing seats."
+      },
+      "spectator": "Spectator",
+      "toggle": "Switch seat"
+    },
+    "whisperHide": {
+      "disabled": {
+        "archived": "All whispers are visible in archived rooms",
+        "game": "Cannot change during a game",
+        "roundRunning": "Cannot change while a round is running"
+      },
+      "label": "Hide whispers",
+      "tooltip": "Archiving the room automatically makes all whispers visible again."
     }
   },
   "rooms": {
     "actionFailed": "Could not complete the action. Please try again.",
     "archive": "End and archive",
+    "archiveErrors": {
+      "game_end_failed": "Could not end the running game, so the room was not archived.",
+      "game_not_released": "The game did not release control of the room, so the room was not archived."
+    },
     "archiveHint": "Stop any pending response and archive this room. You can read or delete it afterwards, but cannot resume the conversation.",
     "cancel": "Cancel",
     "create": "Create chat room",
@@ -520,6 +663,7 @@
       "open": "Invite AI",
       "rejected": {
         "already_member": "This AI is already in the chat room.",
+        "game_in_progress": "Cannot invite AIs while a game is in progress.",
         "name_in_use": "This name is already used in this chat room. Rename the AI in settings, then invite it.",
         "provider_unavailable": "This AI is no longer registered. Check the AI list.",
         "room_archived": "This chat room is archived, so no one can be invited.",
@@ -529,6 +673,9 @@
       "sameAsUser": "Same as your name",
       "submit": "Invite",
       "title": "Invite AIs to this chat room"
+    },
+    "list": {
+      "seatError": "Could not find your seat information for this room. This room cannot be opened."
     },
     "loading": "Loading characters…",
     "loadingHistory": "Loading earlier messages…",

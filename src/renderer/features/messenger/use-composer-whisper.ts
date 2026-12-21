@@ -18,6 +18,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useRoomStateStore } from '../../stores/room-state-store';
 import { useWhisperDraftStore } from '../../stores/whisper-draft-store';
 import {
   leadingMentionQuery,
@@ -53,6 +54,8 @@ export function useComposerWhisper(
   state: WhisperCandidatesState | null,
 ): ComposerWhisper {
   const { t } = useTranslation();
+  const isSpectator = useRoomStateStore((store) => store.rooms[channelId]?.userSeat === 'spectator');
+  const effectiveState = isSpectator ? null : state;
   const storedRecipientId = useWhisperDraftStore((store) => store.recipientByChannel[channelId] ?? null);
   const value = useWhisperDraftStore((store) => store.textByChannel[channelId] ?? '');
   const setRecipient = useWhisperDraftStore((store) => store.setRecipient);
@@ -70,7 +73,7 @@ export function useComposerWhisper(
   // channelId → the chip the user last saw there (name for the put-back).
   const shownChipsRef = useRef(new Map<string, WhisperCandidate>());
 
-  const candidates = state?.status === 'ready' ? state.candidates : null;
+  const candidates = effectiveState?.status === 'ready' ? effectiveState.candidates : null;
   const chip = candidates !== null && storedRecipientId !== null
     ? candidates.find((candidate) => candidate.providerId === storedRecipientId) ?? null
     : null;
@@ -127,13 +130,13 @@ export function useComposerWhisper(
   };
 
   const blockReason = (text: string): string | null => {
-    if (state === null || chip !== null) return null;
+    if (effectiveState === null || chip !== null) return null;
     if (!startsWithMention(text) && storedRecipientId === null) return null;
     // Never public: a possible whisper without a drawn chip cannot be sent.
-    if (state.status === 'failed') {
-      return t('messenger.composer.whisperParticipantsFailed', { reason: state.cause });
+    if (effectiveState.status === 'failed') {
+      return t('messenger.composer.whisperParticipantsFailed', { reason: effectiveState.cause });
     }
-    if (state.status === 'loading') return t('messenger.composer.whisperParticipantsLoading');
+    if (effectiveState.status === 'loading') return t('messenger.composer.whisperParticipantsLoading');
     return t('messenger.composer.whisperNoMatch');
   };
 

@@ -131,6 +131,9 @@ interface RawTheme {
   whisperBg: string;
   noticeBg: string;
   noticeFg: string;
+  narrationBg: string;
+  narrationFg: string;
+  narrationFontStyle: 'normal' | 'italic';
   namePalette: string[];
   namePaletteFg: string;
   logMark: string;
@@ -177,6 +180,7 @@ const KEY_ORDER: ReadonlyArray<keyof RawTheme> = [
   'bubbleMineClip', 'bubbleOtherClip', 'avatarClip', 'controlClip',
   'whisperFg', 'whisperBorder', 'whisperBg',
   'noticeBg', 'noticeFg',
+  'narrationBg', 'narrationFg', 'narrationFontStyle',
   'namePalette', 'namePaletteFg',
   'logMark', 'screenOverlay',
 ];
@@ -293,6 +297,9 @@ const CSS_VAR_MAP: ReadonlyArray<readonly [keyof RawTheme, string]> = [
   ['whisperBg', '--color-whisper-bg'],
   ['noticeBg', '--color-notice-bg'],
   ['noticeFg', '--color-notice-fg'],
+  ['narrationBg', '--color-narration-bg'],
+  ['narrationFg', '--color-narration-fg'],
+  ['narrationFontStyle', '--font-style-narration'],
   ['namePaletteFg', '--color-name-palette-fg'],
   ['logMark', '--color-log-mark'],
   ['screenOverlay', '--overlay-screen'],
@@ -494,6 +501,9 @@ export interface ThemeToken {
   whisperBg: string;
   noticeBg: string;
   noticeFg: string;
+  narrationBg: string;
+  narrationFg: string;
+  narrationFontStyle: 'normal' | 'italic';
   namePalette: NamePalette;
   namePaletteFg: string;
   logMark: string;

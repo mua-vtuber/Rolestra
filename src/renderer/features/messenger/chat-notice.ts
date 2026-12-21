@@ -20,12 +20,24 @@ import {
   type Message as ChannelMessage,
 } from '../../../shared/message-types';
 
-type NoticeFields = Pick<ChannelMessage, 'authorKind' | 'role' | 'meta'>;
+type NoticeFields = Pick<ChannelMessage, 'authorKind' | 'role' | 'meta'> & {
+  authorId?: string;
+};
 
-/** Silence, a pass and an invite are not errors: callers render them quietly. */
+export interface NoticeDisplayContext {
+  userName?: string | null;
+  speakerName?: string | null;
+}
+
+/** Silence, a pass, an invite, and seat changes are not errors: callers render them quietly. */
 export function isQuietChatNotice(message: NoticeFields): boolean {
   return isChatSilenceNotice(message.meta?.chatSilence) || isChatPassMessage(message) ||
-    isChatMemberInvitedMessage(message);
+    isChatMemberInvitedMessage(message) || message.meta?.chatSeatChanged != null;
+}
+
+export function isNarrationNotice(message: NoticeFields): boolean {
+  return message.authorKind === 'system' && message.role === 'system' &&
+    typeof message.meta?.chatNarration?.text === 'string';
 }
 
 /**
@@ -38,11 +50,38 @@ export function isQuietChatNotice(message: NoticeFields): boolean {
 export function chatNoticeText(
   t: TFunction,
   message: NoticeFields,
+  context: NoticeDisplayContext = {},
 ): string | null {
   if (isChatPassMessage(message)) return t('messenger.pass.row');
   const invited = message.meta?.chatMemberInvited;
   if (invited && isChatMemberInvitedMessage(message)) {
     return t('messenger.notice.memberInvited', { name: invited.displayName });
+  }
+  const seatChanged = message.meta?.chatSeatChanged;
+  if (message.authorKind === 'system' && message.role === 'system' && seatChanged) {
+    const name = context.userName?.trim() || t('messenger.whisper.me');
+    return seatChanged.seat === 'spectator'
+      ? t('messenger.notice.seatChanged.spectator', { name })
+      : t('messenger.notice.seatChanged.player', { name });
+  }
+  const narration = message.meta?.chatNarration;
+  if (message.authorKind === 'system' && message.role === 'system' && typeof narration?.text === 'string') {
+    return t('messenger.notice.narration', { text: narration.text });
+  }
+  const stopped = message.meta?.chatAutoRunStopped;
+  if (message.authorKind === 'system' && message.role === 'system' && stopped) {
+    return t(`messenger.notice.autoRunStopped.${stopped.reason}`, {
+      rounds: stopped.roundsDone,
+      limit: stopped.limit,
+    });
+  }
+  if (message.meta?.chatErrorNeutral === true) {
+    const isSystemAuthor = !message.authorId || message.authorId === 'system';
+    const speaker = context.speakerName?.trim();
+    if (!isSystemAuthor && speaker) {
+      return t('messenger.notice.turnFailedNeutral', { name: speaker });
+    }
+    return t('messenger.notice.turnFailedNeutralUnknown');
   }
   if (isChatVoteResultMessage(message)) {
     const { title, counts } = message.meta.chatVoteResult;

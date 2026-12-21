@@ -19,6 +19,7 @@
  */
 import { USER_AUTHOR_LITERAL, type Message } from '../../shared/message-types';
 import type { AppendWhisperInput } from './message-service-types';
+import { isRoundSourceRow } from './round-source-kinds';
 import {
   WHISPER_THREAD_FIRST_REPLY_SEQ, WHISPER_THREAD_ROOT_SEQ, isWhisperThreadReplySeq, whisperThreadStep,
 } from './whisper-thread';
@@ -29,16 +30,23 @@ export interface WhisperRowLookup {
   hasWhisperThreadMessage(rootId: string, threadSeq: number): boolean;
 }
 
-/** True when `id` names a public row the user wrote in `channelId`. */
-function isPublicUserSource(id: string, channelId: string, lookup: WhisperRowLookup): boolean {
+/** True when `id` names a valid round source row in `channelId` (spec 2026-12-10 §5-5). */
+function isValidRoundSource(id: string, channelId: string, lookup: WhisperRowLookup): boolean {
   const source = lookup.get(id);
-  return source !== null && source.channelId === channelId && source.authorKind === 'user' &&
-    source.role === 'user' && source.visibility === 'public';
+  if (source === null || source.channelId !== channelId) return false;
+  return isRoundSourceRow({
+    role: source.role,
+    authorKind: source.authorKind,
+    authorId: source.authorId,
+    visibility: source.visibility ?? 'public',
+    content: source.content,
+    meta: source.meta,
+  });
 }
 
 function memberThreadSeq(input: AppendWhisperInput, lookup: WhisperRowLookup): number {
   if (input.authorId === input.recipientId) throw new Error('Invalid whisper');
-  if (!isPublicUserSource(input.sourceMessageId, input.channelId, lookup)) {
+  if (!isValidRoundSource(input.sourceMessageId, input.channelId, lookup)) {
     throw new Error('Invalid whisper source');
   }
   const replyToMessageId = input.replyToMessageId ?? null;
@@ -72,7 +80,7 @@ function userThreadSeq(input: AppendWhisperInput, lookup: WhisperRowLookup): num
   if (replyToMessageId === null) {
     // C. A first whisper to the user, from the round's public user row.
     if (input.threadSeq !== undefined) throw new Error('Invalid whisper');
-    if (!isPublicUserSource(input.sourceMessageId, input.channelId, lookup)) {
+    if (!isValidRoundSource(input.sourceMessageId, input.channelId, lookup)) {
       throw new Error('Invalid whisper source');
     }
     return WHISPER_THREAD_ROOT_SEQ;

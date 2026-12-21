@@ -45,8 +45,11 @@ import { useTranslation } from 'react-i18next';
 
 import { LineIcon } from '../../components/shell/LineIcon';
 import { useChannelMessages } from '../../hooks/use-channel-messages';
+import { useRoomStateStore } from '../../stores/room-state-store';
 import { useWhisperDraftStore } from '../../stores/whisper-draft-store';
 import { useTheme } from '../../theme/use-theme';
+import { roomControlErrorKey } from '../rooms/room-control-errors';
+import { NarrationComposer } from './NarrationComposer';
 import { useComposerWhisper } from './use-composer-whisper';
 import { whisperSendErrorText, type WhisperCandidate, type WhisperCandidatesState } from './whisper-input';
 import { WhisperChip } from './WhisperChip';
@@ -92,9 +95,10 @@ export function Composer({
   actions,
   whisperCandidates = null,
   className,
-}: ComposerProps): ReactElement {
+}: ComposerProps): ReactElement | null {
   const { t } = useTranslation();
   const { themeKey, token } = useTheme();
+  const roomControl = useRoomStateStore((state) => state.rooms[channelId] ?? null);
   const { send, sendWhisper } = useChannelMessages(channelId);
 
   const value = useWhisperDraftStore((state) => state.textByChannel[channelId] ?? '');
@@ -137,7 +141,11 @@ export function Composer({
   const seenFocusRequestRef = useRef(focusRequest);
 
   const logLayout = token.messageLayout === 'log';
-  const whisper = useComposerWhisper(channelId, !readOnly && !workflowDisabled ? whisperCandidates : null);
+  const isSpectator = !readOnly && roomControl?.userSeat === 'spectator';
+  const whisper = useComposerWhisper(
+    channelId,
+    !readOnly && !workflowDisabled && !isSpectator ? whisperCandidates : null,
+  );
   const { chip, matches, listOpen, activeIndex, blockReason } = whisper;
 
   useEffect(() => {
@@ -175,9 +183,15 @@ export function Composer({
       onSendSuccess?.();
     } catch (reason) {
       // Preserve the text (and the chip) so the user can retry without retyping.
-      setChannelError(channelId, chip !== null
-        ? whisperSendErrorText(t, reason)
-        : t('messenger.composer.errorSend', { reason: toMessage(reason) }));
+      if (chip !== null) {
+        setChannelError(channelId, whisperSendErrorText(t, reason));
+      } else {
+        const controlKey = roomControlErrorKey('composer', reason);
+        setChannelError(
+          channelId,
+          controlKey !== null ? t(controlKey) : t('messenger.composer.errorSend', { reason: toMessage(reason) }),
+        );
+      }
     } finally {
       setChannelSubmitting(channelId, false);
     }
@@ -236,6 +250,24 @@ export function Composer({
   const inputDisabled = readOnly || workflowDisabled || submitting;
   const canSend = !inputDisabled && value.trim().length > 0;
   const whisperState = chip !== null;
+
+  if (roomControl?.seatError !== null && roomControl?.seatError !== undefined) {
+    return (
+      <div
+        data-testid="composer-seat-error"
+        role="alert"
+        className={clsx('border-t border-border-soft px-5 py-3 text-xs text-danger-text', className)}
+      >
+        {t('rooms.list.seatError')}
+      </div>
+    );
+  }
+  if (roomControl?.gameOwner !== null && roomControl?.gameOwner !== undefined) {
+    return null;
+  }
+  if (isSpectator) {
+    return <NarrationComposer channelId={channelId} onPosted={onSendSuccess} className={className} />;
+  }
   const chipElement = chip !== null
     ? <WhisperChip name={chip.displayName} disabled={inputDisabled} onRemove={whisper.removeChip} />
     : null;

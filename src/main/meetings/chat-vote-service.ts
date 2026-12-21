@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import type { AbsolutePath } from '../../shared/absolute-path';
 import {
   CHAT_VOTE_QUESTION_MAX_CHARS, CHAT_VOTE_USER_REASON_MAX_CHARS,
@@ -6,7 +7,9 @@ import {
 } from '../../shared/chat-vote-types';
 import type { Message as ProviderMessage } from '../../shared/provider-types';
 import type { MessageService } from '../channels/message-service';
+import type { RoomInputGuards } from '../channels/room-input-guards';
 import { CHAT_VOTE_RESULT_CODE, USER_AUTHOR_LITERAL } from '../../shared/message-types';
+import type { RoomSeat } from '../../shared/room-seat-types';
 import { CHAT_RESPONSE_TIMEOUT_MS } from '../channels/chat-limits';
 import type { ChatVoteRepository, UserBallotSettlement, VoteParticipantSnapshot } from './chat-vote-repository';
 import { ChatVoteBallotRejectedError, ChatVoteOpenRejectedError } from './chat-vote-errors';
@@ -29,6 +32,8 @@ export interface ChatVoteRoomLookup {
 export interface ChatVoteResultDelivery {
   append: Pick<MessageService, 'append'>['append'];
   assertWritable(channelId: string): void;
+  /** Called synchronously after a spectator system `vote_result` row commits (spec 2026-12-10 §5-1). */
+  startVoteResultRound(channelId: string, messageId: string): void;
 }
 
 export interface OpenVoteInput {
@@ -43,7 +48,10 @@ export interface OpenVoteInput {
  * ballot, the result message and AI proposals. The AI calls themselves run
  * in {@link ChatVoteRunner}.
  */
-export class ChatVoteService {
+/** Emitted after a vote is opened or restarted (`{ channelId }`), used by `AutoRoundRunner` (spec §1-6). */
+export const VOTE_OPENED_EVENT = 'vote-opened' as const;
+
+export class ChatVoteService extends EventEmitter {
   private readonly runner: ChatVoteRunner;
 
   constructor(
@@ -59,7 +67,14 @@ export class ChatVoteService {
     chatCliInstructionsDir: AbsolutePath,
     timeoutMs = CHAT_RESPONSE_TIMEOUT_MS,
     private readonly resultDelivery?: ChatVoteResultDelivery,
+    private readonly guards: RoomInputGuards = {
+      assertNoGameOwner: () => { throw new Error('ChatVoteService guards missing: assertNoGameOwner'); },
+      assertUserCanSpeak: () => { throw new Error('ChatVoteService guards missing: assertUserCanSpeak'); },
+      assertUserCanVote: () => { throw new Error('ChatVoteService guards missing: assertUserCanVote'); },
+    },
+    private readonly readUserSeat: (channelId: string) => RoomSeat = () => 'player',
   ) {
+    super();
     this.runner = new ChatVoteRunner(repo, providers, createIsolatedProvider, consensusPath,
       chatCliInstructionsDir, timeoutMs);
     // A persisted run with a waiting AI cannot be resumed: it has no live
@@ -98,18 +113,21 @@ export class ChatVoteService {
    */
   openVote(input: OpenVoteInput): ChatVote {
     this.requireWritableRoom(input.channelId);
+    this.guards.assertNoGameOwner(input.channelId);
+    if (input.participate) this.guards.assertUserCanVote(input.channelId);
     const question = input.question.trim();
     if (question.length === 0 || question.length > CHAT_VOTE_QUESTION_MAX_CHARS) {
       throw new Error(`Vote question must have 1-${CHAT_VOTE_QUESTION_MAX_CHARS} characters after trimming`);
     }
     const snapshots = this.snapshotsOf(input.channelId);
     const userName = this.voteUserName(input.channelId, snapshots);
+    const openedSeat = this.readUserSeat(input.channelId);
     const contexts = buildVoteContexts(input.channelId, snapshots, this.messages,
-      voteQuestionPrompt(question, null, userName), userName);
+      voteQuestionPrompt(question, null, userName, openedSeat), userName);
     const voteId = randomUUID();
     const questionId = randomUUID();
     this.repo.open({ voteId, questionId, channelId: input.channelId, question,
-      participants: snapshots, participate: input.participate, proposalId: input.proposalId });
+      participants: snapshots, participate: input.participate, proposalId: input.proposalId, openedSeat });
     return this.started(voteId, questionId, input.channelId, snapshots, contexts);
   }
 
@@ -122,11 +140,15 @@ export class ChatVoteService {
   restartVote(questionId: string): ChatVote {
     const existing = this.requireVote(questionId);
     this.requireWritableRoom(existing.channelId);
+    this.guards.assertNoGameOwner(existing.channelId);
+    if (existing.userBallot !== null) this.guards.assertUserCanVote(existing.channelId);
     if (existing.status !== 'interrupted') return existing;
     const snapshots = this.snapshotsOf(existing.channelId);
     const userName = this.voteUserName(existing.channelId, snapshots);
+    // Keep the seat that originally opened the vote (spec 2026-12-10 §5-1).
+    const openedSeat = this.repo.openedSeatOf(existing.id);
     const contexts = buildVoteContexts(existing.channelId, snapshots, this.messages,
-      voteQuestionPrompt(existing.question, existing.questionDetail, userName), userName);
+      voteQuestionPrompt(existing.question, existing.questionDetail, userName, openedSeat), userName);
     const voteId = randomUUID();
     try {
       if (!this.repo.replaceInterrupted(existing.id, voteId, questionId, existing.channelId, snapshots)) {
@@ -171,37 +193,53 @@ export class ChatVoteService {
     return this.requireVote(questionId);
   }
 
-  /** Spec 5-3 refusal order: not running, closed room, not taking part, already answered. */
+  /** Spec 2026-12-10 §1-5 order: closed room, game owner, seat, then running/participating/answered. */
   private assertBallotOpen(vote: ChatVote, questionId: string): void {
-    let code: ChatVoteBallotRejection | null = vote.status !== 'running' ? 'vote_not_running' : null;
-    if (code === null) {
-      this.requireWritableRoom(vote.channelId);
-      code = vote.userBallot === null ? 'not_participating'
-        : vote.userBallot.status !== 'pending' ? 'already_answered' : null;
-    }
+    this.requireWritableRoom(vote.channelId);
+    this.guards.assertNoGameOwner(vote.channelId);
+    this.guards.assertUserCanVote(vote.channelId);
+    const code: ChatVoteBallotRejection | null = vote.status !== 'running'
+      ? 'vote_not_running'
+      : vote.userBallot === null
+        ? 'not_participating'
+        : vote.userBallot.status !== 'pending'
+          ? 'already_answered'
+          : null;
     if (code !== null) throw new ChatVoteBallotRejectedError(code, questionId);
   }
 
   sendResult(questionId: string): ChatVote {
     const vote = this.requireVote(questionId);
     this.requireWritableRoom(vote.channelId);
+    this.guards.assertNoGameOwner(vote.channelId);
     if (vote.status !== 'completed') throw new Error(`Chat vote must be completed: ${questionId}`);
     if (!this.resultDelivery) throw new Error('Chat vote result delivery is unavailable');
     this.resultDelivery.assertWritable(vote.channelId);
     if (vote.resultMessageId !== null) return vote;
     try {
-      // append commits before its message event starts the normal AI round.
-      // A DB trigger commits its durable delivery marker in the same insert.
-      // Only the question and four counts go out; a ballot ended without a
-      // choice counts as no answer, like an AI failure (spec 5-6).
-      const message = this.resultDelivery.append({
-        channelId: vote.channelId, meetingId: null, authorId: USER_AUTHOR_LITERAL,
-        authorKind: 'user', role: 'user', content: CHAT_VOTE_RESULT_CODE,
-        meta: { chatVoteResult: {
+      const seat = this.readUserSeat(vote.channelId);
+      const resultMeta = {
+        chatVoteResult: {
           voteId: vote.id, title: vote.question,
           counts: { agree: vote.counts.agree, oppose: vote.counts.oppose,
             abstain: vote.counts.abstain, failed: vote.counts.failed + vote.counts.skipped },
-        } },
+        },
+      };
+      if (seat === 'spectator') {
+        const message = this.resultDelivery.append({
+          channelId: vote.channelId, meetingId: null, authorId: 'system',
+          authorKind: 'system', role: 'system', content: CHAT_VOTE_RESULT_CODE,
+          meta: resultMeta,
+        });
+        this.resultDelivery.startVoteResultRound(vote.channelId, message.id);
+        return { ...vote, resultMessageId: message.id };
+      }
+      // Player seat: user public row; the message bridge starts the normal round.
+      // A DB trigger commits its durable delivery marker in the same insert.
+      const message = this.resultDelivery.append({
+        channelId: vote.channelId, meetingId: null, authorId: USER_AUTHOR_LITERAL,
+        authorKind: 'user', role: 'user', content: CHAT_VOTE_RESULT_CODE,
+        meta: resultMeta,
       });
       return { ...vote, resultMessageId: message.id };
     } catch (error) {
@@ -265,6 +303,7 @@ export class ChatVoteService {
     contexts: ReadonlyMap<string, ProviderMessage[]>): ChatVote {
     const vote = this.repo.getById(voteId);
     if (!vote) throw new Error(`Chat vote missing after insert: ${questionId}`);
+    this.emit(VOTE_OPENED_EVENT, { channelId });
     this.runner.start(voteId, channelId, snapshots, contexts);
     return vote;
   }

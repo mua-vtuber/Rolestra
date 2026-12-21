@@ -51,8 +51,8 @@ describe('CLI recipient keeps its public turn after a private reply (A3)', () =>
     const second = rt.messages.append({ channelId: room.id, meetingId: null,
       authorId: 'user', authorKind: 'user', role: 'user', content: 'U2' });
 
-    await rt.responder.handle(first, room);
-    await rt.responder.handle(second, room);
+    await rt.startRound(room, first, 'user_message');
+    await rt.startRound(room, second, 'user_message');
 
     expect(rt.publicReplies(room.id, 'bob')).toEqual(['first answer', 'second answer']);
     const [firstCall, secondCall] = rt.callsFor('bob');
@@ -100,7 +100,9 @@ describe('chat failure notices stay out of model input (A4)', () => {
           yield '{"opinion":"fine","vote":"agree"}';
         },
         cooldown: vi.fn(async () => undefined),
-      }) as never, () => 'C:/chat-consensus', asAbsolutePath('C:/chat-cli-instructions', 'vote test'));
+      }) as never, () => 'C:/chat-consensus', asAbsolutePath('C:/chat-cli-instructions', 'vote test'),
+      undefined, undefined,
+      { assertNoGameOwner: () => undefined, assertUserCanSpeak: () => undefined, assertUserCanVote: () => undefined });
     const vote = votes.openVote({ channelId: room.id, question: 'Proposal', participate: false, proposalId: null });
     await vi.waitFor(() => expect(votes.getVote(vote.questionId)?.status).toBe('completed'));
     expect(voteCalls).toHaveLength(4);

@@ -12,6 +12,18 @@ import { DefaultRoomService } from '../channels/default-room-service';
 import { InstallMarkerRepository } from '../channels/install-marker-repository';
 import { MessageRepository } from '../channels/message-repository';
 import { MessageService } from '../channels/message-service';
+import { createLateBoundActivityProbe, type LateBoundActivityProbe } from '../channels/room-activity-probe';
+import { RoomOptionsService } from '../channels/room-options-service';
+import { RoomSeatRepository } from '../channels/room-seat-repository';
+import { RoomSeatService } from '../channels/room-seat-service';
+import { ScreenViewerResolver } from '../channels/screen-viewer';
+import { USER_SEAT_HOLDER } from '../../shared/room-seat-types';
+import {
+  createLateBoundRoomInputGuards,
+  createLateBoundVoteResultRoundStarter,
+  type LateBoundRoomInputGuards,
+  type LateBoundVoteResultRoundStarter,
+} from './room-control-wiring';
 import { getDatabase } from '../database/connection';
 import { AvatarStore } from '../members/avatar-store';
 import { MemberProfileRepository } from '../members/member-profile-repository';
@@ -55,6 +67,20 @@ export interface ChatServices {
   chatVoteService: ChatVoteService;
   /** AI vote proposals; the proposal flow stores them (spec 2026-10-21 unified-vote §6). */
   chatVoteProposalRepository: ChatVoteProposalRepository;
+  /** Vote activity queries for `RoomActivityProbe` (spec 2026-12-10 §2-2). */
+  chatVoteRepository: ChatVoteRepository;
+  /** Single entry point for room seats (spec 2026-12-10 §2-2). */
+  roomSeatService: RoomSeatService;
+  /** Room-level visibility and progression options (spec 2026-12-10 §2-2). */
+  roomOptionsService: RoomOptionsService;
+  /** Per-room screen viewer picker (`observer` vs `user-player`, spec 2026-12-10 §3-2). */
+  screenViewerResolver: ScreenViewerResolver;
+  /** Late-bound per-room activity probe wired before IPC handlers register. */
+  activityProbe: LateBoundActivityProbe;
+  /** Late-bound input guards (`assertNoGameOwner` bound when `RoundTriggerRegistry` is built). */
+  roomInputGuards: LateBoundRoomInputGuards;
+  /** Late-bound round starter for spectator system `vote_result` rows (spec 2026-12-10 §5-1). */
+  voteResultRoundStarter: LateBoundVoteResultRoundStarter;
   memberProfileService: MemberProfileService;
   /** The user's nickname: its only writer (spec 2026-10-22 user-nickname §5). */
   userNicknameService: UserNicknameService;
@@ -95,17 +121,36 @@ export function createChatServices(
     },
   );
   const chatRoomRepository = new ChatRoomRepository(db, channelRepository);
+  const roomSeatService = new RoomSeatService({
+    repo: new RoomSeatRepository(db),
+    now: () => Date.now(),
+  });
+  const activityProbe = createLateBoundActivityProbe();
+  const roomInputGuards = createLateBoundRoomInputGuards({
+    assertUserCanSpeak: (channelId) => roomSeatService.assertUserCanSpeak(channelId),
+    assertUserCanVote: (channelId) => roomSeatService.assertUserCanVote(channelId),
+  });
+  const roomOptionsService = new RoomOptionsService({
+    repo: chatRoomRepository,
+    probe: activityProbe,
+    guards: roomInputGuards,
+  });
   const chatRoomService = new ChatRoomService(
     chatRoomRepository,
     channelRepository,
     providerRegistry,
     memberProfileService,
+    roomSeatService,
   );
+  const screenViewerResolver = new ScreenViewerResolver({
+    options: roomOptionsService,
+    rooms: chatRoomService,
+  });
   const messageService = new MessageService(messageRepository, {
     assertAppendAllowed: (channelId) => chatRoomService.assertAppendAllowed(channelId),
   });
   const chatRoomInviteService = new ChatRoomInviteService(
-    chatRoomRepository, providerRegistry, memberProfileService, messageService, readUserName,
+    chatRoomRepository, providerRegistry, memberProfileService, messageService, readUserName, roomInputGuards,
   );
   const defaultRoomService = new DefaultRoomService(
     new InstallMarkerRepository(db), chatRoomService, providerRegistry, restoreReport,
@@ -136,6 +181,7 @@ export function createChatServices(
       throw new Error(`Chat room archived: ${channelId}`);
     }
   };
+  const voteResultRoundStarter = createLateBoundVoteResultRoundStarter();
   const chatVoteRepository = new ChatVoteRepository(db);
   const chatVoteService = new ChatVoteService(
     chatVoteRepository, chatRoomService, messageService, readUserName,
@@ -159,7 +205,11 @@ export function createChatServices(
     {
       append: (input) => messageService.append(input),
       assertWritable: (channelId) => assertChatVoteChannel(channelId, true),
+      startVoteResultRound: (channelId, messageId) =>
+        voteResultRoundStarter.startVoteResultRound(channelId, messageId),
     },
+    roomInputGuards,
+    (channelId) => roomSeatService.getEffectiveSeat(channelId, USER_SEAT_HOLDER),
   );
   chatRoomService.on('closed', ({ channelId }: { channelId: string }) => chatVoteService.interruptChannel(channelId));
 
@@ -167,7 +217,7 @@ export function createChatServices(
     arenaRoot,
     chatCliInstructionsDir,
     channelService,
-    channelSummaryRepository: new ChannelSummaryRepository(db),
+    channelSummaryRepository: new ChannelSummaryRepository(db, screenViewerResolver),
     chatRoomService,
     chatRoomInviteService,
     defaultRoomService,
@@ -176,6 +226,13 @@ export function createChatServices(
     chatUserWhisperReplyRepository: new ChatUserWhisperReplyRepository(db),
     chatVoteService,
     chatVoteProposalRepository: chatVoteRepository.proposals,
+    chatVoteRepository,
+    roomSeatService,
+    roomOptionsService,
+    screenViewerResolver,
+    activityProbe,
+    roomInputGuards,
+    voteResultRoundStarter,
     memberProfileService,
     userNicknameService: new UserNicknameService({
       config, providers: providerRegistry, rooms: chatRoomRepository,

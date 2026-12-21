@@ -61,9 +61,16 @@ export function previewText(t: TFunction, summary: ChannelSummary): string {
     });
     return t('chatList.preview.whisper', { from: names.sender, to: names.recipient });
   }
+  if (last.notice?.chatNarration && typeof last.notice.chatNarration.text === 'string') {
+    return last.notice.chatNarration.text;
+  }
+  const noticeSpeaker = summary.participants.find((p) => p.providerId === last.authorId)?.displayName ?? null;
   const notice = chatNoticeText(t, {
-    authorKind: last.authorKind, role: last.role, meta: (last.notice ?? null) as MessageMeta | null,
-  });
+    authorId: last.authorId,
+    authorKind: last.authorKind,
+    role: last.role,
+    meta: (last.notice ?? null) as MessageMeta | null,
+  }, { speakerName: noticeSpeaker });
   if (notice !== null) return notice;
   const content = last.content ?? '';
   if (last.authorKind === 'user') return t('chatList.preview.mine', { text: content });

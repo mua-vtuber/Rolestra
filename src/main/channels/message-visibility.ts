@@ -1,8 +1,83 @@
-import { CHAT_MEMBER_INVITED_CODE, type MessageViewer } from '../../shared/message-types';
+/**
+ * Single message visibility policy shared by SQL queries and live streams.
+ *
+ * Allowed off-screen viewers (spec `docs/specs/2026-12-10-participant-spectator-mode.md` §3-3):
+ *   1. `INTERNAL_INTEGRITY_VIEWER` (`message-service.ts`) — whisper source/thread & round source checks only.
+ *   2. Model viewers (`provider`, `member-public`, `public`) — AI history, CLI recovery and vote context.
+ *   3. Game-internal viewers defined by a game spec (e.g. Mafia phase/role state).
+ * Every screen read (lists, search, summaries, live stream) must pick `observer` or `user-player` via `screen-viewer.ts`.
+ */
+import {
+  CHAT_AUTO_RUN_STOPPED_CODE,
+  CHAT_MEMBER_INVITED_CODE,
+  CHAT_NARRATION_CODE,
+  CHAT_ROUND_ADVANCED_CODE,
+  CHAT_ROUND_SILENCE_CODE,
+  CHAT_SEAT_CHANGED_CODE,
+  CHAT_TURN_FAILED_NEUTRAL_CODE,
+  CHAT_VOTE_RESULT_CODE,
+  USER_AUTHOR_LITERAL,
+  type MessageMeta,
+  type MessageViewer,
+} from '../../shared/message-types';
 
 export const PUBLIC_MESSAGE_VIEWER: MessageViewer = { kind: 'public' };
 
+/** System rows that never appear on any screen (observer or user-player). */
+export const SCREEN_HIDDEN_SYSTEM_CODES = [CHAT_ROUND_ADVANCED_CODE] as const;
+
+/** System row codes visible to a `user-player` screen viewer (paired with their meta key below). */
+export const USER_PLAYER_SYSTEM_CODES = [
+  CHAT_MEMBER_INVITED_CODE,
+  CHAT_SEAT_CHANGED_CODE,
+  CHAT_NARRATION_CODE,
+  CHAT_ROUND_SILENCE_CODE,
+  CHAT_AUTO_RUN_STOPPED_CODE,
+  'user_whisper_passed',
+  CHAT_VOTE_RESULT_CODE,
+] as const;
+
+interface UserPlayerSystemRule {
+  code: (typeof USER_PLAYER_SYSTEM_CODES)[number];
+  metaKey: keyof MessageMeta;
+  silenceCode?: boolean;
+}
+
+const USER_PLAYER_RULE: readonly UserPlayerSystemRule[] = [
+  { code: CHAT_MEMBER_INVITED_CODE, metaKey: 'chatMemberInvited' },
+  { code: CHAT_SEAT_CHANGED_CODE, metaKey: 'chatSeatChanged' },
+  { code: CHAT_NARRATION_CODE, metaKey: 'chatNarration' },
+  { code: CHAT_ROUND_SILENCE_CODE, metaKey: 'chatSilence', silenceCode: true },
+  { code: CHAT_AUTO_RUN_STOPPED_CODE, metaKey: 'chatAutoRunStopped' },
+  { code: 'user_whisper_passed', metaKey: 'chatSilence', silenceCode: true },
+  { code: CHAT_VOTE_RESULT_CODE, metaKey: 'chatVoteResult' },
+];
+
+/** Row shape checked by {@link isRowVisibleTo} (shared by list rows and live stream rows). */
+export interface VisibilityRow {
+  role: string;
+  authorKind: string;
+  authorId: string;
+  visibility: string;
+  whisperRecipientKind: string | null;
+  content: string;
+  meta: MessageMeta | null;
+}
+
 interface SqlPolicy { predicate: string; params: string[] }
+
+function screenHiddenSql(alias: string): string {
+  const codes = SCREEN_HIDDEN_SYSTEM_CODES.map((code) => `'${code}'`).join(', ');
+  return `NOT (${alias}.role = 'system' AND ${alias}.content IN (${codes}))`;
+}
+
+function userPlayerRuleSql(alias: string): string {
+  return USER_PLAYER_RULE.map((rule) => (
+    rule.silenceCode
+      ? `(${alias}.content = '${rule.code}' AND json_extract(${alias}.meta_json, '$.${String(rule.metaKey)}.code') = '${rule.code}')`
+      : `(${alias}.content = '${rule.code}' AND json_extract(${alias}.meta_json, '$.${String(rule.metaKey)}') IS NOT NULL)`
+  )).join(' OR ');
+}
 
 /**
  * Stored system rows are written for the human observer. No model-facing
@@ -29,10 +104,66 @@ interface SqlPolicy { predicate: string; params: string[] }
  *
  * Model-facing turn hints are never stored; callers add them per call.
  */
+/** System row codes visible to models (paired with their meta key below, spec 2026-12-10 §4-3). */
+export const MODEL_VISIBLE_SYSTEM_CODES = [
+  CHAT_MEMBER_INVITED_CODE,
+  CHAT_SEAT_CHANGED_CODE,
+  CHAT_NARRATION_CODE,
+  CHAT_VOTE_RESULT_CODE,
+] as const;
+export type ModelVisibleSystemCode = (typeof MODEL_VISIBLE_SYSTEM_CODES)[number];
+
+export const MODEL_VISIBLE_SYSTEM_META_KEYS: Record<ModelVisibleSystemCode, keyof MessageMeta> = {
+  member_invited: 'chatMemberInvited',
+  seat_changed: 'chatSeatChanged',
+  narration: 'chatNarration',
+  vote_result: 'chatVoteResult',
+};
+
+const MODEL_VISIBLE_SYSTEM_JSON_PATHS: Record<ModelVisibleSystemCode, string> = {
+  member_invited: '$.chatMemberInvited.displayName',
+  seat_changed: '$.chatSeatChanged.seat',
+  narration: '$.chatNarration.text',
+  vote_result: '$.chatVoteResult',
+};
+
+function modelVisibleSystemPredicates(alias: string): string {
+  return MODEL_VISIBLE_SYSTEM_CODES.map((code) => {
+    const jsonPath = MODEL_VISIBLE_SYSTEM_JSON_PATHS[code];
+    return `(${alias}.content = '${code}' AND json_extract(${alias}.meta_json, '${jsonPath}') IS NOT NULL)`;
+  }).join(' OR ');
+}
+
 function storedSystemRowSql(alias: string): string {
   return `(${alias}.role = 'system' AND NOT (` +
-    `${alias}.author_kind = 'system' AND ${alias}.content = '${CHAT_MEMBER_INVITED_CODE}' ` +
-    `AND json_extract(${alias}.meta_json, '$.chatMemberInvited.displayName') IS NOT NULL))`;
+    `${alias}.author_kind = 'system' AND json_valid(${alias}.meta_json) AND (` +
+    `${modelVisibleSystemPredicates(alias)})))`;
+}
+
+/**
+ * Validates that a system row reaching a model-input builder belongs to
+ * {@link MODEL_VISIBLE_SYSTEM_CODES} with its required meta key. Throws
+ * {@link SystemRowInModelInputError} otherwise so non-model notices never leak.
+ */
+export function assertModelVisibleSystemRow(
+  row: { id?: string | null; authorKind: string; content: string; meta: MessageMeta | null },
+  channelId: string,
+): ModelVisibleSystemCode {
+  if (row.authorKind !== 'system' || row.meta === null) {
+    throw new SystemRowInModelInputError(channelId, row.id ?? null);
+  }
+  const code = (MODEL_VISIBLE_SYSTEM_CODES as readonly string[]).find((item) => item === row.content) as
+    | ModelVisibleSystemCode
+    | undefined;
+  if (code === undefined) {
+    throw new SystemRowInModelInputError(channelId, row.id ?? null);
+  }
+  const metaKey = MODEL_VISIBLE_SYSTEM_META_KEYS[code];
+  const value = row.meta[metaKey];
+  if (value === undefined || value === null) {
+    throw new SystemRowInModelInputError(channelId, row.id ?? null);
+  }
+  return code;
 }
 
 /**
@@ -96,11 +227,29 @@ function joinBoundarySql(alias: string): string {
  * before it is unknown to that AI, so the CLI session starts over. The
  * `member-public` viewer (vote context) is public rows after the boundary.
  */
+function userPlayerAudienceSql(alias: string): string {
+  return `((${alias}.role <> 'system' AND (${alias}.visibility = 'public'` +
+    ` OR (${alias}.visibility = 'whisper' AND (${alias}.author_kind = '${USER_AUTHOR_LITERAL}'` +
+    ` OR ${alias}.whisper_recipient_kind = '${USER_AUTHOR_LITERAL}'))))` +
+    ` OR (${alias}.role = 'system' AND json_valid(${alias}.meta_json) AND (` +
+    `json_extract(${alias}.meta_json, '$.chatError') IS NOT NULL OR ${userPlayerRuleSql(alias)})))`;
+}
+
+/** Screen-viewer SQL predicate (`observer` or `user-player`) shared by search and summaries. */
+export function screenVisibilitySql(alias: string, viewerKind: 'observer' | 'user-player'): SqlPolicy {
+  const hidden = screenHiddenSql(alias);
+  if (viewerKind === 'observer') return { predicate: hidden, params: [] };
+  return { predicate: `(${userPlayerAudienceSql(alias)} AND ${hidden})`, params: [] };
+}
+
 export function messageAudienceSql(
   alias: string,
   viewer: MessageViewer = PUBLIC_MESSAGE_VIEWER,
 ): SqlPolicy {
   if (viewer.kind === 'observer') return { predicate: '1 = 1', params: [] };
+  if (viewer.kind === 'user-player') {
+    return { predicate: userPlayerAudienceSql(alias), params: [] };
+  }
   if (viewer.kind === 'public') {
     return { predicate: `${alias}.visibility = 'public'`, params: [] };
   }
@@ -122,15 +271,87 @@ export function messageAudienceSql(
   };
 }
 
-/** Build the same SQL policy for paging, search, and CLI recovery. */
+/**
+ * SQL predicate for any public row visible to models (used by
+ * `RoomContextQueries.hasModelVisibleRow` for `round_no_context` and
+ * `room:get-auto-run.hasModelContext`, spec 2026-12-10 §1-2, §6-1).
+ * Automatically tracks `storedSystemRowSql` as model-visible system codes grow.
+ */
+export function modelVisibleRowSql(alias: string): string {
+  return `(${alias}.visibility = 'public' AND NOT ${storedSystemRowSql(alias)})`;
+}
+
+/** Build the same SQL policy for paging, search, summaries and CLI recovery. */
 export function messageVisibilitySql(
   alias: string,
   viewer: MessageViewer = PUBLIC_MESSAGE_VIEWER,
 ): SqlPolicy {
+  if (viewer.kind === 'observer' || viewer.kind === 'user-player') {
+    return screenVisibilitySql(alias, viewer.kind);
+  }
   const audience = messageAudienceSql(alias, viewer);
-  if (viewer.kind === 'observer') return audience;
   return {
     predicate: `(${audience.predicate} AND NOT ${storedSystemRowSql(alias)})`,
     params: audience.params,
   };
+}
+
+/**
+ * Extra SQL predicate for `user-player` search queries: drops `ai_whisper` and
+ * scope-less failure notices before `LIMIT` so FTS search never reveals them
+ * by their original code or text (spec 2026-12-10 §3-1).
+ */
+export function userPlayerSearchExclusionSql(alias: string): string {
+  return `NOT (${alias}.role = 'system' AND json_valid(${alias}.meta_json)` +
+    ` AND json_extract(${alias}.meta_json, '$.chatError') IS NOT NULL` +
+    ` AND (json_extract(${alias}.meta_json, '$.chatErrorScope') IS NULL` +
+    ` OR json_extract(${alias}.meta_json, '$.chatErrorScope') = 'ai_whisper'))`;
+}
+
+/**
+ * JS counterpart of {@link messageVisibilitySql} for screen viewers (`observer`
+ * and `user-player`). Uses the exact same rule table as SQL; throws for model
+ * viewers instead of silently allowing rows through.
+ */
+export function isRowVisibleTo(viewer: MessageViewer, row: VisibilityRow): boolean {
+  if (viewer.kind !== 'observer' && viewer.kind !== 'user-player') {
+    throw new Error(`isRowVisibleTo is for screen viewers only: ${viewer.kind}`);
+  }
+  if (row.role === 'system' && (SCREEN_HIDDEN_SYSTEM_CODES as readonly string[]).includes(row.content)) {
+    return false;
+  }
+  if (viewer.kind === 'observer') return true;
+  if (row.role !== 'system') {
+    if (row.visibility === 'public') return true;
+    if (row.visibility === 'whisper') {
+      return row.authorKind === USER_AUTHOR_LITERAL || row.whisperRecipientKind === USER_AUTHOR_LITERAL;
+    }
+    return false;
+  }
+  if (row.meta === null) return false;
+  if (row.meta.chatError !== undefined && row.meta.chatError !== null) return true;
+  return USER_PLAYER_RULE.some((rule) => {
+    if (row.content !== rule.code) return false;
+    const value = row.meta?.[rule.metaKey];
+    if (rule.silenceCode) {
+      return value !== null && typeof value === 'object' && (value as { code?: unknown }).code === rule.code;
+    }
+    return value !== undefined && value !== null;
+  });
+}
+
+/**
+ * Neutralises `ai_whisper` and scope-less failure notices for a `user-player`
+ * screen viewer so hidden-whisper rooms never reveal that an AI whisper failed
+ * (spec 2026-12-10 §3-1). Preserves `authorId` and all other row fields.
+ */
+export function projectRowForViewer<T extends { content: string; meta: MessageMeta | null }>(
+  viewer: MessageViewer,
+  row: T,
+): T {
+  if (viewer.kind !== 'user-player') return row;
+  const meta = row.meta;
+  if (meta === null || meta.chatError === undefined || meta.chatError === null) return row;
+  if (meta.chatErrorScope === 'public_turn' || meta.chatErrorScope === 'user_whisper') return row;
+  return { ...row, content: CHAT_TURN_FAILED_NEUTRAL_CODE, meta: { chatErrorNeutral: true } };
 }

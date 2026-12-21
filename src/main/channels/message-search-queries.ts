@@ -22,7 +22,72 @@ import { MESSAGE_SEARCH_SNIPPET_CONTEXT, type MessageSearchHit } from '../../sha
 import {
   clampLimit, rowToSearchHit, rowToSearchResult, type MessageSearchHitRow, type MessageSearchRow,
 } from './message-row-mapping';
-import { messageVisibilitySql } from './message-visibility';
+import {
+  messageVisibilitySql,
+  screenVisibilitySql,
+  userPlayerSearchExclusionSql,
+} from './message-visibility';
+
+/** Multi-room search grouping by screen viewer kind (spec 2026-12-10 §3-3). */
+export interface ScreenViewerGroups {
+  observer: string[];
+  userPlayer: string[];
+}
+
+export type SearchViewer = MessageViewer | ScreenViewerGroups;
+
+export function groupScreenViewers(map: Map<string, MessageViewer>): ScreenViewerGroups {
+  const observer: string[] = [];
+  const userPlayer: string[] = [];
+  for (const [channelId, viewer] of map.entries()) {
+    if (viewer.kind === 'observer') observer.push(channelId);
+    else if (viewer.kind === 'user-player') userPlayer.push(channelId);
+    else throw new Error(`groupScreenViewers requires screen viewers only, got ${viewer.kind} for ${channelId}`);
+  }
+  return { observer, userPlayer };
+}
+
+function isScreenViewerGroups(viewer: SearchViewer): viewer is ScreenViewerGroups {
+  return 'observer' in viewer && 'userPlayer' in viewer;
+}
+
+interface SearchVisibilitySql {
+  predicate: string;
+  params: string[];
+  empty: boolean;
+}
+
+function buildSearchVisibilitySql(alias: string, viewer: SearchViewer): SearchVisibilitySql {
+  if (isScreenViewerGroups(viewer)) {
+    const branches: string[] = [];
+    const params: string[] = [];
+    if (viewer.observer.length > 0) {
+      const placeholders = viewer.observer.map(() => '?').join(', ');
+      const vis = screenVisibilitySql(alias, 'observer');
+      branches.push(`(${alias}.channel_id IN (${placeholders}) AND ${vis.predicate})`);
+      params.push(...viewer.observer, ...vis.params);
+    }
+    if (viewer.userPlayer.length > 0) {
+      const placeholders = viewer.userPlayer.map(() => '?').join(', ');
+      const vis = screenVisibilitySql(alias, 'user-player');
+      branches.push(
+        `(${alias}.channel_id IN (${placeholders}) AND ${vis.predicate} AND ${userPlayerSearchExclusionSql(alias)})`,
+      );
+      params.push(...viewer.userPlayer, ...vis.params);
+    }
+    if (branches.length === 0) return { predicate: '0 = 1', params: [], empty: true };
+    return { predicate: `(${branches.join(' OR ')})`, params, empty: false };
+  }
+  const vis = messageVisibilitySql(alias, viewer);
+  if (viewer.kind === 'user-player') {
+    return {
+      predicate: `(${vis.predicate} AND ${userPlayerSearchExclusionSql(alias)})`,
+      params: vis.params,
+      empty: false,
+    };
+  }
+  return { predicate: vis.predicate, params: vis.params, empty: false };
+}
 
 /**
  * Code-only pass and shared-vote notices are not searchable conversation
@@ -70,9 +135,10 @@ export interface SearchOptions {
  * to `InvalidQueryError` by the service.
  */
 export function searchMessages(
-  db: Database.Database, query: string, opts: SearchOptions = {}, viewer?: MessageViewer,
+  db: Database.Database, query: string, opts: SearchOptions, viewer: SearchViewer,
 ): MessageSearchResult[] {
-  const visibility = messageVisibilitySql('m', viewer);
+  const visibility = buildSearchVisibilitySql('m', viewer);
+  if (visibility.empty) return [];
   const limit = clampLimit(
     opts.limit,
     MESSAGE_SEARCH_DEFAULT_LIMIT,
@@ -149,9 +215,10 @@ export function searchMessages(
  * INNER JOIN 이면 결과에서 빠진다. 채팅방 행은 project_name=null 로 내려간다.
  */
 export function searchMessagesWithContext(
-  db: Database.Database, query: string, opts: SearchOptions = {}, viewer?: MessageViewer,
+  db: Database.Database, query: string, opts: SearchOptions, viewer: SearchViewer,
 ): MessageSearchHit[] {
-  const visibility = messageVisibilitySql('m', viewer);
+  const visibility = buildSearchVisibilitySql('m', viewer);
+  if (visibility.empty) return [];
   const limit = clampLimit(
     opts.limit,
     MESSAGE_SEARCH_DEFAULT_LIMIT,
