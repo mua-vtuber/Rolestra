@@ -118,6 +118,6 @@ describe('pass turn (F1)', () => {
 
     const hits = rt.messages.searchWithContext('pass', { channelId: room.id }, { kind: 'observer' });
     expect(hits.map((hit) => hit.content)).toEqual(['please pass the salt']);
-    expect(rt.messages.search('user', { channelId: room.id })).toEqual([]);
+    expect(rt.messages.search('user', { channelId: room.id }, { kind: 'observer' })).toEqual([]);
   });
 });

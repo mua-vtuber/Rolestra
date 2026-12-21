@@ -3,7 +3,7 @@ import { ZodError } from 'zod';
 import { v3ChannelSchemas } from '../../../shared/ipc-schemas';
 import {
   handleMessageAppend, handleMessageListByChannel,
-  handleMessageSearch, setMessageServiceAccessor,
+  handleMessageSearch, setMessageServiceAccessor, setScreenViewerResolverAccessor,
 } from '../handlers/message-handler';
 import {
   handleMemberList, handleMemberGetProfile, handleMemberUpdateProfile,
@@ -30,6 +30,11 @@ describe('message handlers', () => {
       searchWithContext: vi.fn().mockReturnValue([]),
     };
     setMessageServiceAccessor(() => svc as never);
+    setScreenViewerResolverAccessor(() => ({
+      resolveScreenViewer: () => ({ kind: 'observer' }),
+      resolveScreenViewers: () => new Map(),
+      resolveAllChatRoomViewers: () => new Map(),
+    }) as never);
   });
 
   it('append forces author_kind=user + author_id=user', () => {

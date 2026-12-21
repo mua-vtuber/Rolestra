@@ -188,6 +188,24 @@ export class ChatRoomRepository {
     ).run(cols.whisperVisibility, cols.progressionMode, cols.autoRoundLimit, channelId);
   }
 
+  listIds(): string[] {
+    const rows = this.db.prepare('SELECT channel_id FROM chat_rooms').all() as Array<{ channel_id: string }>;
+    return rows.map((row) => row.channel_id);
+  }
+
+  listArchivedStates(channelIds: readonly string[]): Map<string, boolean> {
+    const result = new Map<string, boolean>();
+    if (channelIds.length === 0) return result;
+    const placeholders = channelIds.map(() => '?').join(', ');
+    const rows = this.db.prepare(
+      `SELECT channel_id, archived_at FROM chat_rooms WHERE channel_id IN (${placeholders})`,
+    ).all(...channelIds) as RoomRow[];
+    for (const row of rows) {
+      result.set(row.channel_id, row.archived_at !== null);
+    }
+    return result;
+  }
+
   delete(channelId: string): void {
     this.channels.delete(channelId);
   }

@@ -171,20 +171,28 @@ function joinBoundarySql(alias: string): string {
  * before it is unknown to that AI, so the CLI session starts over. The
  * `member-public` viewer (vote context) is public rows after the boundary.
  */
+function userPlayerAudienceSql(alias: string): string {
+  return `((${alias}.role <> 'system' AND (${alias}.visibility = 'public'` +
+    ` OR (${alias}.visibility = 'whisper' AND (${alias}.author_kind = '${USER_AUTHOR_LITERAL}'` +
+    ` OR ${alias}.whisper_recipient_kind = '${USER_AUTHOR_LITERAL}'))))` +
+    ` OR (${alias}.role = 'system' AND json_valid(${alias}.meta_json) AND (` +
+    `json_extract(${alias}.meta_json, '$.chatError') IS NOT NULL OR ${userPlayerRuleSql(alias)})))`;
+}
+
+/** Screen-viewer SQL predicate (`observer` or `user-player`) shared by search and summaries. */
+export function screenVisibilitySql(alias: string, viewerKind: 'observer' | 'user-player'): SqlPolicy {
+  const hidden = screenHiddenSql(alias);
+  if (viewerKind === 'observer') return { predicate: hidden, params: [] };
+  return { predicate: `(${userPlayerAudienceSql(alias)} AND ${hidden})`, params: [] };
+}
+
 export function messageAudienceSql(
   alias: string,
   viewer: MessageViewer = PUBLIC_MESSAGE_VIEWER,
 ): SqlPolicy {
   if (viewer.kind === 'observer') return { predicate: '1 = 1', params: [] };
   if (viewer.kind === 'user-player') {
-    return {
-      predicate: `((${alias}.role <> 'system' AND (${alias}.visibility = 'public'` +
-        ` OR (${alias}.visibility = 'whisper' AND (${alias}.author_kind = '${USER_AUTHOR_LITERAL}'` +
-        ` OR ${alias}.whisper_recipient_kind = '${USER_AUTHOR_LITERAL}'))))` +
-        ` OR (${alias}.role = 'system' AND json_valid(${alias}.meta_json) AND (` +
-        `json_extract(${alias}.meta_json, '$.chatError') IS NOT NULL OR ${userPlayerRuleSql(alias)})))`,
-      params: [],
-    };
+    return { predicate: userPlayerAudienceSql(alias), params: [] };
   }
   if (viewer.kind === 'public') {
     return { predicate: `${alias}.visibility = 'public'`, params: [] };
@@ -212,13 +220,10 @@ export function messageVisibilitySql(
   alias: string,
   viewer: MessageViewer = PUBLIC_MESSAGE_VIEWER,
 ): SqlPolicy {
+  if (viewer.kind === 'observer' || viewer.kind === 'user-player') {
+    return screenVisibilitySql(alias, viewer.kind);
+  }
   const audience = messageAudienceSql(alias, viewer);
-  if (viewer.kind === 'observer') {
-    return { predicate: screenHiddenSql(alias), params: audience.params };
-  }
-  if (viewer.kind === 'user-player') {
-    return { predicate: `(${audience.predicate} AND ${screenHiddenSql(alias)})`, params: audience.params };
-  }
   return {
     predicate: `(${audience.predicate} AND NOT ${storedSystemRowSql(alias)})`,
     params: audience.params,

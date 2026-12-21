@@ -81,7 +81,7 @@ describe('ChatRoomService', () => {
     const archived = rooms.archive(room.id);
     expect(archived.readOnly).toBe(true);
     expect(archived.archivedAt).not.toBeNull();
-    expect(messages.listByChannel(room.id)).toHaveLength(1);
+    expect(messages.listByChannel(room.id, {}, { kind: 'observer' })).toHaveLength(1);
     expect(() => messages.append({
       channelId: room.id, authorId: 'user', authorKind: 'user', role: 'user', content: 'too late',
     })).toThrow('archived');

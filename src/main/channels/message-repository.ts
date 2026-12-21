@@ -37,14 +37,16 @@ import type {
 } from '../../shared/message-types';
 import type { MessageSearchHit } from '../../shared/message-search-types';
 import { RECENT_MESSAGE_EXCERPT_LEN } from '../../shared/constants';
-import { messageVisibilitySql } from './message-visibility';
+import { messageAudienceSql, messageVisibilitySql, projectRowForViewer } from './message-visibility';
 import { clampLimit, rowToMessage, type MessageRow } from './message-row-mapping';
 import {
-  searchMessages, searchMessagesWithContext, type SearchOptions,
+  searchMessages, searchMessagesWithContext, type SearchOptions, type SearchViewer,
 } from './message-search-queries';
 
 export {
-  MESSAGE_SEARCH_DEFAULT_LIMIT, MESSAGE_SEARCH_MAX_LIMIT, type SearchOptions,
+  MESSAGE_SEARCH_DEFAULT_LIMIT, MESSAGE_SEARCH_MAX_LIMIT,
+  groupScreenViewers,
+  type ScreenViewerGroups, type SearchOptions, type SearchViewer,
 } from './message-search-queries';
 
 /** Maximum rows either list/search will ever return. Matches the spec's UX cap. */
@@ -117,14 +119,18 @@ export class MessageRepository {
     return row !== undefined;
   }
 
-  /** Returns the message by UUID, or `null` when unknown. */
-  get(id: string, viewer?: MessageViewer): Message | null {
-    const visibility = messageVisibilitySql('messages', viewer);
+  /**
+   * Returns the message by UUID, or `null` when unknown. Uses audience checks
+   * only (not screen-hidden codes) so internal integrity lookups can still
+   * resolve `round_advanced` source rows (plan D-1).
+   */
+  get(id: string, viewer: MessageViewer): Message | null {
+    const audience = messageAudienceSql('messages', viewer);
     const row = this.db
       .prepare(
-        `SELECT * FROM messages WHERE id = ? AND ${visibility.predicate}`,
+        `SELECT * FROM messages WHERE id = ? AND ${audience.predicate}`,
       )
-      .get(id, ...visibility.params) as MessageRow | undefined;
+      .get(id, ...audience.params) as MessageRow | undefined;
     return row ? rowToMessage(row) : null;
   }
 
@@ -133,7 +139,7 @@ export class MessageRepository {
    * upper bound on `created_at`, used as a cursor for infinite scroll.
    * `limit` is clamped to `[1, MESSAGE_LIST_MAX_LIMIT]`.
    */
-  listByChannel(channelId: string, opts: ListByChannelOptions = {}, viewer?: MessageViewer): Message[] {
+  listByChannel(channelId: string, opts: ListByChannelOptions, viewer: MessageViewer): Message[] {
     const visibility = messageVisibilitySql('messages', viewer);
     const limit = clampLimit(
       opts.limit,
@@ -155,7 +161,7 @@ export class MessageRepository {
          ORDER BY created_at DESC, rowid DESC
          LIMIT ?`,
       ).all(channelId, ...visibility.params, anchor.created_at, anchor.created_at, anchor.rowid, limit) as MessageRow[];
-      return rows.map(rowToMessage);
+      return rows.map((row) => projectRowForViewer(viewer, rowToMessage(row)));
     }
 
     // `created_at` is not monotonic across rows inserted in the same ms,
@@ -170,7 +176,7 @@ export class MessageRepository {
            LIMIT ?`,
         )
         .all(channelId, ...visibility.params, opts.before, limit) as MessageRow[];
-      return rows.map(rowToMessage);
+      return rows.map((row) => projectRowForViewer(viewer, rowToMessage(row)));
     }
 
     const rows = this.db
@@ -181,19 +187,19 @@ export class MessageRepository {
          LIMIT ?`,
       )
       .all(channelId, ...visibility.params, limit) as MessageRow[];
-    return rows.map(rowToMessage);
+    return rows.map((row) => projectRowForViewer(viewer, rowToMessage(row)));
   }
 
   /**
    * Full-text searches messages via FTS5 `MATCH`; see
    * `message-search-queries.ts` for the scopes and the bm25 convention.
    */
-  search(query: string, opts: SearchOptions = {}, viewer?: MessageViewer): MessageSearchResult[] {
+  search(query: string, opts: SearchOptions, viewer: SearchViewer): MessageSearchResult[] {
     return searchMessages(this.db, query, opts, viewer);
   }
 
   /** `search()` with snippet + channel/project names (`searchMessagesWithContext`). */
-  searchWithContext(query: string, opts: SearchOptions = {}, viewer?: MessageViewer): MessageSearchHit[] {
+  searchWithContext(query: string, opts: SearchOptions, viewer: SearchViewer): MessageSearchHit[] {
     return searchMessagesWithContext(this.db, query, opts, viewer);
   }
 

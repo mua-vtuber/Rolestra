@@ -6,7 +6,7 @@ import {
   setAvatarStoreAccessor,
   setMemberProfileServiceAccessor,
 } from '../ipc/handlers/member-handler';
-import { setMessageServiceAccessor } from '../ipc/handlers/message-handler';
+import { setMessageServiceAccessor, setScreenViewerResolverAccessor } from '../ipc/handlers/message-handler';
 import { setChatPassServiceAccessor } from '../ipc/handlers/chat-pass-handler';
 import { setChatRoundStateAccessor } from '../ipc/handlers/chat-round-handler';
 import { setUserWhisperServiceAccessor } from '../ipc/handlers/chat-user-whisper-handler';
@@ -46,6 +46,7 @@ export function wireChatAccessors(
   setChannelSummaryRepositoryAccessor(() => services.channelSummaryRepository);
   setChannelMemberServiceAccessor(() => services.memberProfileService);
   setMessageServiceAccessor(() => services.messageService);
+  setScreenViewerResolverAccessor(() => services.screenViewerResolver);
   setChatPassServiceAccessor(() => chatPassService);
   setUserWhisperServiceAccessor(() => userWhisperService);
   setChatRoundStateAccessor(() => responder);

@@ -16,6 +16,7 @@ import { createLateBoundActivityProbe, type LateBoundActivityProbe } from '../ch
 import { RoomOptionsService } from '../channels/room-options-service';
 import { RoomSeatRepository } from '../channels/room-seat-repository';
 import { RoomSeatService } from '../channels/room-seat-service';
+import { ScreenViewerResolver } from '../channels/screen-viewer';
 import { createLateBoundRoomInputGuards, type LateBoundRoomInputGuards } from './room-control-wiring';
 import { getDatabase } from '../database/connection';
 import { AvatarStore } from '../members/avatar-store';
@@ -66,6 +67,8 @@ export interface ChatServices {
   roomSeatService: RoomSeatService;
   /** Room-level visibility and progression options (spec 2026-12-10 §2-2). */
   roomOptionsService: RoomOptionsService;
+  /** Per-room screen viewer picker (`observer` vs `user-player`, spec 2026-12-10 §3-2). */
+  screenViewerResolver: ScreenViewerResolver;
   /** Late-bound per-room activity probe wired before IPC handlers register. */
   activityProbe: LateBoundActivityProbe;
   /** Late-bound input guards (`assertNoGameOwner` bound when `RoundTriggerRegistry` is built). */
@@ -130,6 +133,10 @@ export function createChatServices(
     providerRegistry,
     memberProfileService,
   );
+  const screenViewerResolver = new ScreenViewerResolver({
+    options: roomOptionsService,
+    rooms: chatRoomService,
+  });
   const messageService = new MessageService(messageRepository, {
     assertAppendAllowed: (channelId) => chatRoomService.assertAppendAllowed(channelId),
   });
@@ -208,6 +215,7 @@ export function createChatServices(
     chatVoteRepository,
     roomSeatService,
     roomOptionsService,
+    screenViewerResolver,
     activityProbe,
     roomInputGuards,
     memberProfileService,

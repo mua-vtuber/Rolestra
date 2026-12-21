@@ -58,6 +58,10 @@ export class ChatRoomService extends EventEmitter {
 
   get(channelId: string): ChatRoom | null { return this.repo.get(channelId); }
   list(): ChatRoom[] { return this.repo.list(); }
+  listIds(): string[] { return this.repo.listIds(); }
+  archivedStates(channelIds: readonly string[]): Map<string, boolean> {
+    return this.repo.listArchivedStates(channelIds);
+  }
 
   listMembers(channelId: string): ChatRoomMember[] {
     if (!this.repo.get(channelId)) throw new Error(`Chat room not found: ${channelId}`);

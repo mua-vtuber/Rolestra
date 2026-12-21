@@ -111,7 +111,7 @@ describe('sending a completed chat vote result', () => {
     expect(emitted).toHaveLength(1);
     expect(service.sendResult('op').resultMessageId).toBe(result.resultMessageId);
     expect(emitted).toHaveLength(1);
-    expect(messages.listByChannel('room')).toHaveLength(1);
+    expect(messages.listByChannel('room', {}, { kind: 'observer' })).toHaveLength(1);
   });
 
   it('preserves delivery after closing and reopening the database and reconstructing the service', () => {
@@ -124,7 +124,7 @@ describe('sending a completed chat vote result', () => {
     const reopened = serviceFor(open(path));
     expect(reopened.service.getVote('op')?.resultMessageId).toBe(messageId);
     expect(reopened.service.sendResult('op').resultMessageId).toBe(messageId);
-    expect(reopened.messages.listByChannel('room')).toHaveLength(1);
+    expect(reopened.messages.listByChannel('room', {}, { kind: 'observer' })).toHaveLength(1);
   });
 
   it('keeps a room result sent after the room messages are deleted', () => {
@@ -133,10 +133,10 @@ describe('sending a completed chat vote result', () => {
     messages.on('message', (message: Message) => emitted.push(message));
     const result = service.sendResult('op');
     db.prepare("DELETE FROM messages WHERE channel_id = 'room'").run();
-    expect(messages.listByChannel('room')).toEqual([]);
+    expect(messages.listByChannel('room', {}, { kind: 'observer' })).toEqual([]);
     expect(service.getVote('op')?.resultMessageId).toBe(result.resultMessageId);
     expect(service.sendResult('op').resultMessageId).toBe(result.resultMessageId);
-    expect(messages.listByChannel('room')).toEqual([]);
+    expect(messages.listByChannel('room', {}, { kind: 'observer' })).toEqual([]);
     expect(emitted).toHaveLength(1);
   });
 
@@ -145,10 +145,10 @@ describe('sending a completed chat vote result', () => {
     const emitted: Message[] = [];
     messages.on('message', (message: Message) => emitted.push(message));
     service.sendResult('op');
-    const original = messages.listByChannel('room')[0]!;
+    const original = messages.listByChannel('room', {}, { kind: 'observer' })[0]!;
     db.prepare("DELETE FROM messages WHERE channel_id = 'room'").run();
     expect(() => messages.append(original)).toThrow(/UNIQUE/);
-    expect(messages.listByChannel('room')).toEqual([]);
+    expect(messages.listByChannel('room', {}, { kind: 'observer' })).toEqual([]);
     expect(emitted).toHaveLength(1);
   });
 
@@ -160,7 +160,7 @@ describe('sending a completed chat vote result', () => {
     });
     const result = contender.service.sendResult('op');
     expect(result.resultMessageId).toBe(winner.getVote('op')?.resultMessageId);
-    expect(messages.listByChannel('room')).toHaveLength(1);
+    expect(messages.listByChannel('room', {}, { kind: 'observer' })).toHaveLength(1);
   });
 
   it('leaves a failed append unsent so a later attempt can succeed', () => {
@@ -168,16 +168,16 @@ describe('sending a completed chat vote result', () => {
     const failing = serviceFor(db, () => { throw new Error('Storage unavailable'); });
     expect(() => failing.service.sendResult('op')).toThrow('Storage unavailable');
     expect(service.getVote('op')?.resultMessageId).toBeNull();
-    expect(messages.listByChannel('room')).toEqual([]);
+    expect(messages.listByChannel('room', {}, { kind: 'observer' })).toEqual([]);
     expect(service.sendResult('op').resultMessageId).toEqual(expect.any(String));
-    expect(messages.listByChannel('room')).toHaveLength(1);
+    expect(messages.listByChannel('room', {}, { kind: 'observer' })).toHaveLength(1);
   });
 
   it.each(['running', 'interrupted'] as const)('rejects a %s vote without a message', (status) => {
     const { db, service, messages } = setup();
     db.prepare('UPDATE chat_votes SET status = ? WHERE id = ?').run(status, 'vote');
     expect(() => service.sendResult('op')).toThrow(/completed/);
-    expect(messages.listByChannel('room')).toEqual([]);
+    expect(messages.listByChannel('room', {}, { kind: 'observer' })).toEqual([]);
   });
 
   it.each(['archived', 'read-only', 'deleted', 'non-chat', 'missing-vote'] as const)(
@@ -191,20 +191,20 @@ describe('sending a completed chat vote result', () => {
       const expected = { archived: /archived/, 'read-only': /archived/, deleted: /vote not found/,
         'non-chat': /room not found/, 'missing-vote': /vote not found/ };
       expect(() => service.sendResult('op')).toThrow(expected[state]);
-      expect(messages.listByChannel('room')).toEqual([]);
+      expect(messages.listByChannel('room', {}, { kind: 'observer' })).toEqual([]);
     });
 
   it('rejects shutdown without a message', async () => {
     const { service, messages } = setup();
     await service.shutdown();
     expect(() => service.sendResult('op')).toThrow(/shutting down/);
-    expect(messages.listByChannel('room')).toEqual([]);
+    expect(messages.listByChannel('room', {}, { kind: 'observer' })).toEqual([]);
   });
 
   it('refuses a completed vote in a system_general row without a message', () => {
     const { service, messages } = setup(undefined, 'system_general');
     expect(() => service.sendResult('op')).toThrow('Chat room not found: room');
-    expect(messages.listByChannel('room')).toEqual([]);
+    expect(messages.listByChannel('room', {}, { kind: 'observer' })).toEqual([]);
   });
 
   it('counts the user ballot in the public result, a skipped one as no answer (spec 5-6)', () => {
@@ -232,6 +232,6 @@ describe('sending a completed chat vote result', () => {
     db.prepare("UPDATE chat_votes SET status = 'running', completed_at = NULL").run();
     db.prepare("INSERT INTO chat_vote_user_ballots (vote_id, status) VALUES ('vote', 'pending')").run();
     expect(() => service.sendResult('op')).toThrow(/completed/);
-    expect(messages.listByChannel('room')).toEqual([]);
+    expect(messages.listByChannel('room', {}, { kind: 'observer' })).toEqual([]);
   });
 });
