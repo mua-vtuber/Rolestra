@@ -105,9 +105,13 @@ export function wireChatMessageFlows(services: ChatServices): RoomAutoResponder 
 export function createChatStreamBridge(services: ChatServices, responder: RoomAutoResponder): StreamBridge {
   const bridge = new StreamBridge();
   bridge.connect({
+    screenViewers: services.screenViewerResolver,
     messages: services.messageService,
     notifications: services.notificationService,
     members: services.memberProfileService,
+    roomSeats: services.roomSeatService,
+    roomOptions: services.roomOptionsService,
+    chatRooms: services.chatRoomService,
     chatResponder: { source: responder, activityEvent: CHAT_ACTIVITY_EVENT, roundEvent: CHAT_ROUND_EVENT },
   });
   bridge.onOutbound((event) => {

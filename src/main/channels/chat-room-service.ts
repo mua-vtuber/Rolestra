@@ -108,10 +108,23 @@ export class ChatRoomService extends EventEmitter {
     }
   }
 
+  private notifyViewerChanged(channelId: string): void {
+    try {
+      this.emit('viewer-changed', { channelId });
+    } catch (error) {
+      tryGetLogger()?.error({
+        component: 'chat-room', action: 'viewer-changed-listener', result: 'failure',
+        metadata: { channelId, error: error instanceof Error ? error.message : String(error) },
+      });
+    }
+  }
+
   archive(channelId: string): ChatRoom {
     this.assertActive(channelId);
+    const wasHidden = this.repo.getOptionColumns(channelId)?.whisperVisibility === 'hidden';
     this.repo.transaction(() => this.repo.setArchived(channelId, Date.now()));
     this.notifyClosed(channelId);
+    if (wasHidden) this.notifyViewerChanged(channelId);
     const archived = this.get(channelId);
     if (!archived) throw new Error(`Chat room not found after archive: ${channelId}`);
     return archived;

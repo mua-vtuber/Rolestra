@@ -1,5 +1,6 @@
 /** Validated Main → Renderer event bridge for live chat services. */
 import type { EventEmitter } from 'node:events';
+import type { Message as ChannelMessage, MessageViewer } from '../../shared/message-types';
 import {
   CHAT_ACTIVITY_PHASES,
   LIVE_STREAM_EVENTS,
@@ -12,7 +13,20 @@ import {
   type StreamNotificationPayload,
   type StreamNotificationClickedPayload,
   type StreamNotificationPrefsChangedPayload,
+  type StreamRoomOptionsChangedPayload,
+  type StreamRoomSeatChangedPayload,
+  type StreamRoomViewerChangedPayload,
 } from '../../shared/stream-events';
+import type { ScreenViewerResolver } from '../channels/screen-viewer';
+import { tryGetLogger } from '../log/logger-accessor';
+import {
+  isRoomAutoRunPayload,
+  isRoomGameOwnerChangedPayload,
+  isRoomOptionsChangedPayload,
+  isRoomSeatChangedPayload,
+  isRoomViewerChangedPayload,
+} from './stream-shape-checks';
+import { filterChannelMessageForScreen, shouldEmitActivity } from './stream-visibility-filter';
 
 export type StreamOutboundListener = (event: StreamEvent) => void;
 export const STREAM_FAILURE_THRESHOLD = 5;
@@ -21,9 +35,13 @@ const UNKNOWN_TYPE_BUCKET = '__unknown__';
 const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set(LIVE_STREAM_EVENTS);
 
 export interface StreamBridgeServices {
+  screenViewers: Pick<ScreenViewerResolver, 'resolveScreenViewer'>;
   messages?: EventEmitter;
   notifications?: EventEmitter;
   members?: EventEmitter;
+  roomSeats?: EventEmitter;
+  roomOptions?: EventEmitter;
+  chatRooms?: EventEmitter;
   /**
    * The chat responder: its writing-indicator events become
    * `stream:chat-activity` (spec 2026-10-01 F5) and its round events
@@ -41,6 +59,7 @@ interface FailureState {
 export class StreamBridge {
   private readonly outbound: StreamOutboundListener[] = [];
   private readonly failures = new Map<string, FailureState>();
+  private screenViewers: Pick<ScreenViewerResolver, 'resolveScreenViewer'> | null = null;
 
   onOutbound(fn: StreamOutboundListener): () => void {
     this.outbound.push(fn);
@@ -75,8 +94,9 @@ export class StreamBridge {
   }
 
   connect(services: StreamBridgeServices): void {
+    this.screenViewers = services.screenViewers;
     services.messages?.on('message', (message: unknown) => {
-      this.emit({ type: 'stream:channel-message', payload: { message } });
+      this.emitVisibleChannelMessage(message);
     });
     services.notifications?.on('clicked', (payload: unknown) => {
       this.emit({
@@ -90,9 +110,48 @@ export class StreamBridge {
         payload: payload as StreamMemberStatusChangedPayload,
       });
     });
+    services.roomSeats?.on('seat-changed', (payload: unknown) => {
+      this.emit({
+        type: 'stream:room-seat-changed',
+        payload: payload as StreamRoomSeatChangedPayload,
+      });
+    });
+    services.roomOptions?.on('options-changed', (payload: unknown) => {
+      if (this.isObject(payload)) {
+        const record = payload as { channelId?: unknown; options?: unknown };
+        this.emit({
+          type: 'stream:room-options-changed',
+          payload: {
+            channelId: record.channelId,
+            options: record.options,
+          } as StreamRoomOptionsChangedPayload,
+        });
+      } else {
+        this.emit({ type: 'stream:room-options-changed', payload });
+      }
+    });
+    services.roomOptions?.on('viewer-changed', (payload: unknown) => {
+      this.emit({
+        type: 'stream:room-viewer-changed',
+        payload: payload as StreamRoomViewerChangedPayload,
+      });
+    });
+    services.chatRooms?.on('viewer-changed', (payload: unknown) => {
+      this.emit({
+        type: 'stream:room-viewer-changed',
+        payload: payload as StreamRoomViewerChangedPayload,
+      });
+    });
     const responder = services.chatResponder;
     responder?.source.on(responder.activityEvent, (payload: unknown) => {
-      this.emit({ type: 'stream:chat-activity', payload: payload as StreamChatActivityPayload });
+      if (!this.isShapeValid({ type: 'stream:chat-activity', payload })) {
+        this.emit({ type: 'stream:chat-activity', payload });
+        return;
+      }
+      const valid = payload as StreamChatActivityPayload;
+      const viewer = this.resolveScreenViewerSafely(valid.channelId, 'chat-activity');
+      if (!viewer || !shouldEmitActivity(viewer, valid)) return;
+      this.emit({ type: 'stream:chat-activity', payload: valid });
     });
     responder?.source.on(responder.roundEvent, (payload: unknown) => {
       this.emit({ type: 'stream:chat-round', payload: payload as StreamChatRoundPayload });
@@ -100,7 +159,51 @@ export class StreamBridge {
   }
 
   emitChannelMessage(payload: StreamChannelMessagePayload): void {
-    this.emit({ type: 'stream:channel-message', payload });
+    this.emitVisibleChannelMessage(payload.message);
+  }
+
+  private emitVisibleChannelMessage(message: unknown): void {
+    if (!this.isObject(message)) {
+      this.emit({ type: 'stream:channel-message', payload: { message } });
+      return;
+    }
+    const candidate = message as ChannelMessage;
+    if (typeof candidate.channelId !== 'string' || candidate.channelId.length === 0) {
+      this.emit({ type: 'stream:channel-message', payload: { message } });
+      return;
+    }
+    const viewer = this.resolveScreenViewerSafely(candidate.channelId, 'channel-message');
+    if (!viewer) return;
+    const filtered = filterChannelMessageForScreen(viewer, candidate);
+    if (!filtered) return;
+    this.emit({ type: 'stream:channel-message', payload: { message: filtered } });
+  }
+
+  private resolveScreenViewerSafely(channelId: string, source: string): MessageViewer | null {
+    if (!this.screenViewers) {
+      tryGetLogger()?.warn({
+        component: 'stream-bridge',
+        action: 'drop-unwired-screen-viewer',
+        result: 'failure',
+        metadata: { channelId, source },
+      });
+      return null;
+    }
+    try {
+      return this.screenViewers.resolveScreenViewer(channelId);
+    } catch (error) {
+      tryGetLogger()?.warn({
+        component: 'stream-bridge',
+        action: 'drop-unresolved-screen-viewer',
+        result: 'failure',
+        metadata: {
+          channelId,
+          source,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      });
+      return null;
+    }
   }
 
   emitMemberStatusChanged(payload: StreamMemberStatusChangedPayload): void {
@@ -165,6 +268,16 @@ export class StreamBridge {
             || (payload.kind === 'whisper' && typeof payload.peerProviderId === 'string'));
       case 'stream:chat-round':
         return typeof payload.channelId === 'string' && typeof payload.active === 'boolean';
+      case 'stream:room-seat-changed':
+        return isRoomSeatChangedPayload(payload);
+      case 'stream:room-viewer-changed':
+        return isRoomViewerChangedPayload(payload);
+      case 'stream:room-options-changed':
+        return isRoomOptionsChangedPayload(payload);
+      case 'stream:room-auto-run':
+        return isRoomAutoRunPayload(payload);
+      case 'stream:room-game-owner-changed':
+        return isRoomGameOwnerChangedPayload(payload);
       default:
         return false;
     }

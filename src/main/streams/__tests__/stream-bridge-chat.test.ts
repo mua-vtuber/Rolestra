@@ -10,6 +10,8 @@ const message = {
 };
 const valid: StreamEvent = { type: 'stream:channel-message', payload: { message } };
 
+const observerScreenViewers = { resolveScreenViewer: () => ({ kind: 'observer' as const }) };
+
 describe('live chat StreamBridge', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -56,7 +58,10 @@ describe('live chat StreamBridge', () => {
     const received: StreamEvent[] = [];
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     bridge.onOutbound((event) => received.push(event));
-    bridge.connect({ chatResponder: { source: responder, activityEvent: 'activity', roundEvent: 'round' } });
+    bridge.connect({
+      screenViewers: observerScreenViewers,
+      chatResponder: { source: responder, activityEvent: 'activity', roundEvent: 'round' },
+    });
     const turn = { channelId: 'room', providerId: 'ai-1', callId: 'c-1', phase: 'writing', kind: 'turn' };
     const whisper = { channelId: 'room', providerId: 'ai-1', callId: 'c-2', phase: 'idle', kind: 'whisper',
       peerProviderId: 'ai-2' };
@@ -78,7 +83,10 @@ describe('live chat StreamBridge', () => {
     const received: StreamEvent[] = [];
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     bridge.onOutbound((event) => received.push(event));
-    bridge.connect({ chatResponder: { source: responder, activityEvent: 'activity', roundEvent: 'round' } });
+    bridge.connect({
+      screenViewers: observerScreenViewers,
+      chatResponder: { source: responder, activityEvent: 'activity', roundEvent: 'round' },
+    });
     const reply = { channelId: 'room', providerId: 'ai-1', callId: 'c-1', phase: 'writing', kind: 'user_whisper' };
     responder.emit('activity', reply);
     responder.emit('activity', { ...reply, callId: undefined });
@@ -93,7 +101,10 @@ describe('live chat StreamBridge', () => {
     const received: StreamEvent[] = [];
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     bridge.onOutbound((event) => received.push(event));
-    bridge.connect({ chatResponder: { source: responder, activityEvent: 'activity', roundEvent: 'round' } });
+    bridge.connect({
+      screenViewers: observerScreenViewers,
+      chatResponder: { source: responder, activityEvent: 'activity', roundEvent: 'round' },
+    });
     responder.emit('round', { channelId: 'room', active: true });
     responder.emit('round', { channelId: 'room', active: 'yes' });
     responder.emit('round', { active: false });
@@ -113,7 +124,7 @@ describe('live chat StreamBridge', () => {
     const notifications = new EventEmitter();
     const received: StreamEvent[] = [];
     bridge.onOutbound((event) => received.push(event));
-    bridge.connect({ messages, members, notifications });
+    bridge.connect({ screenViewers: observerScreenViewers, messages, members, notifications });
     messages.emit('message', message);
     members.emit('status-changed', {
       providerId: 'ai-1', member: { workStatus: 'online' },
