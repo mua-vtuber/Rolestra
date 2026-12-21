@@ -17,6 +17,7 @@ import { notifyChannelsChanged } from '../../hooks/channel-invalidation-bus';
 import { useActiveChannel } from '../../hooks/use-active-channel';
 import { useChannelMembers } from '../../hooks/use-channel-members';
 import { isPendingMessageId, useChannelMessages } from '../../hooks/use-channel-messages';
+import { useRoomViewerRefresh } from '../../hooks/use-room-viewer-refresh';
 import { markChannelRead } from '../../hooks/use-channel-summaries-sync';
 import { useDocumentVisible } from '../../hooks/use-document-visible';
 import { useGlobalChannelLists } from '../../hooks/use-global-channel-lists';
@@ -59,6 +60,7 @@ export function Thread({ onCreateRoom, className }: ThreadProps): ReactElement {
   const memberChannels = activeChannel === null && authoritative === null ? null : available;
   const { members, error: membersError, membersChannelId } = useChannelMembers(activeChannelId, memberChannels);
   const { messages, loading, error, refresh, loadOlder, hasOlder, loadingOlder } = useChannelMessages(activeChannelId);
+  useRoomViewerRefresh(activeChannelId, refresh);
   const summary = useChannelSummaryStore((state) =>
     state.summaries?.find((item) => item.channelId === activeChannelId) ?? null);
   const visible = useDocumentVisible();

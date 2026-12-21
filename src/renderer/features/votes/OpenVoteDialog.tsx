@@ -18,8 +18,10 @@ import { useTranslation } from 'react-i18next';
 import { notifyVotesChanged } from '../../hooks/vote-invalidation-bus';
 import { invoke } from '../../ipc/invoke';
 import {
-  CHAT_VOTE_QUESTION_MAX_CHARS, voteOpenRejectionOf, type ChatVoteOpenRejection,
+  CHAT_VOTE_QUESTION_MAX_CHARS, voteOpenRejectionOf,
 } from '../../../shared/chat-vote-types';
+import { roomControlRejectionOf } from '../../../shared/room-control-types';
+import { roomControlErrorKey } from '../rooms/room-control-errors';
 
 /** The proposal a dialog was opened from. */
 export interface OpenVoteProposal {
@@ -35,7 +37,7 @@ export interface OpenVoteDialogProps {
   proposal?: OpenVoteProposal | null;
 }
 
-type OpenFailure = ChatVoteOpenRejection | 'unknown';
+type OpenFailure = { reason: string; key: string | null };
 
 export function OpenVoteDialog({ open, channelId, onOpenChange, proposal = null }: OpenVoteDialogProps): ReactElement {
   const { t } = useTranslation();
@@ -64,9 +66,18 @@ export function OpenVoteDialog({ open, channelId, onOpenChange, proposal = null 
       onOpenChange(false);
     } catch (reason) {
       const rejection = voteOpenRejectionOf(reason);
-      setFailure(rejection ?? 'unknown');
-      // The proposal list on screen is stale: read it again so the closed one leaves.
-      if (rejection === 'proposal_closed') notifyVotesChanged(channelId);
+      if (rejection !== null) {
+        setFailure({ reason: rejection, key: `messenger.vote.openRejected.${rejection}` });
+        // The proposal list on screen is stale: read it again so the closed one leaves.
+        if (rejection === 'proposal_closed') notifyVotesChanged(channelId);
+      } else {
+        const controlKey = roomControlErrorKey('voteOpen', reason);
+        setFailure(
+          controlKey !== null
+            ? { reason: roomControlRejectionOf(reason) ?? 'unknown', key: controlKey }
+            : { reason: 'unknown', key: null },
+        );
+      }
     } finally {
       submitting.current = false;
       setPending(false);
@@ -116,8 +127,8 @@ export function OpenVoteDialog({ open, channelId, onOpenChange, proposal = null 
               </span>
             </label>
             {failure !== null ? (
-              <p data-testid="open-vote-error" data-reason={failure} role="alert" className="text-sm text-danger-text">
-                {failure === 'unknown' ? t('messenger.vote.open.generic') : t(`messenger.vote.openRejected.${failure}`)}
+              <p data-testid="open-vote-error" data-reason={failure.reason} role="alert" className="text-sm text-danger-text">
+                {failure.key !== null ? t(failure.key) : t('messenger.vote.open.generic')}
               </p>
             ) : null}
             <div className="flex justify-end gap-2">

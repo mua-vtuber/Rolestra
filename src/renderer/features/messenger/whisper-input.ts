@@ -24,6 +24,7 @@
 import type { TFunction } from 'i18next';
 
 import { userWhisperRejectionOf } from '../../../shared/chat-user-whisper-types';
+import { roomControlErrorKey } from '../rooms/room-control-errors';
 
 export interface WhisperCandidate {
   providerId: string;
@@ -108,8 +109,12 @@ export function whisperSendErrorText(t: TFunction, reason: unknown): string {
     case 'room_archived': return t('messenger.whisper.sendErrors.room_archived');
     case 'recipient_not_in_room': return t('messenger.whisper.sendErrors.recipient_not_in_room');
     case 'recipient_unavailable': return t('messenger.whisper.sendErrors.recipient_unavailable');
-    case null: return t('messenger.whisper.sendErrors.failed', {
-      reason: reason instanceof Error ? reason.message : String(reason),
-    });
+    case null: {
+      const controlKey = roomControlErrorKey('whisper', reason);
+      if (controlKey !== null) return t(controlKey);
+      return t('messenger.whisper.sendErrors.failed', {
+        reason: reason instanceof Error ? reason.message : String(reason),
+      });
+    }
   }
 }

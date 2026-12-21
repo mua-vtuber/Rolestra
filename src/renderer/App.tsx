@@ -13,6 +13,7 @@ import { requestSettingsTab } from './features/settings/settings-tab-route';
 import { useChannelSummariesSync } from './hooks/use-channel-summaries-sync';
 import { useChatActivityStream } from './hooks/use-chat-activity-stream';
 import { useEnsureDefaultRoom } from './hooks/use-ensure-default-room';
+import { useRoomStateStream } from './hooks/use-room-state-stream';
 import { useGlobalChannelLists } from './hooks/use-global-channel-lists';
 import { useMembers } from './hooks/use-members';
 import { invoke } from './ipc/invoke';
@@ -48,6 +49,8 @@ export function App() {
   const { members } = useMembers();
   // Writing indicator state for every channel (spec 2026-10-01 F5).
   useChatActivityStream();
+  // Per-room seat, options, game-owner, auto-run and viewer-changed streams (spec 2026-12-10 §6-2).
+  useRoomStateStream();
   // Chat list rows: one read, then per-message patches (spec 2026-10-01 R4).
   useChannelSummariesSync();
   const summaries = useChannelSummaryStore((state) => state.summaries);

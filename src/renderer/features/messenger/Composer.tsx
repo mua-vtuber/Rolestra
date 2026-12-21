@@ -47,6 +47,7 @@ import { LineIcon } from '../../components/shell/LineIcon';
 import { useChannelMessages } from '../../hooks/use-channel-messages';
 import { useWhisperDraftStore } from '../../stores/whisper-draft-store';
 import { useTheme } from '../../theme/use-theme';
+import { roomControlErrorKey } from '../rooms/room-control-errors';
 import { useComposerWhisper } from './use-composer-whisper';
 import { whisperSendErrorText, type WhisperCandidate, type WhisperCandidatesState } from './whisper-input';
 import { WhisperChip } from './WhisperChip';
@@ -175,9 +176,15 @@ export function Composer({
       onSendSuccess?.();
     } catch (reason) {
       // Preserve the text (and the chip) so the user can retry without retyping.
-      setChannelError(channelId, chip !== null
-        ? whisperSendErrorText(t, reason)
-        : t('messenger.composer.errorSend', { reason: toMessage(reason) }));
+      if (chip !== null) {
+        setChannelError(channelId, whisperSendErrorText(t, reason));
+      } else {
+        const controlKey = roomControlErrorKey('composer', reason);
+        setChannelError(
+          channelId,
+          controlKey !== null ? t(controlKey) : t('messenger.composer.errorSend', { reason: toMessage(reason) }),
+        );
+      }
     } finally {
       setChannelSubmitting(channelId, false);
     }

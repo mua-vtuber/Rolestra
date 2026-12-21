@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { invoke } from '../ipc/invoke';
+import { subscribeRoomViewerChanged } from './use-room-viewer-refresh';
 import type { MessageSearchInput } from '../../shared/ipc-types';
 import type { MessageSearchHit } from '../../shared/message-search-types';
 import { DEFAULT_MESSAGE_SEARCH_LIMIT } from '../../shared/message-search-types';
@@ -78,9 +79,15 @@ export function useMessageSearch(
   const [hits, setHits] = useState<MessageSearchHit[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<Error | null>(null);
+  const [viewerEpoch, setViewerEpoch] = useState<number>(0);
 
   // Monotonic token so older responses never overwrite newer state.
   const tokenRef = useRef(0);
+
+  useEffect(() => subscribeRoomViewerChanged((changedChannelId) => {
+    setHits((prev) => prev.filter((hit) => hit.channelId !== changedChannelId));
+    setViewerEpoch((epoch) => epoch + 1);
+  }), []);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -129,7 +136,7 @@ export function useMessageSearch(
     return () => {
       clearTimeout(timer);
     };
-  }, [query, scope]);
+  }, [query, scope, viewerEpoch]);
 
   const clear = useCallback((): void => {
     tokenRef.current += 1;

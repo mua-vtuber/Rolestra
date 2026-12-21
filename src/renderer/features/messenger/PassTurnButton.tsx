@@ -16,6 +16,7 @@ import { invoke } from '../../ipc/invoke';
 import { channelBusy, useChatActivityStore } from '../../stores/chat-activity-store';
 import { useTheme } from '../../theme/use-theme';
 import { chatPassRejectionOf, type ChatPassRejectionCode } from '../../../shared/chat-pass-types';
+import { roomControlErrorKey } from '../rooms/room-control-errors';
 
 export interface PassTurnButtonProps {
   channelId: string;
@@ -45,9 +46,12 @@ export function PassTurnButton({ channelId, disabled = false }: PassTurnButtonPr
       await invoke('chat:pass-turn', { channelId });
     } catch (reason) {
       const code = chatPassRejectionOf(reason);
+      const controlKey = code === null ? roomControlErrorKey('pass', reason) : null;
       setError(code !== null
         ? rejectionText(t, code)
-        : t('messenger.pass.errors.failed', { reason: reason instanceof Error ? reason.message : String(reason) }));
+        : controlKey !== null
+          ? t(controlKey)
+          : t('messenger.pass.errors.failed', { reason: reason instanceof Error ? reason.message : String(reason) }));
     } finally {
       setPending(false);
     }

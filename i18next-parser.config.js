@@ -82,9 +82,11 @@ export default {
     // `messenger.vote.choice.${value}`, `messenger.vote.participantStatus.${status}`,
     // `messenger.vote.failure.${error}`; UserBallotForm.tsx
     // `messenger.vote.choice.${value}` / `messenger.vote.ballotRejected.${code}`;
-    // OpenVoteDialog.tsx `messenger.vote.openRejected.${code}` (codes from
-    // src/shared/chat-vote-types.ts). Every other vote key is a static t() literal.
-    /^translation:messenger\.vote\.(phase|count|choice|participantStatus|failure|ballotRejected|openRejected)(\..+)?$/,
+    // `messenger.vote.openRejected.${code}`, `restartRejected.${code}`,
+    // `sendResultRejected.${code}` (codes from src/shared/chat-vote-types.ts
+    // and src/renderer/features/rooms/room-control-errors.ts). Every other
+    // vote key is a static t() literal.
+    /^translation:messenger\.vote\.(phase|count|choice|participantStatus|failure|ballotRejected|openRejected|restartRejected|sendResultRejected)(\..+)?$/,
     // C2 (2026-09) — chat-notice.ts's shared observer-notice renderer
     // resolves `t(\`messenger.whisper.errors.${chatError}\`)` for every
     // ChatErrorCode (invalid_response, provider_unavailable, provider_error,
@@ -116,6 +118,23 @@ export default {
     // passed to `t(placeholderKey)` as a variable, so the parser sees a
     // variable rather than the two literals.
     /^translation:messenger\.composer\.placeholder(Log)?$/,
+    // Participant/Spectator Mode (spec 2026-12-10-participant-spectator-mode.md §6-4)
+    // — `roomControlErrorKey` in src/renderer/features/rooms/room-control-errors.ts
+    // composes feature-scoped rejection keys dynamically from `RoomControlRejection`
+    // and archive game-release error codes, and `chat-notice.ts` composes
+    // `messenger.notice.autoRunStopped.${reason}` from `AutoRunStopReason`.
+    // `room.{seat,options,progress}` and `messenger.narration` accept optional
+    // `.rejected` so subtree pruning before static UI callers land preserves
+    // the rejection keys.
+    /^translation:room\.(seat|options|progress)(\.rejected)?(\..+)?$/,
+    /^translation:messenger\.narration(\.rejected)?(\..+)?$/,
+    /^translation:messenger\.composer\.rejected(\..+)?$/,
+    /^translation:messenger\.whisper\.sendErrors\.(spectator_cannot_send|game_in_progress)$/,
+    /^translation:messenger\.pass\.errors\.(spectatorCannotSend|gameInProgress)$/,
+    /^translation:messenger\.notice\.autoRunStopped(\..+)?$/,
+    /^translation:rooms\.invite\.rejected\.game_in_progress$/,
+    /^translation:rooms\.archiveErrors(\..+)?$/,
+    /^translation:rooms\.list(\.seatError)?$/,
   ],
   failOnWarnings: false,
 };
