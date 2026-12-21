@@ -8,16 +8,25 @@
  * `migration-046-participant-spectator-mode.test.ts` verifies that SQL,
  * runtime and trigger agree on every row shape.
  */
-import { USER_AUTHOR_LITERAL } from '../../shared/message-types';
+import {
+  CHAT_NARRATION_CODE,
+  CHAT_ROUND_ADVANCED_CODE,
+  CHAT_VOTE_RESULT_CODE,
+  USER_AUTHOR_LITERAL,
+} from '../../shared/message-types';
 
-export const ROUND_SOURCE_SYSTEM_CODES = ['round_advanced', 'narration', 'vote_result'] as const;
+export const ROUND_SOURCE_SYSTEM_CODES = [
+  CHAT_ROUND_ADVANCED_CODE,
+  CHAT_NARRATION_CODE,
+  CHAT_VOTE_RESULT_CODE,
+] as const;
 export type RoundSourceSystemCode = (typeof ROUND_SOURCE_SYSTEM_CODES)[number];
 
 /** Paired meta key required on each allowed system round source row. */
 export const ROUND_SOURCE_SYSTEM_META_KEYS: Record<RoundSourceSystemCode, string> = {
-  round_advanced: 'chatRoundAdvanced',
-  narration: 'chatNarration',
-  vote_result: 'chatVoteResult',
+  [CHAT_ROUND_ADVANCED_CODE]: 'chatRoundAdvanced',
+  [CHAT_NARRATION_CODE]: 'chatNarration',
+  [CHAT_VOTE_RESULT_CODE]: 'chatVoteResult',
 };
 
 export interface RoundSourceRowShape {
