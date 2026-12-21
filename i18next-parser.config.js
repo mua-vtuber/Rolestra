@@ -128,7 +128,7 @@ export default {
     /^translation:room\.(seat|options|progress)\.rejected(\..+)?$/,
     /^translation:room\.(seat|options|progress|whisperHide)\.disabled(\..+)?$/,
     /^translation:room\.progress\.(advanceRunning|needNarrationFirst|needMessageFirst)$/,
-    /^translation:messenger\.narration(\.rejected)?(\..+)?$/,
+    /^translation:messenger\.narration\.rejected(\..+)?$/,
     /^translation:messenger\.composer\.rejected(\..+)?$/,
     /^translation:messenger\.whisper\.sendErrors\.(spectator_cannot_send|game_in_progress)$/,
     /^translation:messenger\.pass\.errors\.(spectatorCannotSend|gameInProgress)$/,

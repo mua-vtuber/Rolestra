@@ -112,8 +112,9 @@ export function Thread({ onCreateRoom, className }: ThreadProps): ReactElement {
   // still read for another room (right after a switch) count as loading, and
   // a failed read keeps its cause; both block a leading "@" in the composer.
   const roomOpen = activeChannel?.isChatRoom === true && !activeChannel.readOnly;
+  const isSpectator = activeRoomControl?.userSeat === 'spectator';
   const whisperCandidates = useMemo<WhisperCandidatesState | null>(() => {
-    if (!roomOpen) return null;
+    if (!roomOpen || isSpectator) return null;
     if (membersChannelId !== activeChannelId) return { status: 'loading' };
     if (members !== null) {
       return { status: 'ready', candidates: members.map((member) => (
@@ -121,20 +122,20 @@ export function Thread({ onCreateRoom, className }: ThreadProps): ReactElement {
     }
     if (membersError !== null) return { status: 'failed', cause: membersError.message };
     return { status: 'loading' };
-  }, [roomOpen, membersChannelId, activeChannelId, members, membersError]);
+  }, [roomOpen, isSpectator, membersChannelId, activeChannelId, members, membersError]);
 
   // The "reply" button (spec 2026-10-18 10-2) shows only in an open room
   // whose member read for this room has arrived and still lists that AI.
   const replyTo = useWhisperDraftStore((state) => state.replyTo);
   const whisperReply = useMemo<WhisperReplyTarget | null>(() => {
-    if (!roomOpen || activeChannelId === null || membersChannelId !== activeChannelId || members === null) return null;
+    if (!roomOpen || isSpectator || activeChannelId === null || membersChannelId !== activeChannelId || members === null) return null;
     const inRoom = new Set(members.map((member) => member.providerId));
     const channelId = activeChannelId;
     return {
       canReplyTo: (providerId) => inRoom.has(providerId),
       reply: (providerId) => replyTo(channelId, providerId),
     };
-  }, [roomOpen, activeChannelId, membersChannelId, members, replyTo]);
+  }, [roomOpen, isSpectator, activeChannelId, membersChannelId, members, replyTo]);
 
   const newestStoredId = useMemo(() => {
     const stored = (messages ?? []).filter((message) =>

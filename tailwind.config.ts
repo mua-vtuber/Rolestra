@@ -85,6 +85,10 @@ const config: Config = {
           bg: 'var(--color-notice-bg)',
           fg: 'var(--color-notice-fg)',
         },
+        narration: {
+          bg: 'var(--color-narration-bg)',
+          fg: 'var(--color-narration-fg)',
+        },
         name: {
           1: 'var(--color-name-1)',
           2: 'var(--color-name-2)',

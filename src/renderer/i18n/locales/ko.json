@@ -122,6 +122,8 @@
       },
       "send": "보내기",
       "sendLog": "[보내기]",
+      "spectatorDisabled": "관전 중이라 말할 수 없어요",
+      "switchToPlayer": "참가자로 바꾸기",
       "whisperChipRemove": "귓속말 받는 사람 지우기",
       "whisperMode": "귓속말: {{name}}",
       "whisperNoMatch": "맞는 참가자가 없어 보낼 수 없습니다. 목록에서 고르거나 맨 앞의 @ 를 지워 주세요.",
@@ -178,16 +180,31 @@
       "setNickname": "이름 정하기"
     },
     "narration": {
+      "placeholder": "주제나 상황을 올려 보세요. 예: 갑자기 정전이 됐다",
+      "queued": "다음 바퀴에 반영돼요",
       "rejected": {
         "game_in_progress": "게임이 진행 중이라 진행 메시지를 올릴 수 없어요.",
         "narration_invalid": "진행 메시지가 비어 있거나 길이나 글자 규칙에 맞지 않아요.",
         "room_archived": "보관된 대화방에는 진행 메시지를 올릴 수 없어요.",
         "room_not_found": "이 대화방을 찾지 못했어요.",
         "seat_not_allowed": "관전자 자리에서만 진행 메시지를 올릴 수 있어요."
-      }
+      },
+      "submit": "올리기"
     },
     "notice": {
-      "memberInvited": "{{name}}님이 초대되었어요"
+      "autoRunStopped": {
+        "all_silent": "모두 조용했어요",
+        "limit_reached": "{{rounds}}바퀴 다 했어요",
+        "round_failed": "바퀴에 실패가 있어요"
+      },
+      "memberInvited": "{{name}}님이 초대되었어요",
+      "narration": "[진행] {{text}}",
+      "seatChanged": {
+        "player": "{{name}}님이 대화에 참가했어요",
+        "spectator": "{{name}}님이 관전자로 자리를 옮겼어요"
+      },
+      "turnFailedNeutral": "{{name}}의 응답이 실패했어요",
+      "turnFailedNeutralUnknown": "AI 응답 하나가 실패했어요"
     },
     "pane": {
       "memberPanel": "참여자 및 합의 상태",
@@ -197,6 +214,7 @@
       "button": "넘기기",
       "buttonLog": "[넘기기]",
       "buttonTitle": "글 없이 AI들에게 대화를 넘깁니다",
+      "disabledByAutoRun": "자동 진행 중에는 넘기기를 쓸 수 없어요",
       "errors": {
         "failed": "넘기지 못했습니다. ({{reason}})",
         "gameInProgress": "게임이 진행 중이라 넘길 수 없습니다.",
@@ -270,7 +288,9 @@
         "fromProposal": "{{name}}의 제안",
         "generic": "투표를 열지 못했어요",
         "participate": "나도 투표에 참여하기",
+        "participateDisabledSpectator": "관전 중에는 투표에 참여할 수 없어요",
         "participateHelp": "참여하지 않으면 AI 들의 투표를 지켜봅니다. 내 표와 이유는 결과를 보내기 전까지 어떤 AI 에게도 보이지 않습니다.",
+        "pausesAutoRun": "투표를 열면 자동 진행이 멈춰요",
         "questionCount": "{{length}} / {{max}}",
         "questionLabel": "질문",
         "questionPlaceholder": "AI 들이 찬성·반대·보류로 답할 수 있는 질문",

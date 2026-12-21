@@ -30,7 +30,13 @@ export function renderMessageList(
       case 'date':
         return <DateSeparator key={row.key} label={longDateLabel(row.timestamp, language)} />;
       case 'notice':
-        return <SystemMessage key={row.key} message={row.message} />;
+        return (
+          <SystemMessage
+            key={row.key}
+            message={row.message}
+            speakerName={speakers.get(row.message.authorId)?.name ?? null}
+          />
+        );
       case 'message':
         return <Message key={row.key} message={row.message} groupStart={row.groupStart}
           speaker={speakers.get(row.message.authorId) ?? null} whisperReply={whisperReply} />;

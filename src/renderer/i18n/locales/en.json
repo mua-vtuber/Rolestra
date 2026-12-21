@@ -122,6 +122,8 @@
       },
       "send": "Send",
       "sendLog": "[send]",
+      "spectatorDisabled": "You cannot send messages while spectating.",
+      "switchToPlayer": "Switch to player",
       "whisperChipRemove": "Remove whisper recipient",
       "whisperMode": "Whisper: {{name}}",
       "whisperNoMatch": "No participant matches, so this cannot be sent. Pick one from the list or remove the leading @.",
@@ -178,16 +180,31 @@
       "setNickname": "Set my name"
     },
     "narration": {
+      "placeholder": "Describe a scene or situation, e.g. The power suddenly goes out.",
+      "queued": "This will apply on the next round.",
       "rejected": {
         "game_in_progress": "Cannot post narration while a game is in progress.",
         "narration_invalid": "Narration text is empty, too long, or contains unsupported characters.",
         "room_archived": "Cannot post narration in an archived room.",
         "room_not_found": "Could not find this chat room.",
         "seat_not_allowed": "Only spectators can post narration."
-      }
+      },
+      "submit": "Post"
     },
     "notice": {
-      "memberInvited": "{{name}} was invited."
+      "autoRunStopped": {
+        "all_silent": "Stopped because everyone stayed silent.",
+        "limit_reached": "Finished all {{rounds}} rounds.",
+        "round_failed": "Stopped because a turn failed."
+      },
+      "memberInvited": "{{name}} was invited.",
+      "narration": "[Narration] {{text}}",
+      "seatChanged": {
+        "player": "{{name}} joined the conversation.",
+        "spectator": "{{name}} switched to spectator."
+      },
+      "turnFailedNeutral": "{{name}}'s response failed.",
+      "turnFailedNeutralUnknown": "An AI response failed."
     },
     "pane": {
       "memberPanel": "Participants and consensus",
@@ -197,6 +214,7 @@
       "button": "Pass",
       "buttonLog": "[pass]",
       "buttonTitle": "Let the AIs continue without writing anything",
+      "disabledByAutoRun": "Pass is unavailable while auto progression is running.",
       "errors": {
         "failed": "Could not pass. ({{reason}})",
         "gameInProgress": "You can't pass while a game is in progress.",
@@ -270,7 +288,9 @@
         "fromProposal": "{{name}}'s proposal",
         "generic": "Could not open the vote.",
         "participate": "I take part in the vote too",
+        "participateDisabledSpectator": "Spectators cannot take part in a vote.",
         "participateHelp": "If you do not take part, you watch the AIs vote. Your ballot and reason are not shown to any AI until you send the result.",
+        "pausesAutoRun": "Opening a vote pauses auto progression.",
         "questionCount": "{{length}} / {{max}}",
         "questionLabel": "Question",
         "questionPlaceholder": "A question the AIs can answer with agree, oppose or abstain",

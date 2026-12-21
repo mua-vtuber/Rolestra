@@ -10,12 +10,14 @@ import { clsx } from 'clsx';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useUserDisplayName } from '../../hooks/use-user-display-name';
 import { useTheme } from '../../theme/use-theme';
-import { chatNoticeText, isQuietChatNotice } from './chat-notice';
+import { chatNoticeText, isNarrationNotice, isQuietChatNotice } from './chat-notice';
 import type { Message as ChannelMessage } from '../../../shared/message-types';
 
 export interface SystemMessageProps {
   message: ChannelMessage;
+  speakerName?: string | null;
   className?: string;
 }
 
@@ -33,10 +35,14 @@ const LOG_NOTICE_MARK = '*';
  * i18n template here so the human-readable string lives in the locale
  * bundles, not the DB.
  */
-function useDisplayContent(message: ChannelMessage): string {
+function useDisplayContent(message: ChannelMessage, speakerName: string | null): string {
   const { t } = useTranslation();
+  const userName = useUserDisplayName();
   const meta = message.meta;
-  const noticeText = chatNoticeText(t, message);
+  const noticeText = chatNoticeText(t, message, {
+    userName: userName.status === 'ready' ? userName.modelName : null,
+    speakerName,
+  });
   if (noticeText !== null) return noticeText;
   if (
     meta !== null &&
@@ -58,23 +64,35 @@ function useDisplayContent(message: ChannelMessage): string {
 
 export function SystemMessage({
   message,
+  speakerName = null,
   className,
 }: SystemMessageProps): ReactElement {
   const { themeKey, token } = useTheme();
-  const displayContent = useDisplayContent(message);
+  const displayContent = useDisplayContent(message, speakerName);
   // W4: a chosen silence (or the user's pass) is not an error — it reads as a faint aside.
-  const quiet = isQuietChatNotice(message);
+  const narration = isNarrationNotice(message);
+  const quiet = !narration && isQuietChatNotice(message);
 
   const rootAttrs = {
     'data-testid': 'system-message',
     'data-theme-variant': themeKey,
     'data-message-id': message.id,
-    'data-tone': quiet ? 'quiet' : 'normal',
+    'data-tone': narration ? 'narration' : quiet ? 'quiet' : 'normal',
   } as const;
 
   if (token.messageLayout === 'log') {
     return (
-      <div {...rootAttrs} className={clsx('text-meta text-fg-muted', quiet && 'opacity-80', className)}>
+      <div
+        {...rootAttrs}
+        className={clsx(
+          'text-meta',
+          narration
+            ? 'text-narration-fg [font-style:var(--font-style-narration)]'
+            : 'text-fg-muted',
+          quiet && 'opacity-80',
+          className,
+        )}
+      >
         <span data-testid="system-message-body" data-shape="log-star">
           {`${LOG_NOTICE_MARK} ${displayContent.replace(LEADING_EMOJI_RE, '')}`}
         </span>
@@ -85,8 +103,12 @@ export function SystemMessage({
   return (
     <div {...rootAttrs} className={clsx('mb-0.5 mt-2.5 flex justify-center', className)}>
       <span data-testid="system-message-body" data-shape="band"
-        className={clsx('inline-block bg-notice-bg px-3 py-1 text-meta [clip-path:var(--clip-control)]',
-          quiet ? 'text-notice-fg' : 'text-fg')}>
+        className={clsx(
+          'inline-block px-3 py-1 text-meta [clip-path:var(--clip-control)]',
+          narration
+            ? 'bg-narration-bg text-narration-fg [font-style:var(--font-style-narration)]'
+            : clsx('bg-notice-bg', quiet ? 'text-notice-fg' : 'text-fg'),
+        )}>
         {displayContent}
       </span>
     </div>
