@@ -22,7 +22,8 @@ applyDevUserDataOverride(app);
 // 반환한다. package.json 의 npm 식별자도 productName 과 일치한다.
 app.setName('Rolestra');
 
-let chatResponder: ReturnType<typeof wireChatMessageFlows> | null = null;
+let chatResponder: ReturnType<typeof wireChatMessageFlows>['responder'] | null = null;
+let autoRoundRunner: ReturnType<typeof wireChatMessageFlows>['autoRoundRunner'] | null = null;
 let chatVoteService: ReturnType<typeof createChatServices>['chatVoteService'] | null = null;
 let shutdownStarted = false;
 let shutdownComplete = false;
@@ -38,10 +39,11 @@ app.whenReady().then(async () => {
 
     const services = createChatServices(arenaRoot, chatCliInstructionsDir, restoreReport);
     chatVoteService = services.chatVoteService;
-    const responder = wireChatMessageFlows(services);
-    chatResponder = responder;
-    const streamBridge = createChatStreamBridge(services, responder);
-    wireChatAccessors(services, logger, streamBridge, responder);
+    const flows = wireChatMessageFlows(services);
+    chatResponder = flows.responder;
+    autoRoundRunner = flows.autoRoundRunner;
+    const streamBridge = createChatStreamBridge(services, flows.responder, flows.roundTrigger);
+    wireChatAccessors(services, logger, streamBridge, flows);
 
     // Register handlers after their chat accessors, before opening a window.
     registerIpcHandlers(services.channelService, services.chatVoteService, services.chatRoomService);
@@ -70,6 +72,7 @@ app.on('before-quit', (event) => {
   shutdownStarted = true;
   void (async () => {
     try {
+      autoRoundRunner?.shutdown();
       await Promise.allSettled([chatResponder?.shutdown(), chatVoteService?.shutdown()]);
       await providerRegistry.shutdownAll();
     } catch (error) {

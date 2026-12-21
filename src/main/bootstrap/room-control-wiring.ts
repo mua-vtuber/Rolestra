@@ -6,7 +6,15 @@
  * Calling any guard before binding throws a named error rather than silently
  * allowing the action.
  */
+import type Database from 'better-sqlite3';
+import { AutoRoundRunner } from '../channels/auto-round-runner';
+import { ChatAdvanceRoundService } from '../channels/chat-advance-round-service';
+import type { ChatWhisperRoundRepository } from '../channels/chat-whisper-round-repository';
+import type { RoomAutoResponder } from '../channels/room-auto-responder';
+import { RoomContextQueries } from '../channels/room-context-queries';
 import type { RoomInputGuards } from '../channels/room-input-guards';
+import { RoundTriggerRegistry } from '../channels/round-trigger';
+import type { ChatServices } from './chat-services';
 
 export interface LateBoundRoomInputGuards extends RoomInputGuards {
   bindGameOwner(assertNoGameOwner: (channelId: string) => void): void;
@@ -36,4 +44,70 @@ export function createLateBoundRoomInputGuards(
       seatGuards.assertUserCanVote(channelId);
     },
   };
+}
+
+export interface RoomControlRuntime {
+  roundTrigger: RoundTriggerRegistry;
+  autoRoundRunner: AutoRoundRunner;
+  advanceRoundService: ChatAdvanceRoundService;
+  roomContextQueries: RoomContextQueries;
+}
+
+/**
+ * Constructs `RoundTriggerRegistry`, `AutoRoundRunner`, `RoomContextQueries` and
+ * `ChatAdvanceRoundService`, and binds the late-bound `activityProbe` and
+ * `roomInputGuards` before IPC handlers register.
+ */
+export function wireRoomControlRuntime(
+  db: Database.Database,
+  services: ChatServices,
+  responder: RoomAutoResponder,
+  claims: Pick<ChatWhisperRoundRepository, 'claim'>,
+): RoomControlRuntime {
+  const autoRoundRunner = new AutoRoundRunner();
+  services.chatRoomService.on('closed', ({ channelId }: { channelId: string }) => {
+    autoRoundRunner.onRoomClosed(channelId);
+  });
+
+  if (services.activityProbe && services.chatVoteRepository) {
+    services.activityProbe.bind({
+      rounds: {
+        isRoundActive: (channelId) => responder.isRoundActive(channelId),
+        hasUserWhisperReplyRunning: (channelId) => responder.hasUserWhisperReplyRunning(channelId),
+      },
+      autoRun: {
+        autoRunState: (channelId) => autoRoundRunner.state(channelId).kind,
+      },
+      votes: {
+        hasRunningVote: (channelId) => services.chatVoteRepository.hasRunningVote(channelId),
+        hasPendingUserBallot: (channelId) => services.chatVoteRepository.hasPendingUserBallot(channelId),
+      },
+    });
+  }
+
+  const roundTrigger = new RoundTriggerRegistry({
+    seats: services.roomSeatService,
+    messages: services.messageService,
+    channels: services.channelService,
+    rooms: services.chatRoomService,
+    claims,
+    enqueuer: responder,
+    probe: services.activityProbe,
+    now: () => Date.now(),
+  });
+
+  services.roomInputGuards?.bindGameOwner((channelId) => roundTrigger.assertNoGameOwner(channelId));
+
+  const roomContextQueries = new RoomContextQueries(db);
+  const advanceRoundService = new ChatAdvanceRoundService({
+    rooms: services.chatRoomService,
+    seats: services.roomSeatService,
+    options: services.roomOptionsService,
+    trigger: roundTrigger,
+    probe: services.activityProbe,
+    context: roomContextQueries,
+    roundMembers: (channelId) => services.chatRoomService.listMembers(channelId).length,
+  });
+
+  return { roundTrigger, autoRoundRunner, advanceRoundService, roomContextQueries };
 }

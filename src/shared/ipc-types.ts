@@ -55,6 +55,7 @@ export const LIVE_IPC_CHANNELS = [
   "message:search",
   "chat:pass-turn",
   "chat:send-whisper",
+  "chat:advance-round",
   "chat:list-active-rounds",
   "vote:list",
   "vote:get",

@@ -62,6 +62,12 @@ export class RoomUserWhisperReplies {
     }
   }
 
+  /** True when `channelId` currently has any user-whisper reply call running. */
+  hasRunning(channelId: string): boolean {
+    const set = this.pendingByRoom.get(channelId);
+    return set !== undefined && set.size > 0;
+  }
+
   /** Every reply call still running, in every room. */
   pending(): Promise<void>[] {
     return [...this.pendingByRoom.values()].flatMap((set) => [...set]);

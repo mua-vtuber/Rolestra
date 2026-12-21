@@ -13,10 +13,12 @@ import {
   type StreamNotificationPayload,
   type StreamNotificationClickedPayload,
   type StreamNotificationPrefsChangedPayload,
+  type StreamRoomGameOwnerChangedPayload,
   type StreamRoomOptionsChangedPayload,
   type StreamRoomSeatChangedPayload,
   type StreamRoomViewerChangedPayload,
 } from '../../shared/stream-events';
+import { GAME_OWNER_CHANGED_EVENT, type RoundTriggerRegistry } from '../channels/round-trigger';
 import type { ScreenViewerResolver } from '../channels/screen-viewer';
 import { tryGetLogger } from '../log/logger-accessor';
 import {
@@ -42,6 +44,7 @@ export interface StreamBridgeServices {
   roomSeats?: EventEmitter;
   roomOptions?: EventEmitter;
   chatRooms?: EventEmitter;
+  roundTrigger?: Pick<RoundTriggerRegistry, 'on' | 'off'>;
   /**
    * The chat responder: its writing-indicator events become
    * `stream:chat-activity` (spec 2026-10-01 F5) and its round events
@@ -140,6 +143,12 @@ export class StreamBridge {
       this.emit({
         type: 'stream:room-viewer-changed',
         payload: payload as StreamRoomViewerChangedPayload,
+      });
+    });
+    services.roundTrigger?.on(GAME_OWNER_CHANGED_EVENT, (payload: unknown) => {
+      this.emit({
+        type: 'stream:room-game-owner-changed',
+        payload: payload as StreamRoomGameOwnerChangedPayload,
       });
     });
     const responder = services.chatResponder;

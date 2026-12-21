@@ -6,16 +6,23 @@ import { ChatSessionRepository } from '../channels/chat-session-repository';
 import { ChatWhisperRoundRepository } from '../channels/chat-whisper-round-repository';
 import { getDatabase } from '../database/connection';
 import { ChatVoteProposalFlow } from '../channels/chat-vote-proposal-flow';
+import type { RoundTriggerRegistry } from '../channels/round-trigger';
 import { reportInterruptedUserWhisperReplies } from '../channels/user-whisper-recovery';
 import { tryGetLogger } from '../log/logger-accessor';
 import { providerRegistry } from '../providers/registry';
 import { StreamBridge } from '../streams/stream-bridge';
 import type { ChatServices } from './chat-services';
+import { wireRoomControlRuntime, type RoomControlRuntime } from './room-control-wiring';
+
+export interface ChatMessageFlowRuntime extends RoomControlRuntime {
+  responder: RoomAutoResponder;
+}
 
 /** Subscribe only free chat channels. Archived project messages cannot start work. */
-export function wireChatMessageFlows(services: ChatServices): RoomAutoResponder {
+export function wireChatMessageFlows(services: ChatServices): ChatMessageFlowRuntime {
+  const db = getDatabase();
   const chatRoomService = services.chatRoomService;
-  const roundRepository = new ChatWhisperRoundRepository(getDatabase());
+  const roundRepository = new ChatWhisperRoundRepository(db);
   roundRepository.interruptRunning();
   // No reply call outlives the app: cut-off replies get their notice now (spec 2026-10-18 8-6).
   reportInterruptedUserWhisperReplies({
@@ -33,10 +40,12 @@ export function wireChatMessageFlows(services: ChatServices): RoomAutoResponder 
     userWhisperReplies: services.chatUserWhisperReplyRepository,
     readUserName: services.readModelUserName,
     cliSessionCoordinator: chatRoomService
-      ? new ChatSessionCoordinator(new ChatSessionRepository(getDatabase()), services.chatCliInstructionsDir)
+      ? new ChatSessionCoordinator(new ChatSessionRepository(db), services.chatCliInstructionsDir)
       : undefined,
   });
   chatRoomService?.on('closed', ({ channelId }: { channelId: string }) => responder.closeRoom(channelId));
+  const control = wireRoomControlRuntime(db, services, responder, roundRepository);
+  const { roundTrigger } = control;
   const proposalFlow = new ChatVoteProposalFlow({
     channelService: services.channelService,
     roomService: chatRoomService,
@@ -64,6 +73,8 @@ export function wireChatMessageFlows(services: ChatServices): RoomAutoResponder 
     try {
       const channel = services.channelService.get(message.channelId);
       if (!channel) return;
+      // While a game owns the room, chat rounds and vote proposals stay off (spec 2026-12-10 §1-5).
+      if (roundTrigger.getRoundTrigger(channel.id).owner.kind === 'game') return;
       // Only public user rows start rounds: a user whisper starts its own
       // reply call through UserWhisperService (spec 2026-10-18 8-2).
       if (
@@ -72,24 +83,12 @@ export function wireChatMessageFlows(services: ChatServices): RoomAutoResponder 
         message.role === 'user' &&
         chatRoomService?.get(channel.id)?.archivedAt === null
       ) {
-        if (roundRepository.claim(channel.id, message.id)) {
-          const sourceKind = isChatPassMessage(message)
-            ? 'pass'
-            : isChatVoteResultMessage(message)
-              ? 'vote_result'
-              : 'user_message';
-          void responder.enqueueRound(channel, message, sourceKind).catch((err: unknown) => {
-            tryGetLogger()?.error({
-              component: 'chat-auto-responder',
-              action: 'listener-error',
-              result: 'failure',
-              metadata: {
-                channelId: channel.id,
-                error: err instanceof Error ? err.message : String(err),
-              },
-            });
-          });
-        }
+        const sourceKind = isChatPassMessage(message)
+          ? 'pass'
+          : isChatVoteResultMessage(message)
+            ? 'vote_result'
+            : 'user_message';
+        roundTrigger.startRound(channel.id, { kind: sourceKind, messageId: message.id });
       }
       if (chatRoomService?.get(channel.id)?.archivedAt === null) {
         proposalFlow.onMessage(message);
@@ -107,10 +106,14 @@ export function wireChatMessageFlows(services: ChatServices): RoomAutoResponder 
       });
     }
   });
-  return responder;
+  return { responder, ...control };
 }
 
-export function createChatStreamBridge(services: ChatServices, responder: RoomAutoResponder): StreamBridge {
+export function createChatStreamBridge(
+  services: ChatServices,
+  responder: RoomAutoResponder,
+  roundTrigger?: Pick<RoundTriggerRegistry, 'on' | 'off'>,
+): StreamBridge {
   const bridge = new StreamBridge();
   bridge.connect({
     screenViewers: services.screenViewerResolver,
@@ -120,6 +123,7 @@ export function createChatStreamBridge(services: ChatServices, responder: RoomAu
     roomSeats: services.roomSeatService,
     roomOptions: services.roomOptionsService,
     chatRooms: services.chatRoomService,
+    roundTrigger,
     chatResponder: { source: responder, activityEvent: CHAT_ACTIVITY_EVENT, roundEvent: CHAT_ROUND_EVENT },
   });
   bridge.onOutbound((event) => {

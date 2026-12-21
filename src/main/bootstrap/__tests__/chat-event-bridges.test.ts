@@ -69,10 +69,25 @@ function roomServices(messages: EventEmitter, append: ReturnType<typeof vi.fn>,
     },
     chatRoomService: roomServiceFake(),
     screenViewerResolver: { resolveScreenViewer: () => ({ kind: 'observer' }) },
-    roomSeatService: new EventEmitter(),
-    roomOptionsService: new EventEmitter(),
+    activityProbe: {
+      bind: () => undefined,
+      isRoundActive: () => false,
+      hasUserWhisperReplyRunning: () => false,
+      autoRunState: () => 'idle',
+      hasRunningVote: () => false,
+      hasPendingUserBallot: () => false,
+    },
     messageService: Object.assign(messages, {
-      append, listByChannel: () => [userMessage('room')],
+      append,
+      get: (id: string) => (id === 'message-1' ? userMessage('room') : null),
+      listByChannel: () => [userMessage('room')],
+    }),
+    roomSeatService: Object.assign(new EventEmitter(), {
+      assertUserCanSpeak: () => undefined,
+      getEffectiveSeat: () => 'player',
+    }),
+    roomOptionsService: Object.assign(new EventEmitter(), {
+      getOptions: () => ({ whisperVisibility: 'visible', progressionMode: 'manual' }),
     }),
     memberProfileService: Object.assign(new EventEmitter(), {
       getProfile: () => ({ characterSheet: 'Role: friend\nPersonality: warm\nExpertise: chat' }),
@@ -92,8 +107,8 @@ describe('active chat event wiring', () => {
     const messages = new EventEmitter();
     const append = vi.fn();
     const services = roomServices(messages, append);
-    const responder = wireChatMessageFlows(services);
-    createChatStreamBridge(services, responder);
+    const { responder, roundTrigger } = wireChatMessageFlows(services);
+    createChatStreamBridge(services, responder, roundTrigger);
 
     services.messageService.emit('message', { ...userMessage('room'), visibility: 'whisper',
       whisper: { recipientId: 'bot', recipientKind: 'member', senderName: 'user', recipientName: 'Bot',
@@ -139,10 +154,25 @@ describe('active chat event wiring', () => {
       },
         chatRoomService: roomServiceFake(),
     screenViewerResolver: { resolveScreenViewer: () => ({ kind: 'observer' }) },
-    roomSeatService: new EventEmitter(),
-    roomOptionsService: new EventEmitter(),
+    activityProbe: {
+      bind: () => undefined,
+      isRoundActive: () => false,
+      hasUserWhisperReplyRunning: () => false,
+      autoRunState: () => 'idle',
+      hasRunningVote: () => false,
+      hasPendingUserBallot: () => false,
+    },
       messageService: Object.assign(messages, {
-        append, listByChannel: () => [userMessage('room')],
+        append,
+        get: (id: string) => (id === 'message-1' ? userMessage('room') : null),
+        listByChannel: () => [userMessage('room')],
+      }),
+      roomSeatService: Object.assign(new EventEmitter(), {
+        assertUserCanSpeak: () => undefined,
+        getEffectiveSeat: () => 'player',
+      }),
+      roomOptionsService: Object.assign(new EventEmitter(), {
+        getOptions: () => ({ whisperVisibility: 'visible', progressionMode: 'manual' }),
       }),
       memberProfileService: Object.assign(new EventEmitter(), {
         getProfile: () => ({ characterSheet: 'Role: friend\nPersonality: warm\nExpertise: chat' }),
@@ -153,8 +183,8 @@ describe('active chat event wiring', () => {
       arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
       readModelUserName: () => MODEL_USER_DEFAULT_NAME,
   } as unknown as ChatServices;
-    const responder = wireChatMessageFlows(services);
-    createChatStreamBridge(services, responder);
+    const { responder, roundTrigger } = wireChatMessageFlows(services);
+    createChatStreamBridge(services, responder, roundTrigger);
     services.messageService.emit('message', userMessage('room'));
     await vi.waitFor(() => expect(append).toHaveBeenCalledOnce());
     expect(append.mock.calls[0]?.[0]).toMatchObject({
@@ -201,10 +231,25 @@ describe('active chat event wiring', () => {
       },
         chatRoomService: roomServiceFake(),
     screenViewerResolver: { resolveScreenViewer: () => ({ kind: 'observer' }) },
-    roomSeatService: new EventEmitter(),
-    roomOptionsService: new EventEmitter(),
+    activityProbe: {
+      bind: () => undefined,
+      isRoundActive: () => false,
+      hasUserWhisperReplyRunning: () => false,
+      autoRunState: () => 'idle',
+      hasRunningVote: () => false,
+      hasPendingUserBallot: () => false,
+    },
       messageService: Object.assign(messages, {
-        append, listByChannel: () => [userMessage('room')],
+        append,
+        get: (id: string) => (id === 'message-1' ? userMessage('room') : null),
+        listByChannel: () => [userMessage('room')],
+      }),
+      roomSeatService: Object.assign(new EventEmitter(), {
+        assertUserCanSpeak: () => undefined,
+        getEffectiveSeat: () => 'player',
+      }),
+      roomOptionsService: Object.assign(new EventEmitter(), {
+        getOptions: () => ({ whisperVisibility: 'visible', progressionMode: 'manual' }),
       }),
       memberProfileService: Object.assign(new EventEmitter(), {
         getProfile: () => ({ characterSheet: 'Role: friend\nPersonality: warm\nExpertise: chat' }),
@@ -215,8 +260,8 @@ describe('active chat event wiring', () => {
       arenaRoot: { consensusPath: () => 'C:/arena/consensus' },
       readModelUserName: () => MODEL_USER_DEFAULT_NAME,
   } as unknown as ChatServices;
-    const responder = wireChatMessageFlows(services);
-    createChatStreamBridge(services, responder);
+    const { responder, roundTrigger } = wireChatMessageFlows(services);
+    createChatStreamBridge(services, responder, roundTrigger);
 
     // Must not throw out of emit() — the chat-flow listener catches its
     // own failure internally.
@@ -232,6 +277,36 @@ describe('active chat event wiring', () => {
     );
     // The chat-flow listener bailed before calling the auto-responder.
     expect(append).not.toHaveBeenCalled();
+  });
+
+  it('bridge skips rounds and vote proposals for a game-owned room (spec 2026-12-10 §1-5)', async () => {
+    mocks.send.mockClear();
+    mocks.streamCompletion.mockClear();
+    const messages = new EventEmitter();
+    const append = vi.fn();
+    const services = roomServices(messages, append);
+    const { responder, roundTrigger } = wireChatMessageFlows(services);
+    createChatStreamBridge(services, responder, roundTrigger);
+
+    roundTrigger.registerGameTrigger('room', {
+      owner: { kind: 'game', game: 'mafia', gameId: 'g1' },
+      acceptUserMessage: () => userMessage('room'),
+      endForArchive: () => undefined,
+    });
+    services.messageService.emit('message', userMessage('room'));
+    services.messageService.emit('message', {
+      ...userMessage('room'),
+      id: 'ai-prop',
+      authorId: 'bot',
+      authorKind: 'member',
+      role: 'assistant',
+      content: 'Should we start? [##Start the game?]',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(mocks.streamCompletion).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
+    expect(services.chatVoteProposalRepository.insertOpen).not.toHaveBeenCalled();
   });
 
 });

@@ -2,10 +2,18 @@ import type { IpcRequest, IpcResponse } from '../../../shared/ipc-types';
 import type { ChatRoomInviteService } from '../../channels/chat-room-invite-service';
 import type { ChatRoomService } from '../../channels/chat-room-service';
 import type { DefaultRoomService } from '../../channels/default-room-service';
+import type { RoundTriggerRegistry } from '../../channels/round-trigger';
 
 let accessor: (() => ChatRoomService) | null = null;
 let inviteAccessor: (() => ChatRoomInviteService) | null = null;
 let defaultRoomAccessor: (() => DefaultRoomService) | null = null;
+let archiveRoundTriggerAccessor: (() => Pick<RoundTriggerRegistry, 'endGameForArchive'>) | null = null;
+
+export function setRoomArchiveRoundTriggerAccessor(
+  fn: () => Pick<RoundTriggerRegistry, 'endGameForArchive'>,
+): void {
+  archiveRoundTriggerAccessor = fn;
+}
 
 export function setChatRoomServiceAccessor(fn: () => ChatRoomService): void {
   accessor = fn;
@@ -29,6 +37,10 @@ export function handleRoomList(): IpcResponse<'room:list'> {
 }
 
 export function handleRoomArchive(data: IpcRequest<'room:archive'>): IpcResponse<'room:archive'> {
+  if (!archiveRoundTriggerAccessor) {
+    throw new Error('room handler: archive round trigger not initialized');
+  }
+  archiveRoundTriggerAccessor().endGameForArchive(data.channelId);
   return { room: getChatRoomService().archive(data.channelId) };
 }
 

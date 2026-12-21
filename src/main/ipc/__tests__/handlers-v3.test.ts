@@ -3,7 +3,8 @@ import { ZodError } from 'zod';
 import { v3ChannelSchemas } from '../../../shared/ipc-schemas';
 import {
   handleMessageAppend, handleMessageListByChannel,
-  handleMessageSearch, setMessageServiceAccessor, setScreenViewerResolverAccessor,
+  handleMessageSearch, setMessageServiceAccessor,
+  setRoundTriggerRegistryAccessor, setScreenViewerResolverAccessor,
 } from '../handlers/message-handler';
 import {
   handleMemberList, handleMemberGetProfile, handleMemberUpdateProfile,
@@ -30,6 +31,22 @@ describe('message handlers', () => {
       searchWithContext: vi.fn().mockReturnValue([]),
     };
     setMessageServiceAccessor(() => svc as never);
+    setRoundTriggerRegistryAccessor(() => ({
+      getRoundTrigger: () => ({
+        owner: { kind: 'chat' as const },
+        acceptUserMessage: (channelId: string, _holder: unknown, input: { content: string; mentions?: string[] }) =>
+          (svc.append as unknown as (row: Record<string, unknown>) => never)({
+            channelId,
+            meetingId: null,
+            authorId: 'user',
+            authorKind: 'user',
+            role: 'user',
+            content: input.content,
+            meta: input.mentions && input.mentions.length > 0 ? { mentions: input.mentions } : null,
+          }),
+        startRound: () => ({ sourceMessageId: 'msg' }),
+      }),
+    }));
     setScreenViewerResolverAccessor(() => ({
       resolveScreenViewer: () => ({ kind: 'observer' }),
       resolveScreenViewers: () => new Map(),

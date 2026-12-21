@@ -242,6 +242,11 @@ export class RoomAutoResponder extends EventEmitter implements RoomRoundControl,
     return this.userWhisperReplies.whenSettled(channelId);
   }
 
+  /** True while `channelId` has any user-whisper reply call running (for `RoomActivityProbe`). */
+  hasUserWhisperReplyRunning(channelId: string): boolean {
+    return this.userWhisperReplies.hasRunning(channelId);
+  }
+
   private async handleNow(
     source: ChannelMessage,
     channel: Channel,

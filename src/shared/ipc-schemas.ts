@@ -255,6 +255,7 @@ export const v3ChannelSchemas = {
     recipientProviderId: z.string().min(1).max(128),
     content: z.string().max(CHAT_USER_MESSAGE_MAX_CHARS).refine((value) => value.trim().length > 0),
   }),
+  'chat:advance-round': z.strictObject({ channelId: z.string().min(1).max(128) }),
   'chat:list-active-rounds': z.undefined(),
   ...voteChannelSchemas,
   'member:list': z.undefined(),

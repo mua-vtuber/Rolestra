@@ -118,6 +118,14 @@ export type ChatIpcChannelMap = {
     response: { message: Message };
   };
   /**
+   * Spectator manual round advance (spec 2026-12-10 §1-3, §6-1).
+   * Stores a hidden `round_advanced` system row and starts one round.
+   */
+  'chat:advance-round': {
+    request: { channelId: string };
+    response: { sourceMessageId: string };
+  };
+  /**
    * Channels with a round running or waiting right now (QA M1): the state
    * `stream:chat-round` last reported. A reloaded renderer starts from it.
    */

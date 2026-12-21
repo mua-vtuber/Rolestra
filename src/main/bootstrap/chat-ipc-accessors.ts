@@ -6,16 +6,26 @@ import {
   setAvatarStoreAccessor,
   setMemberProfileServiceAccessor,
 } from '../ipc/handlers/member-handler';
-import { setMessageServiceAccessor, setScreenViewerResolverAccessor } from '../ipc/handlers/message-handler';
+import {
+  setMessageServiceAccessor,
+  setRoundTriggerRegistryAccessor,
+  setScreenViewerResolverAccessor,
+} from '../ipc/handlers/message-handler';
+import { setChatAdvanceRoundServiceAccessor } from '../ipc/handlers/room-control-handler';
 import { setChatPassServiceAccessor } from '../ipc/handlers/chat-pass-handler';
 import { setChatRoundStateAccessor } from '../ipc/handlers/chat-round-handler';
 import { setUserWhisperServiceAccessor } from '../ipc/handlers/chat-user-whisper-handler';
 import { ChatPassService } from '../channels/chat-pass-service';
 import { UserWhisperService } from '../channels/user-whisper-service';
 import { providerRegistry } from '../providers/registry';
+import type { ChatAdvanceRoundService } from '../channels/chat-advance-round-service';
 import type { RoomAutoResponder } from '../channels/room-auto-responder';
+import type { RoundTriggerRegistry } from '../channels/round-trigger';
 import {
-  setChatRoomInviteServiceAccessor, setChatRoomServiceAccessor, setDefaultRoomServiceAccessor,
+  setChatRoomInviteServiceAccessor,
+  setChatRoomServiceAccessor,
+  setDefaultRoomServiceAccessor,
+  setRoomArchiveRoundTriggerAccessor,
 } from '../ipc/handlers/room-handler';
 import { setNotificationServiceAccessor } from '../ipc/handlers/notification-handler';
 import { setProviderRestoreReportAccessor } from '../ipc/handlers/provider-handler';
@@ -26,12 +36,19 @@ import type { StreamBridge } from '../streams/stream-bridge';
 import type { createLogger } from '../log/structured-logger';
 import type { ChatServices } from './chat-services';
 
+export interface ChatAccessorsRuntime {
+  responder: Pick<RoomAutoResponder, 'hasActiveRound' | 'activeRoundChannelIds' | 'replyToUserWhisper'>;
+  roundTrigger: RoundTriggerRegistry;
+  advanceRoundService: ChatAdvanceRoundService;
+}
+
 export function wireChatAccessors(
   services: ChatServices,
   logger: ReturnType<typeof createLogger>,
   streamBridge: StreamBridge,
-  responder: Pick<RoomAutoResponder, 'hasActiveRound' | 'activeRoundChannelIds' | 'replyToUserWhisper'>,
+  runtime: ChatAccessorsRuntime,
 ): void {
+  const { responder, roundTrigger, advanceRoundService } = runtime;
   const userWhisperService = new UserWhisperService({
     channels: services.channelService, rooms: services.chatRoomService,
     providerLookup: providerRegistry, messages: services.messageService,
@@ -47,6 +64,9 @@ export function wireChatAccessors(
   setChannelMemberServiceAccessor(() => services.memberProfileService);
   setMessageServiceAccessor(() => services.messageService);
   setScreenViewerResolverAccessor(() => services.screenViewerResolver);
+  setRoundTriggerRegistryAccessor(() => roundTrigger);
+  setRoomArchiveRoundTriggerAccessor(() => roundTrigger);
+  setChatAdvanceRoundServiceAccessor(() => advanceRoundService);
   setChatPassServiceAccessor(() => chatPassService);
   setUserWhisperServiceAccessor(() => userWhisperService);
   setChatRoundStateAccessor(() => responder);

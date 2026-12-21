@@ -215,6 +215,16 @@ export function messageAudienceSql(
   };
 }
 
+/**
+ * SQL predicate for any public row visible to models (used by
+ * `RoomContextQueries.hasModelVisibleRow` for `round_no_context` and
+ * `room:get-auto-run.hasModelContext`, spec 2026-12-10 §1-2, §6-1).
+ * Automatically tracks `storedSystemRowSql` as model-visible system codes grow.
+ */
+export function modelVisibleRowSql(alias: string): string {
+  return `(${alias}.visibility = 'public' AND NOT ${storedSystemRowSql(alias)})`;
+}
+
 /** Build the same SQL policy for paging, search, summaries and CLI recovery. */
 export function messageVisibilitySql(
   alias: string,
