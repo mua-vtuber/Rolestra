@@ -16,13 +16,13 @@ import {
   mkProvider,
 } from './room-auto-responder-fixtures';
 import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
-import { userNameHintLine } from '../chat-whisper-output';
+import { turnPresenceLines } from '../chat-whisper-output';
 
-/** Every room API call ends with the room turn hint and the user-name line (spec 2026-10-22 6-3). */
+/** Every room API call ends with the room turn hint and seat presence lines (spec 2026-12-10 §5-4). */
 function expectRoomHint(message: { role: string; content: string } | undefined): void {
   expect(message?.role).toBe('system');
   expect(message?.content.startsWith('Room turn:')).toBe(true);
-  expect(message?.content.endsWith(`\n${userNameHintLine(MODEL_USER_DEFAULT_NAME)}`)).toBe(true);
+  expect(message?.content.endsWith(`\n${turnPresenceLines('player', MODEL_USER_DEFAULT_NAME).join('\n')}`)).toBe(true);
 }
 
 function historyRow(id: string, authorId: string, content: string, createdAt: number,
@@ -52,6 +52,7 @@ describe('RoomAutoResponder', () => {
       roomService: service,
       userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
       readUserName: () => MODEL_USER_DEFAULT_NAME,
+      readUserSeat: () => 'player',
     } as unknown as RoomAutoResponderDeps);
   }
 

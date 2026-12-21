@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   chatErrorCodeFor, InvalidChatOutputError, isEmptyChatOutput, parsePrivateReplyOutput, parseRoomTurnOutput,
-  privateReplyHint, roomOutputPersona, roomTurnHint, unwrapSingleJsonFence,
+  PLAYER_WHISPER_SENTENCE, privateReplyHint, roomOutputPersona, roomTurnHint, turnPresenceLines, unwrapSingleJsonFence,
   toModelInputMessage, userWhisperReplyHint, whisperThreadReplyHint, userNameHintLine, userRenamedModelLine,
   memberJoinedModelLine,
 } from '../chat-whisper-output';
@@ -117,7 +117,7 @@ describe('parsePrivateReplyOutput', () => {
 
 describe('room prompts', () => {
   it('lists every eligible recipient in the turn hint and keeps both output shapes in one persona', () => {
-    const hint = roomTurnHint([{ id: 'bob', name: 'Bob' }, { id: 'carol', name: 'Carol' }]);
+    const hint = roomTurnHint('player', [{ id: 'bob', name: 'Bob' }, { id: 'carol', name: 'Carol' }]);
     expect(hint).toContain('[{"id":"bob","name":"Bob"},{"id":"carol","name":"Carol"}]');
     expect(hint).toContain('{"public":null,"whispers":[]}');
     expect(privateReplyHint('Alice')).toContain('Private reply to "Alice"');
@@ -131,24 +131,24 @@ describe('room prompts', () => {
 
   it('tells every hint to output only the raw JSON object (W8)', () => {
     const noFenceLine = 'Output only the raw JSON object: no code fence and no text before or after it.';
-    expect(roomTurnHint([{ id: 'bob', name: 'Bob' }])).toContain(noFenceLine);
+    expect(roomTurnHint('player', [{ id: 'bob', name: 'Bob' }])).toContain(noFenceLine);
     expect(privateReplyHint('Alice')).toContain(noFenceLine);
     expect(whisperThreadReplyHint('Alice')).toContain(noFenceLine);
     expect(userWhisperReplyHint()).toContain(noFenceLine);
   });
 
-  it('says a whisper is private between its two participants, the user included (spec 2026-10-18 8-5-5)', () => {
+  it('keeps the private-content rule in persona and moves the user whisper sentence to player presence lines', () => {
     const persona = roomOutputPersona('Base persona');
-    expect(persona).toContain('A whisper is private between its two participants (the user can be one of them); ' +
-      'the human user sees every message. Never repeat private content in a public message.');
+    expect(persona).toContain('Never repeat private content in a public message.');
     expect(persona).not.toContain('Whispers are visible only to their two AI participants and the human observer.');
+    expect(turnPresenceLines('player', 'User')).toContain(PLAYER_WHISPER_SENTENCE);
   });
 
   it('teaches the vote proposal syntax on the regular room turn only (spec 2026-10-21 unified-vote §7)', () => {
     const cardLine = 'To suggest that the user hold a vote, put a yes-or-no question inside [##question] in your public message; ' +
       'the user decides whether to open it. Do not use it for ordinary talk, never in a whisper, and never put "]" inside it.';
-    expect(roomTurnHint([{ id: 'bob', name: 'Bob' }])).toContain(cardLine);
-    expect(roomTurnHint([{ id: 'bob', name: 'Bob' }], 'pass')).toContain(cardLine);
+    expect(roomTurnHint('player', [{ id: 'bob', name: 'Bob' }])).toContain(cardLine);
+    expect(roomTurnHint('player', [{ id: 'bob', name: 'Bob' }], 'pass')).toContain(cardLine);
     for (const hint of [privateReplyHint('Alice'), whisperThreadReplyHint('Alice'), userWhisperReplyHint(),
       roomOutputPersona('Base persona')]) {
       expect(hint).not.toContain('[##');
@@ -179,7 +179,7 @@ describe('silence guidance (spec 2026-10-01 F4)', () => {
   });
 
   it('reminds every room turn that silence is fine unless there is something new to add', () => {
-    expect(roomTurnHint([{ id: 'bob', name: 'Bob' }]))
+    expect(roomTurnHint('player', [{ id: 'bob', name: 'Bob' }]))
       .toContain('Stay silent unless you have something new to add.');
   });
 

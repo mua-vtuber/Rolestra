@@ -142,11 +142,13 @@ describe('room CLI session fingerprint (spec 2026-10-21 unified-vote §7)', () =
     rt.script('c1', publicReply('one'));
     rt.script('c2', publicReply('two'));
     await rt.sendUser(room, 'hello');
-    // Captured from the code before this change (`d7c7d45`) with the same room.
+    // Updated once for spec 2026-12-10 §5-4 (moving the user whisper sentence
+    // from `roomOutputPersona` to per-turn `turnPresenceLines`); seat changes
+    // and vote hints stay outside the fingerprint.
     expect(rt.db.prepare('SELECT provider_id, context_fingerprint FROM cli_chat_sessions ORDER BY provider_id').all())
       .toEqual([
-        { provider_id: 'c1', context_fingerprint: 'e0534207f15a8cdbb6856c8b6bc90108cce8d8df6569e52580fe243b51932300' },
-        { provider_id: 'c2', context_fingerprint: 'e49fb499bd5138d0a31a73edb0c6c42970768b7f584dc465d483556630a212fc' },
+        { provider_id: 'c1', context_fingerprint: 'eb011438055ca78a1df5e58fc404622d319ae360ed9efc16f0593a9ab0269b11' },
+        { provider_id: 'c2', context_fingerprint: 'acfa945bfd0b4a0761f2566dbe03fbc88615af114beb93972b4e05d2ec149265' },
       ]);
   });
 });

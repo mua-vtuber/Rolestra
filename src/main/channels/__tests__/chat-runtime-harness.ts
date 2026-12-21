@@ -8,6 +8,7 @@ import type { Channel } from '../../../shared/channel-types';
 import type { ChatRoomMember } from '../../../shared/chat-room-types';
 import type { Message } from '../../../shared/message-types';
 import type { StreamChatActivityPayload, StreamChatRoundPayload } from '../../../shared/stream-events';
+import { USER_SEAT_HOLDER } from '../../../shared/room-seat-types';
 import type { MemberProfile } from '../../../shared/member-profile-types';
 import type { BaseProvider } from '../../providers/provider-interface';
 import { asAbsolutePath } from '../../../shared/absolute-path';
@@ -118,6 +119,7 @@ export interface ChatRuntime {
   db: Database.Database;
   channels: ChannelService;
   rooms: ChatRoomService;
+  seats: RoomSeatService;
   messages: MessageService;
   /** The send service the app's `chat:send-whisper` uses (spec 2026-10-18 8-2). */
   whispers: UserWhisperService;
@@ -297,6 +299,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
       consensusPath: () => 'C:/chat-consensus',
       roomService: rooms, roundRepository, cliSessionCoordinator: coordinator, userWhisperReplies: userReplies,
       readUserName,
+      readUserSeat: (channelId) => roomSeats.getEffectiveSeat(channelId, USER_SEAT_HOLDER),
     });
     responder.on(CHAT_ACTIVITY_EVENT, (event: StreamChatActivityPayload) => {
       activity.push(event);
@@ -329,7 +332,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   });
 
   return {
-    db, channels, rooms, messages, whispers, providers, calls, cooldowns, observer, activity, userReplies,
+    db, channels, rooms, seats: roomSeats, messages, whispers, providers, calls, cooldowns, observer, activity, userReplies,
     setUserNickname(value: unknown): void { settings.userNickname = value; },
     readUserName,
     timeline: (channelId: string) => events.filter((event) => event.channelId === channelId).map((event) => event.step),

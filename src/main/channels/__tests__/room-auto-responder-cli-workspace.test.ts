@@ -63,6 +63,7 @@ describe('RoomAutoResponder — CLI workspace (R12-X T4)', () => {
       cliSessionCoordinator,
       userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
       readUserName: () => MODEL_USER_DEFAULT_NAME,
+      readUserSeat: () => 'player',
     } as unknown as RoomAutoResponderDeps);
   }
 

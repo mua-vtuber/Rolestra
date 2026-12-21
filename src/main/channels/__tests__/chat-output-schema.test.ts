@@ -49,7 +49,7 @@ describe('room turn output schema (spec 2026-10-08 F2)', () => {
   });
 
   it('lists the recipients in the same order as the hint', () => {
-    const hint = roomTurnHint(RECIPIENTS);
+    const hint = roomTurnHint('player', RECIPIENTS);
     const list = hint.slice(hint.indexOf('at most once each: ') + 'at most once each: '.length);
     const listed = JSON.parse(list.slice(0, list.indexOf(']') + 1)) as Array<{ id: string }>;
     expect(spec.schema.properties?.whispers?.items?.properties?.recipientId?.enum)

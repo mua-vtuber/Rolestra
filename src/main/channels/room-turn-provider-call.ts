@@ -18,7 +18,7 @@ import { CliProvider } from '../providers/cli/cli-provider';
 import { isCliProvider } from '../providers/cli/is-cli-provider';
 import { isSupportedChatCliCommand } from '../providers/factory';
 import type { BaseProvider } from '../providers/provider-interface';
-import { readTurnUserName, withUserNameHint } from '../user-profile/turn-user-name';
+import { readTurnUserName } from '../user-profile/turn-user-name';
 import type { ChatCallTracker, TrackedChatCall } from './chat-call-tracker';
 import { scopeForActivity } from './chat-error-meta';
 import { CHAT_HISTORY_LIMIT, CHAT_RESPONSE_TIMEOUT_MS } from './chat-limits';
@@ -26,7 +26,7 @@ import type { ChatRoomService } from './chat-room-service';
 import type { ChatSessionCoordinator } from './chat-session-coordinator';
 import {
   InvalidChatOutputError, collectChatOutput, isEmptyChatOutput,
-  roomOutputPersona, toModelInputMessage,
+  roomOutputPersona, toModelInputMessage, turnPresenceLines,
 } from './chat-whisper-output';
 import type { MessageService } from './message-service';
 import { participantAlias } from './participant-alias';
@@ -100,8 +100,8 @@ export class RoomTurnProviderCall {
       // Runtime rules join here, never the stored snapshot (spec 2026-10-01 F4-6).
       const persona = withChatRuntimeRules(roomOutputPersona(basePersona));
       const options = this.buildCompletionOptions(provider);
-      // The user-name line joins every turn kind's hint here, the one place (spec 2026-10-22 6-3).
-      const hint = withUserNameHint(turn.hint, turn.userName);
+      // Seat-aware presence lines join every turn kind's hint here, the one place (spec 2026-12-10 §5-4).
+      const hint = [turn.hint, ...turnPresenceLines(turn.userSeat, turn.userName)].join('\n');
       const persist = (raw: string): void => {
         this.deps.assertChannelActive(channel.id);
         if (!this.deps.providerLookup.get(providerId)) throw new Error('provider_unavailable');

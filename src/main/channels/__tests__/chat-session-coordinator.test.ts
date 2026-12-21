@@ -239,9 +239,9 @@ describe('ChatSessionCoordinator', () => {
     // 2026-10-18 rewrite of the whisper sentence must start fresh sessions.
     const current = roomOutputPersona('Frozen Alice');
     const previous = current.replace(
+      'Never repeat private content in a public message.',
       'A whisper is private between its two participants (the user can be one of them); ' +
-        'the human user sees every message. ',
-      'Whispers are visible only to their two AI participants and the human observer. ');
+        'the human user sees every message. Never repeat private content in a public message.');
     expect(previous).not.toBe(current);
     insert('first-user', 'room-a', 'user', 'user');
     await coordinator.respond({ ...turn('room-a'), persona: previous });

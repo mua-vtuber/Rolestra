@@ -15,6 +15,7 @@
 import type { Channel } from '../../shared/channel-types';
 import type { ChatRoomMember } from '../../shared/chat-room-types';
 import { USER_AUTHOR_LITERAL, type Message as ChannelMessage } from '../../shared/message-types';
+import type { RoomSeat } from '../../shared/room-seat-types';
 import type { ChatRoomService } from './chat-room-service';
 import type { ChatTurnCall } from './chat-room-turns';
 import type { ChatUserWhisperReplyRepository } from './chat-user-whisper-reply-repository';
@@ -49,6 +50,8 @@ export interface ChatUserWhisperTurnsDeps {
    * failure notice (`RoomAutoResponder.replyToUserWhisper`).
    */
   turnUserName(roomMembers: ChatRoomMember[] | null, providerId: string): string;
+  /** Reads the user's effective seat for this call (spec 2026-12-10 §5-4). */
+  readUserSeat(channelId: string): RoomSeat;
 }
 
 /** Thrown when a row that is not a user -> AI whisper of the room reaches the reply call. */
@@ -74,13 +77,14 @@ export class ChatUserWhisperTurns {
     const recipient = roomMembers.find((member) => member.providerId === providerId);
     if (!recipient) throw new WhisperRecipientUnavailableError();
     const speakerName = recipient.displayName;
+    const userSeat = this.deps.readUserSeat(channel.id);
     const userName = this.deps.turnUserName(roomMembers, providerId);
     // Every row that ends the call lands in one transaction with `finished` (F22).
     const finish = (): void => this.deps.userWhisperReplies.finish(whisper.id);
     // Filled by `consume`; an object so the flow after the await reads what the closure wrote.
     const decided: { outcome: 'replied' | 'declined' | null } = { outcome: null };
     const completed = await this.deps.callTurn({
-      channel, providerId, roomMembers, userName,
+      channel, providerId, roomMembers, userName, userSeat,
       // A live CLI session may already have read the whisper during a round
       // turn; the reply then runs from the hint alone (spec 8-3).
       requiresNewInput: false,

@@ -6,16 +6,15 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Channel } from '../../../shared/channel-types';
-import { userWhisperReplyHint } from '../chat-whisper-output';
+import { turnPresenceLines, userWhisperReplyHint } from '../chat-whisper-output';
 import { UserWhisperRejectedError } from '../user-whisper-service';
 import {
   createChatRuntime, hang, hintOf, insertLegacyGeneralRow, privateReply, publicReply, type ChatRuntime, type ModelStep,
 } from './chat-runtime-harness';
 import { MODEL_USER_DEFAULT_NAME } from '../../../shared/user-profile-types';
-import { withUserNameHint } from '../../user-profile/turn-user-name';
 
-/** The reply call's hint: the user-whisper hint plus the user-name line (spec 2026-10-22 6-3). */
-const USER_WHISPER_HINT = withUserNameHint(userWhisperReplyHint(), MODEL_USER_DEFAULT_NAME);
+/** The reply call's hint: the user-whisper hint plus player presence lines (spec 2026-12-10 §5-4). */
+const USER_WHISPER_HINT = [userWhisperReplyHint(), ...turnPresenceLines('player', MODEL_USER_DEFAULT_NAME)].join('\n');
 
 let runtime: ChatRuntime | null = null;
 afterEach(() => {

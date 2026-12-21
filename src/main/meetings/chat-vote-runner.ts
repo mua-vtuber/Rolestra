@@ -1,6 +1,6 @@
 import type { AbsolutePath } from '../../shared/absolute-path';
 import type { ChatVoteError, ChatVoteValue } from '../../shared/chat-vote-types';
-import { isChatMemberInvitedMessage, type Message, type MessageViewer } from '../../shared/message-types';
+import type { Message, MessageViewer } from '../../shared/message-types';
 import type { Message as ProviderMessage } from '../../shared/provider-types';
 import type { BaseProvider } from '../providers/provider-interface';
 import type { ChatVoteRepository, VoteParticipantSnapshot } from './chat-vote-repository';
@@ -11,12 +11,12 @@ import {
   CHAT_HISTORY_LIMIT, CHAT_RESPONSE_MAX_BYTES, LOG_ERROR_CAUSE_MAX_CHARS,
 } from '../channels/chat-limits';
 import {
-  memberJoinedModelLine, modelFacingBody, unwrapSingleJsonFence, userNameHintLine,
+  modelFacingBody, unwrapSingleJsonFence, userNameHintLine,
 } from '../channels/chat-whisper-output';
+import { EMPTY_GAME_SYSTEM_LINE_FORMATTERS, modelSystemLine } from '../channels/model-system-lines';
 import { withChatRuntimeRules } from '../members/persona-builder';
 import { participantAlias } from '../channels/participant-alias';
 import { describeChatFailure } from '../channels/chat-failure';
-import { SystemRowInModelInputError } from '../channels/message-visibility';
 
 type VoteProvider = Pick<BaseProvider, 'streamCompletion' | 'cooldown'>;
 
@@ -84,9 +84,10 @@ export function buildVoteContexts(channelId: string, snapshots: readonly VotePar
       .slice().reverse().filter((item) => item.role !== 'tool')
       .map((item): ProviderMessage => {
         if (item.role === 'system') {
-          const invited = isChatMemberInvitedMessage(item) ? item.meta?.chatMemberInvited : undefined;
-          if (invited === undefined) throw new SystemRowInModelInputError(channelId, null);
-          return { role: 'user', content: memberJoinedModelLine(nameOf(invited.providerId)) };
+          return {
+            role: 'user',
+            content: modelSystemLine(item, { userName, nameFor: nameOf }, EMPTY_GAME_SYSTEM_LINE_FORMATTERS, channelId),
+          };
         }
         return {
           role: item.role === 'assistant' ? 'assistant' : 'user',

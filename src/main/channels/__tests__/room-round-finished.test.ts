@@ -204,6 +204,7 @@ describe('RoomAutoResponder round-finished signal and RoomRoundControl (spec 202
         roomService: roomService as never,
         userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
         readUserName: () => 'User',
+        readUserSeat: () => 'player',
       });
       const events = collect(responder);
       const src = { id: 'src-1', channelId: 'r-err' } as Message;

@@ -7,6 +7,7 @@
 import type { Channel } from '../../shared/channel-types';
 import type { ChatRoomMember } from '../../shared/chat-room-types';
 import type { ChatErrorScope, WhisperRecipientKind } from '../../shared/message-types';
+import type { RoomSeat } from '../../shared/room-seat-types';
 import type { ChatActivityTarget } from '../../shared/stream-events';
 import type { StructuredOutputSpec } from '../../shared/structured-output-types';
 import type { BaseProvider } from '../providers/provider-interface';
@@ -16,6 +17,7 @@ import type { ChatRoomService } from './chat-room-service';
 import type { ChatRoundSourceKind } from './chat-whisper-output';
 import type { MessageService } from './message-service';
 import { ParticipantAliasCollisionError } from './participant-alias';
+import { RoomSeatError } from './room-control-errors';
 import type { WhisperThreadPair } from './whisper-thread';
 
 /** One provider call of a chat turn. `consume` validates and stores its output. */
@@ -29,6 +31,8 @@ export interface ChatTurnCall {
    * recipient list, the user-name hint line and every history label use it.
    */
   userName: string;
+  /** The user's effective seat for this call (spec 2026-12-10 §5-4). */
+  userSeat: RoomSeat;
   /** Private replies answer a new root whisper; regular turns may resume with the hint alone. */
   requiresNewInput: boolean;
   /** What the writing indicator shows for this call (spec 2026-10-01 F5). */
@@ -82,12 +86,14 @@ export interface ChatRoomTurnsDeps {
    * 2026-10-22 6-4); the call is then not run.
    */
   turnUserName(roomMembers: ChatRoomMember[] | null, providerId: string): string;
+  /** Reads the user's effective seat for this call (spec 2026-12-10 §5-4). */
+  readUserSeat(channelId: string): RoomSeat;
 }
 
 /** Errors that mean "this call cannot be built", stored as the turn's failure notice. */
 export function isTurnSetupError(error: unknown): boolean {
   return error instanceof ParticipantAliasCollisionError || error instanceof UserNameInUseError ||
-    error instanceof InvalidUserNicknameSettingError;
+    error instanceof InvalidUserNicknameSettingError || error instanceof RoomSeatError;
 }
 
 /**

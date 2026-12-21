@@ -26,6 +26,7 @@ import { EventEmitter } from 'node:events';
 import type { Channel } from '../../shared/channel-types';
 import type { ChatRoomMember } from '../../shared/chat-room-types';
 import type { Message as ChannelMessage } from '../../shared/message-types';
+import type { RoomSeat } from '../../shared/room-seat-types';
 import type {
   ChatActivityPhase, StreamChatActivityPayload, StreamChatRoundPayload,
 } from '../../shared/stream-events';
@@ -88,6 +89,8 @@ export interface RoomAutoResponderDeps {
    * user-nickname 4-2): the nickname or `User`. Read once per call.
    */
   readUserName: () => string;
+  /** Reads the user's effective seat for each turn call (spec 2026-12-10 §5-4). */
+  readUserSeat: (channelId: string) => RoomSeat;
 }
 
 /**
@@ -142,6 +145,7 @@ export class RoomAutoResponder extends EventEmitter implements RoomRoundControl,
       reportTurnFailure: (channelId, senderId, error, scope) =>
         this.notices.reportFailure(channelId, senderId, error, { timedOut: false, action: 'turn-start-failed', scope }),
       turnUserName: (roomMembers) => this.providerCall.turnUserName(roomMembers),
+      readUserSeat: deps.readUserSeat,
     });
     const userWhisperTurns = deps.roomService ? new ChatUserWhisperTurns({
       roomService: deps.roomService, messageService: deps.messageService,
@@ -149,6 +153,7 @@ export class RoomAutoResponder extends EventEmitter implements RoomRoundControl,
       callTurn: (turn) => this.callTurn(turn),
       isChannelClosed, assertChannelActive,
       turnUserName: (roomMembers) => this.providerCall.turnUserName(roomMembers),
+      readUserSeat: deps.readUserSeat,
     }) : null;
     this.userWhisperReplies = new RoomUserWhisperReplies({
       userWhisperTurns, userWhisperReplies: deps.userWhisperReplies, notices: this.notices, isChannelClosed,

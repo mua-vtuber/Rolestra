@@ -1,5 +1,6 @@
 import { BrowserWindow } from 'electron';
 import { isChatPassMessage, isChatVoteResultMessage } from '../../shared/message-types';
+import { USER_SEAT_HOLDER } from '../../shared/room-seat-types';
 import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, RoomAutoResponder } from '../channels/room-auto-responder';
 import { ChatSessionCoordinator } from '../channels/chat-session-coordinator';
 import { ChatSessionRepository } from '../channels/chat-session-repository';
@@ -39,6 +40,7 @@ export function wireChatMessageFlows(services: ChatServices): ChatMessageFlowRun
     roundRepository,
     userWhisperReplies: services.chatUserWhisperReplyRepository,
     readUserName: services.readModelUserName,
+    readUserSeat: (channelId) => services.roomSeatService.getEffectiveSeat(channelId, USER_SEAT_HOLDER),
     cliSessionCoordinator: chatRoomService
       ? new ChatSessionCoordinator(new ChatSessionRepository(db), services.chatCliInstructionsDir)
       : undefined,

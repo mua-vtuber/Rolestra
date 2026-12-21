@@ -34,6 +34,7 @@ import type { ChatRoomMember } from '../../shared/chat-room-types';
 import {
   USER_AUTHOR_LITERAL, type ChatErrorScope, type ChatSpeakerSilenceCode, type Message as ChannelMessage,
 } from '../../shared/message-types';
+import type { RoomSeat } from '../../shared/room-seat-types';
 import { tryGetLogger } from '../log/logger-accessor';
 import { CHAT_WHISPER_THREAD_MAX_MESSAGES } from './chat-limits';
 import {
@@ -58,13 +59,16 @@ export class ChatRoomTurns {
   async runTurn(channel: Channel, senderId: string, roomMembers: ChatRoomMember[] | null,
     round: ChatRoundSource): Promise<RoomTurnOutcome> {
     const recipients = this.liveRecipients(channel.id, senderId);
-    // Only a chat room offers the user as a whisper recipient (spec 2026-10-18 8-5-3).
-    const offersUser = roomMembers !== null;
     // Models address recipients by opaque alias only (spec 2026-09-29 §C). The
     // sender is part of the collision check but never an eligible recipient.
+    let userSeat: RoomSeat;
+    let offersUser = false;
     let recipientsByAlias: Map<string, string>;
     let userName: string;
     try {
+      userSeat = this.deps.readUserSeat(channel.id);
+      // Only a chat room where the user sits as a player offers the user as a whisper recipient (spec 2026-12-10 §5-4).
+      offersUser = roomMembers !== null && userSeat === 'player';
       if (offersUser) this.assertNoUserLiteralParticipant(channel.id, senderId, recipients);
       recipientsByAlias = participantAliasMap(channel.id, [senderId, ...recipients.map((item) => item.providerId),
         ...(offersUser ? [USER_AUTHOR_LITERAL] : [])]);
@@ -72,8 +76,8 @@ export class ChatRoomTurns {
     } catch (error) {
       // Two participants of this room share an alias, so a whisper could not
       // be routed; or the user's name equals an AI name of this room or is
-      // broken in the settings. The turn is not run; its notice names the
-      // cause and the round goes on with the next member.
+      // broken in the settings; or the room seat row is missing. The turn is
+      // not run; its notice names the cause and the round goes on with the next member.
       if (!isTurnSetupError(error)) throw error;
       this.deps.reportTurnFailure(channel.id, senderId, error, 'public_turn');
       return 'failed';
@@ -83,14 +87,14 @@ export class ChatRoomTurns {
     // values the closure wrote.
     const decided: { silent: boolean; whispers: RoomWhisper[] } = { silent: false, whispers: [] };
     // The hint and the schema list the same recipients in the same order:
-    // the AIs, then the user last.
+    // the AIs, then the user last (only when the user sits as a player).
     const listed = recipients.map((item) => ({
       id: participantAlias(channel.id, item.providerId), name: item.displayName }));
     if (offersUser) listed.push({ id: participantAlias(channel.id, USER_AUTHOR_LITERAL), name: userName });
     const completed = await this.deps.callTurn({
-      channel, providerId: senderId, roomMembers, requiresNewInput: false, userName,
+      channel, providerId: senderId, roomMembers, requiresNewInput: false, userName, userSeat,
       activity: { kind: 'turn' },
-      hint: roomTurnHint(listed, round.kind),
+      hint: roomTurnHint(userSeat, listed, round.kind),
       structuredOutput: roomTurnOutputSpec(listed.map((item) => item.id)),
       consume: (raw) => {
         const decision = parseRoomTurnOutput(raw, recipientsByAlias, senderId);
@@ -166,7 +170,9 @@ export class ChatRoomTurns {
     const { authorId, recipientId } = whisperThreadStep(thread.pair, seq);
     const otherName = this.nameFor(channel.id, recipientId, roomMembers);
     let userName: string;
+    let userSeat: RoomSeat;
     try {
+      userSeat = this.deps.readUserSeat(channel.id);
       userName = this.deps.turnUserName(roomMembers, authorId);
     } catch (error) {
       // The reply is not asked for; its notice names the cause and the thread ends.
@@ -176,7 +182,7 @@ export class ChatRoomTurns {
     }
     const stored = { reply: false };
     const completed = await this.deps.callTurn({
-      channel, providerId: authorId, roomMembers, requiresNewInput: true, userName,
+      channel, providerId: authorId, roomMembers, requiresNewInput: true, userName, userSeat,
       activity: { kind: 'whisper', peerProviderId: recipientId },
       hint: seq === WHISPER_THREAD_FIRST_REPLY_SEQ ? privateReplyHint(otherName) : whisperThreadReplyHint(otherName),
       structuredOutput: privateReplyOutputSpec(),

@@ -90,7 +90,8 @@ function setup(outputs: Record<string, string[]>) {
     memberProfileLookup: { getProfile: vi.fn() },
     consensusPath: () => '/consensus', roomService, roundRepository,
     userWhisperReplies: { finish: vi.fn(), interruptChannel: vi.fn() },
-      readUserName: () => MODEL_USER_DEFAULT_NAME,
+    readUserName: () => MODEL_USER_DEFAULT_NAME,
+    readUserSeat: () => 'player',
   } as unknown as RoomAutoResponderDeps);
   const startRound = (msg: Message, ch: Channel): Promise<void> => {
     if (!roundRepository.claim(ch.id, msg.id)) return Promise.resolve();

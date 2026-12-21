@@ -7,11 +7,28 @@
  */
 
 import {
-  isChatMemberInvitedMessage, isChatPassMessage, isChatVoteResultMessage,
+  isChatPassMessage, isChatVoteResultMessage,
   type Message as ChannelMessage,
 } from '../../shared/message-types';
+import type { RoomSeat } from '../../shared/room-seat-types';
 import type { Message as ProviderMessage } from '../../shared/provider-types';
-import { SystemRowInModelInputError } from './message-visibility';
+import {
+  EMPTY_GAME_SYSTEM_LINE_FORMATTERS,
+  memberJoinedModelLine,
+  modelSystemLine,
+  NARRATION_LINE,
+  SEAT_JOINED_LINE,
+  SEAT_LEFT_LINE,
+  SPECTATOR_VOTE_RESULT_LINE,
+} from './model-system-lines';
+
+export {
+  memberJoinedModelLine,
+  NARRATION_LINE,
+  SEAT_JOINED_LINE,
+  SEAT_LEFT_LINE,
+  SPECTATOR_VOTE_RESULT_LINE,
+};
 
 /**
  * Silence guidance for rooms (spec 2026-10-01 F4-1).
@@ -35,8 +52,25 @@ export function roomOutputPersona(persona: string): string {
   return `${persona}\n\nRoom output: Answer every turn with exactly one JSON object and nothing else (no markdown, no extra keys).\n` +
     '- Room turn: {"public":"message"|null,"whispers":[{"recipientId":"ID","content":"message"}]}. "public" is said to everyone; null says nothing publicly. Each whisper goes privately to one listed participant, at most one per participant; [] sends none. {"public":null,"whispers":[]} passes the turn in silence.\n' +
     '- Private reply: {"reply":"message"|null}. It goes only to the other participant of that private exchange; null means you do not reply and ends the exchange. A private exchange can go back and forth a few times. A reply cannot whisper.\n' +
-    'A whisper is private between its two participants (the user can be one of them); the human user sees every message. Never repeat private content in a public message.\n' +
+    'Never repeat private content in a public message.\n' +
     ROOM_SILENCE_RULES;
+}
+
+/**
+ * Per-turn whisper/presence sentences moved out of `roomOutputPersona` so
+ * spectator rooms never mention "user" or "human" and seat switches never
+ * change the CLI session fingerprint (spec 2026-12-10 §5-4).
+ */
+export const PLAYER_WHISPER_SENTENCE =
+  'A whisper is private between its two participants (the user can be one of them); the human user sees every message.';
+
+export const SPECTATOR_WHISPER_SENTENCE =
+  'A whisper is private between its two participants.';
+
+export function turnPresenceLines(seat: RoomSeat, userName: string): string[] {
+  return seat === 'player'
+    ? [userNameHintLine(userName), PLAYER_WHISPER_SENTENCE]
+    : [SPECTATOR_WHISPER_SENTENCE];
 }
 
 /**
@@ -55,8 +89,21 @@ const NO_FENCE_LINE = 'Output only the raw JSON object: no code fence and no tex
  * user whisper replies and vote calls never hear about it. It joins the
  * per-turn hint, not the persona, so CLI session fingerprints stay the same.
  */
-const VOTE_PROPOSAL_LINE = 'To suggest that the user hold a vote, put a yes-or-no question inside [##question] in your public message; ' +
+export const VOTE_PROPOSAL_LINE = 'To suggest that the user hold a vote, put a yes-or-no question inside [##question] in your public message; ' +
   'the user decides whether to open it. Do not use it for ordinary talk, never in a whisper, and never put "]" inside it.';
+
+export const SPECTATOR_VOTE_PROPOSAL_LINE =
+  'To suggest that this room hold a vote, put a yes-or-no question inside [##question] in your public message; ' +
+  'whether it opens is decided outside the conversation. Do not use it for ordinary talk, never in a whisper, and never put "]" inside it.';
+
+export const NARRATION_RULE_LINE =
+  "Lines starting with [Narration] describe the situation in the story; they are not anyone's words in the conversation.";
+
+export const ADVANCE_ROUND_LINE =
+  'The conversation continues on its own. Speak only if you have something new to say; otherwise stay silent.';
+
+export const NARRATION_ROUND_LINE =
+  'A narration line above describes what is happening now. React in character if it gives you something to say; otherwise stay silent.';
 
 /**
  * Every regular turn lists every other live participant, whatever happened
@@ -64,10 +111,20 @@ const VOTE_PROPOSAL_LINE = 'To suggest that the user hold a vote, put a yes-or-n
  * `id` is the participant's opaque alias (`participant-alias.ts`), never a
  * provider id.
  */
-export function roomTurnHint(recipients: ReadonlyArray<{ id: string; name: string }>,
-  source: ChatRoundSourceKind = 'message'): string {
-  const silence = source === 'pass' ? PASS_ROUND_LINE : 'Stay silent unless you have something new to add.';
-  return `Room turn: reply with {"public":"message"|null,"whispers":[{"recipientId":"ID","content":"message"}]}. You may whisper to any of these participants, at most once each: ${JSON.stringify(recipients)}. {"public":null,"whispers":[]} stays silent this turn. ${silence} Never publish private content. ${VOTE_PROPOSAL_LINE} ${NO_FENCE_LINE}`;
+export function roomTurnHint(
+  seat: RoomSeat,
+  recipients: ReadonlyArray<{ id: string; name: string }>,
+  source: ChatRoundSourceKind = 'message',
+): string {
+  const silence = source === 'pass'
+    ? PASS_ROUND_LINE
+    : source === 'advance'
+      ? ADVANCE_ROUND_LINE
+      : source === 'narration'
+        ? NARRATION_ROUND_LINE
+        : 'Stay silent unless you have something new to add.';
+  const voteLine = seat === 'player' ? VOTE_PROPOSAL_LINE : SPECTATOR_VOTE_PROPOSAL_LINE;
+  return `Room turn: reply with {"public":"message"|null,"whispers":[{"recipientId":"ID","content":"message"}]}. You may whisper to any of these participants, at most once each: ${JSON.stringify(recipients)}. {"public":null,"whispers":[]} stays silent this turn. ${silence} Never publish private content. ${NARRATION_RULE_LINE} ${voteLine} ${NO_FENCE_LINE}`;
 }
 
 /** What started a round: a user message, pass button, advance/auto or narration. */
@@ -145,14 +202,6 @@ export function userRenamedModelLine(previousName: string, currentName: string):
 }
 
 /**
- * Model-facing form of a stored invite notice (spec 2026-10-22 7-3): the
- * invited AI's current display name only, never its provider id or alias.
- */
-export function memberJoinedModelLine(name: string): string {
-  return `[Room notice]\n${JSON.stringify(name)} joined the room.`;
-}
-
-/**
  * The single model-facing form of a stored row, shared by the API history
  * (`room-turn-provider-call.ts`) and the CLI input (`chat-session-coordinator.ts`).
  *
@@ -164,18 +213,22 @@ export function memberJoinedModelLine(name: string): string {
  * kind columns (`authorKind`, `whisper.recipientKind`), never by the id, so
  * an AI registered as `user` is still named as a member.
  *
- * A stored invite notice is the one system row the viewer SQL lets through
- * (spec 2026-10-22 7-2); it reads as {@link memberJoinedModelLine} with the
- * same speaker-name rule. Any other system row that still arrives is
- * refused. A pass or vote-result row reads as its model line
- * ({@link modelFacingBody}).
+ * Model-visible system rows (`MODEL_VISIBLE_SYSTEM_CODES`) delegate to
+ * {@link modelSystemLine}; any other system row is refused with
+ * `SystemRowInModelInputError`.
  */
 export function toModelInputMessage(message: ChannelMessage,
   speakerName: (authorId: string) => string, userName: string): ProviderMessage {
   if (message.role === 'system') {
-    const invited = isChatMemberInvitedMessage(message) ? message.meta?.chatMemberInvited : undefined;
-    if (invited === undefined) throw new SystemRowInModelInputError(message.channelId, message.id);
-    return { role: 'user', content: memberJoinedModelLine(speakerName(invited.providerId)) };
+    return {
+      role: 'user',
+      content: modelSystemLine(
+        message,
+        { userName, nameFor: speakerName },
+        EMPTY_GAME_SYSTEM_LINE_FORMATTERS,
+        message.channelId,
+      ),
+    };
   }
   const speaker = message.authorKind === 'user' ? userName : speakerName(message.authorId);
   const whisper = message.visibility === 'whisper' ? message.whisper : undefined;

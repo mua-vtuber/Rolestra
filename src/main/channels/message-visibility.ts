@@ -104,10 +104,66 @@ function userPlayerRuleSql(alias: string): string {
  *
  * Model-facing turn hints are never stored; callers add them per call.
  */
+/** System row codes visible to models (paired with their meta key below, spec 2026-12-10 §4-3). */
+export const MODEL_VISIBLE_SYSTEM_CODES = [
+  CHAT_MEMBER_INVITED_CODE,
+  CHAT_SEAT_CHANGED_CODE,
+  CHAT_NARRATION_CODE,
+  CHAT_VOTE_RESULT_CODE,
+] as const;
+export type ModelVisibleSystemCode = (typeof MODEL_VISIBLE_SYSTEM_CODES)[number];
+
+export const MODEL_VISIBLE_SYSTEM_META_KEYS: Record<ModelVisibleSystemCode, keyof MessageMeta> = {
+  member_invited: 'chatMemberInvited',
+  seat_changed: 'chatSeatChanged',
+  narration: 'chatNarration',
+  vote_result: 'chatVoteResult',
+};
+
+const MODEL_VISIBLE_SYSTEM_JSON_PATHS: Record<ModelVisibleSystemCode, string> = {
+  member_invited: '$.chatMemberInvited.displayName',
+  seat_changed: '$.chatSeatChanged.seat',
+  narration: '$.chatNarration.text',
+  vote_result: '$.chatVoteResult',
+};
+
+function modelVisibleSystemPredicates(alias: string): string {
+  return MODEL_VISIBLE_SYSTEM_CODES.map((code) => {
+    const jsonPath = MODEL_VISIBLE_SYSTEM_JSON_PATHS[code];
+    return `(${alias}.content = '${code}' AND json_extract(${alias}.meta_json, '${jsonPath}') IS NOT NULL)`;
+  }).join(' OR ');
+}
+
 function storedSystemRowSql(alias: string): string {
   return `(${alias}.role = 'system' AND NOT (` +
-    `${alias}.author_kind = 'system' AND ${alias}.content = '${CHAT_MEMBER_INVITED_CODE}' ` +
-    `AND json_extract(${alias}.meta_json, '$.chatMemberInvited.displayName') IS NOT NULL))`;
+    `${alias}.author_kind = 'system' AND json_valid(${alias}.meta_json) AND (` +
+    `${modelVisibleSystemPredicates(alias)})))`;
+}
+
+/**
+ * Validates that a system row reaching a model-input builder belongs to
+ * {@link MODEL_VISIBLE_SYSTEM_CODES} with its required meta key. Throws
+ * {@link SystemRowInModelInputError} otherwise so non-model notices never leak.
+ */
+export function assertModelVisibleSystemRow(
+  row: { id?: string | null; authorKind: string; content: string; meta: MessageMeta | null },
+  channelId: string,
+): ModelVisibleSystemCode {
+  if (row.authorKind !== 'system' || row.meta === null) {
+    throw new SystemRowInModelInputError(channelId, row.id ?? null);
+  }
+  const code = (MODEL_VISIBLE_SYSTEM_CODES as readonly string[]).find((item) => item === row.content) as
+    | ModelVisibleSystemCode
+    | undefined;
+  if (code === undefined) {
+    throw new SystemRowInModelInputError(channelId, row.id ?? null);
+  }
+  const metaKey = MODEL_VISIBLE_SYSTEM_META_KEYS[code];
+  const value = row.meta[metaKey];
+  if (value === undefined || value === null) {
+    throw new SystemRowInModelInputError(channelId, row.id ?? null);
+  }
+  return code;
 }
 
 /**
