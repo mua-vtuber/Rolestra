@@ -1,5 +1,5 @@
 import type { ChatRoomService } from './chat-room-service';
-import type { EnsureDefaultRoomResponse } from '../../shared/chat-room-types';
+import type { EnsureDefaultRoomRecord } from '../../shared/chat-room-types';
 import type { AppLocale } from '../../shared/locale-types';
 import type { ProviderRestoreReport } from '../providers/provider-restore';
 import { tryGetLogger } from '../log/logger-accessor';
@@ -13,7 +13,7 @@ import type { InstallMarkerRepository } from './install-marker-repository';
  */
 export const DEFAULT_ROOM_PROVISIONED_MARKER = 'default_room_provisioned';
 
-export type DefaultRoomResult = EnsureDefaultRoomResponse;
+export type DefaultRoomResult = EnsureDefaultRoomRecord;
 
 /** The registry view this service needs: every registered AI, in registry order. */
 interface DefaultRoomProviderList {
@@ -61,6 +61,9 @@ export class DefaultRoomService {
       const room = this.rooms.create({
         name: DEFAULT_ROOM_NAMES[language],
         participants: registered.map((provider) => ({ providerId: provider.id, personaSource: 'default' })),
+        userSeat: 'player',
+        progressionMode: 'manual',
+        autoRoundLimit: null,
       });
       this.markers.recordMarker(DEFAULT_ROOM_PROVISIONED_MARKER, room.createdAt);
       return { status: 'created', room };

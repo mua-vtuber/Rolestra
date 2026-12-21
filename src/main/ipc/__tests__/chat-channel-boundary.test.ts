@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Channel } from '../../../shared/channel-types';
-import type { ChatRoom } from '../../../shared/chat-room-types';
+import type { ChatRoomRecord } from '../../../shared/chat-room-types';
 import { requireChatChannel, requireChatVoteChannel } from '../chat-channel-boundary';
 
 const channels = new Map<string, Channel>([
@@ -11,7 +11,7 @@ const channels = new Map<string, Channel>([
 ]);
 const lookup = { get: (id: string) => channels.get(id) ?? null };
 const rooms = {
-  get: (id: string): ChatRoom | null => (id === 'room' ? { ...channels.get('room')!, isChatRoom: true, archivedAt: null } : null),
+  get: (id: string): ChatRoomRecord | null => (id === 'room' ? { ...channels.get('room')!, isChatRoom: true, archivedAt: null } : null),
 };
 
 describe('live chat IPC channel boundary', () => {

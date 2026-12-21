@@ -45,6 +45,7 @@ export const LIVE_IPC_CHANNELS = [
   "channel:mark-read",
   "room:create",
   "room:list",
+  "room:update-options",
   "room:archive",
   "room:delete",
   "room:get-members",

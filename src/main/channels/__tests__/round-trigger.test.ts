@@ -18,6 +18,7 @@ import {
   setChatRoomServiceAccessor,
   setRoomArchiveRoundTriggerAccessor,
 } from '../../ipc/handlers/room-handler';
+import { setRoomViewDepsAccessor } from '../../ipc/handlers/room-control-handler';
 import { ChannelRepository } from '../channel-repository';
 import { ChannelService } from '../channel-service';
 import { ChatRoomRepository } from '../chat-room-repository';
@@ -120,6 +121,11 @@ describe('RoundTriggerRegistry and game ownership contract (spec 2026-12-10 §1-
     registry = new RoundTriggerRegistry({
       seats, messages, channels, rooms, claims, enqueuer, probe, now: () => 100,
     });
+    setRoomViewDepsAccessor(() => ({
+      seats,
+      options: { getOptions: () => ({ whisperVisibility: 'visible', progressionMode: 'manual' }) },
+      roundTrigger: registry,
+    }));
     seedRoom('room-1');
   });
 

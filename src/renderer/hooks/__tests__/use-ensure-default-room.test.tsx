@@ -19,8 +19,15 @@ const invokeMock = vi.mocked(invoke) as unknown as ReturnType<typeof vi.fn>;
 const notifyMock = vi.mocked(notifyChannelsChanged);
 
 function roomRow(id: string): ChatRoom {
-  return { ...chatChannelForTest({ id, projectId: null, name: 'Default', kind: 'user', isChatRoom: true, createdAt: 1, readOnly: false }),
-    isChatRoom: true, archivedAt: null };
+  return {
+    ...chatChannelForTest({ id, projectId: null, name: 'Default', kind: 'user', isChatRoom: true, createdAt: 1, readOnly: false }),
+    isChatRoom: true,
+    archivedAt: null,
+    userSeat: 'player',
+    options: { whisperVisibility: 'visible', progressionMode: 'manual' },
+    gameOwner: null,
+    seatError: null,
+  };
 }
 
 beforeEach(async () => {

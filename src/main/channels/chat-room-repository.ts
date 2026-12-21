@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import type { ChatRoom, ChatRoomMember } from '../../shared/chat-room-types';
+import type { ChatRoomMember, ChatRoomRecord } from '../../shared/chat-room-types';
 import type { ProgressionMode, RoomOptionColumns, WhisperVisibility } from '../../shared/room-options-types';
 import { ChannelRepository } from './channel-repository';
 
@@ -54,7 +54,7 @@ export class ChatRoomRepository {
 
   transaction<T>(fn: () => T): T { return this.db.transaction(fn)(); }
 
-  get(channelId: string): ChatRoom | null {
+  get(channelId: string): ChatRoomRecord | null {
     const row = this.db.prepare(
       'SELECT channel_id, archived_at FROM chat_rooms WHERE channel_id = ?',
     ).get(channelId) as RoomRow | undefined;
@@ -64,7 +64,7 @@ export class ChatRoomRepository {
     return { ...channel, isChatRoom: true, archivedAt: row.archived_at };
   }
 
-  list(): ChatRoom[] {
+  list(): ChatRoomRecord[] {
     const rows = this.db.prepare(
       'SELECT channel_id FROM chat_rooms ORDER BY created_at DESC, rowid DESC',
     ).all() as Array<{ channel_id: string }>;
@@ -75,9 +75,16 @@ export class ChatRoomRepository {
     });
   }
 
-  insert(channelId: string, createdAt: number): void {
-    this.db.prepare('INSERT INTO chat_rooms (channel_id, created_at) VALUES (?, ?)')
-      .run(channelId, createdAt);
+  insert(
+    channelId: string,
+    createdAt: number,
+    options: { whisperVisibility: WhisperVisibility; progressionMode: ProgressionMode; autoRoundLimit: number | null },
+  ): void {
+    this.db.prepare(
+      `INSERT INTO chat_rooms
+        (channel_id, created_at, whisper_visibility, progression_mode, auto_round_limit)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(channelId, createdAt, options.whisperVisibility, options.progressionMode, options.autoRoundLimit);
   }
 
   /** `boundary` null = an original member. The DB rejects a half-set boundary (042 triggers). */

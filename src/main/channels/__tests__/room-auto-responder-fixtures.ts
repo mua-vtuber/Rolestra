@@ -7,7 +7,7 @@
  */
 import { vi } from 'vitest';
 
-import type { ChatRoom, ChatRoomMember } from '../../../shared/chat-room-types';
+import type { ChatRoomMember, ChatRoomRecord } from '../../../shared/chat-room-types';
 import { catalogDefaultForNullRole } from '../../../shared/permission-set-types';
 import type { Message as ChannelMessage } from '../../../shared/message-types';
 import type { BaseProvider } from '../../providers/provider-interface';
@@ -16,7 +16,7 @@ export const CONSENSUS_PATH = '/arena/consensus';
 export const ROOM_ID = 'room-1';
 export const ROOM_PERSONA = 'Frozen persona at creation';
 
-export const roomChannel: ChatRoom = {
+export const roomChannel: ChatRoomRecord = {
   id: ROOM_ID,
   projectId: null,
   name: 'Room',
@@ -52,7 +52,7 @@ export function roomMember(providerId = 'p-claude', displayName = 'Claude'): Cha
 /** A fake room service over {@link roomChannel}; `members` are the round and speaker members. */
 export function mkRoomService(members: ChatRoomMember[] = [roomMember()]) {
   return {
-    get: vi.fn((): ChatRoom | null => roomChannel),
+    get: vi.fn((): ChatRoomRecord | null => roomChannel),
     listMembers: vi.fn(() => members),
     listRoundMembers: vi.fn(() => members),
     getEffectivePersona: vi.fn((): string => ROOM_PERSONA),

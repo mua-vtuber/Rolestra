@@ -19,6 +19,8 @@ import { ChannelService } from '../channel-service';
 import { ChatRoomInviteService } from '../chat-room-invite-service';
 import { ChatRoomRepository } from '../chat-room-repository';
 import { ChatRoomService } from '../chat-room-service';
+import { RoomSeatRepository } from '../room-seat-repository';
+import { RoomSeatService } from '../room-seat-service';
 import { ChatSessionCoordinator } from '../chat-session-coordinator';
 import { ChatSessionRepository } from '../chat-session-repository';
 import { ChatUserWhisperReplyRepository } from '../chat-user-whisper-reply-repository';
@@ -256,7 +258,8 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   const channelRepository = new ChannelRepository(db);
   const channels = new ChannelService(channelRepository);
   const roomRepository = new ChatRoomRepository(db, channelRepository);
-  const rooms = new ChatRoomService(roomRepository, channelRepository, providerLookup, profiles);
+  const roomSeats = new RoomSeatService({ repo: new RoomSeatRepository(db), now: () => 1 });
+  const rooms = new ChatRoomService(roomRepository, channelRepository, providerLookup, profiles, roomSeats);
   const messages = new MessageService(new MessageRepository(db), {
     assertAppendAllowed: (channelId) => rooms.assertAppendAllowed(channelId),
   });
@@ -354,8 +357,13 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
       scripts.set(providerId, [...(scripts.get(providerId) ?? []), ...steps]);
     },
     createRoom(name: string, providerIds: string[]): Channel {
-      return rooms.create({ name, participants: providerIds.map((providerId) => ({
-        providerId, personaSource: 'default' as const })) });
+      return rooms.create({
+        name,
+        participants: providerIds.map((providerId) => ({ providerId, personaSource: 'default' as const })),
+        userSeat: 'player',
+        progressionMode: 'manual',
+        autoRoundLimit: null,
+      });
     },
     invite(channel: Channel, providerIds: string[]): ChatRoomMember[] {
       return invites.invite(channel.id, providerIds.map((providerId) => ({

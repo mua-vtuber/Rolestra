@@ -1,9 +1,9 @@
 import type { ChannelService } from '../channels/channel-service';
 import type { Channel } from '../../shared/channel-types';
-import type { ChatRoom } from '../../shared/chat-room-types';
+import type { ChatRoomRecord } from '../../shared/chat-room-types';
 
 type ChannelLookup = Pick<ChannelService, 'get'>;
-type RoomLookup = { get(channelId: string): ChatRoom | null };
+type RoomLookup = { get(channelId: string): ChatRoomRecord | null };
 
 /**
  * A chat conversation: a projectless chat room (a 'user' channel with a room

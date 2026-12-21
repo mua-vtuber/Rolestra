@@ -132,6 +132,7 @@ export function createChatServices(
     channelRepository,
     providerRegistry,
     memberProfileService,
+    roomSeatService,
   );
   const screenViewerResolver = new ScreenViewerResolver({
     options: roomOptionsService,

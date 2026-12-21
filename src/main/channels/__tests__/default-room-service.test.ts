@@ -16,6 +16,8 @@ import type { ProviderRestoreReport } from '../../providers/provider-restore';
 import { ChannelRepository } from '../channel-repository';
 import { ChatRoomRepository } from '../chat-room-repository';
 import { ChatRoomService } from '../chat-room-service';
+import { RoomSeatRepository } from '../room-seat-repository';
+import { RoomSeatService } from '../room-seat-service';
 import { DEFAULT_ROOM_NAMES } from '../default-room-labels';
 import { DEFAULT_ROOM_PROVISIONED_MARKER, DefaultRoomService } from '../default-room-service';
 import { InstallMarkerRepository } from '../install-marker-repository';
@@ -43,7 +45,10 @@ function roomServiceOn(target: Database.Database): ChatRoomService {
     avatarKind: 'default', avatarData: null, statusOverride: null, updatedAt: 0,
   }) };
   const channels = new ChannelRepository(target);
-  return new ChatRoomService(new ChatRoomRepository(target, channels), channels, providers, profiles);
+  return new ChatRoomService(
+    new ChatRoomRepository(target, channels), channels, providers, profiles,
+    new RoomSeatService({ repo: new RoomSeatRepository(target), now: () => 1 }),
+  );
 }
 
 function registry(ids: readonly string[]): { listAll(): ReadonlyArray<{ id: string }> } {

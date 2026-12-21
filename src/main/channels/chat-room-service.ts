@@ -1,14 +1,18 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { tryGetLogger } from '../log/logger-accessor';
-import type { ChatRoom, ChatRoomMember, CreateChatRoomInput } from '../../shared/chat-room-types';
+import type { ChatRoomMember, ChatRoomRecord, CreateChatRoomInput } from '../../shared/chat-room-types';
 import type { Channel } from '../../shared/channel-types';
 import type { MemberProfile } from '../../shared/member-profile-types';
 import { catalogDefaultForNullRole } from '../../shared/permission-set-types';
+import { roomOptionsFromColumns } from '../../shared/room-options-types';
+import { USER_SEAT_HOLDER } from '../../shared/room-seat-types';
 import { CHAT_ROOM_MAX_PARTICIPANTS } from './chat-limits';
 import { buildRoomMemberSnapshot } from './chat-room-member-snapshot';
 import { ChannelRepository } from './channel-repository';
 import { ChatRoomRepository } from './chat-room-repository';
+import { RoomOptionsError } from './room-control-errors';
+import type { RoomSeatService } from './room-seat-service';
 
 export interface ChatRoomProviderLookup {
   get(id: string): { displayName: string } | undefined;
@@ -24,9 +28,10 @@ export class ChatRoomService extends EventEmitter {
     private readonly channels: ChannelRepository,
     private readonly providers: ChatRoomProviderLookup,
     private readonly profiles: ChatRoomProfileLookup,
+    private readonly seats?: Pick<RoomSeatService, 'insertInitialSeat'>,
   ) { super(); }
 
-  create(input: CreateChatRoomInput): ChatRoom {
+  create(input: CreateChatRoomInput): ChatRoomRecord {
     const name = input.name.trim();
     if (!name || name.length > 200) throw new Error('Invalid chat room name');
     if (input.participants.length < 1 || input.participants.length > CHAT_ROOM_MAX_PARTICIPANTS) {
@@ -34,6 +39,13 @@ export class ChatRoomService extends EventEmitter {
     }
     const ids = input.participants.map((part) => part.providerId);
     if (new Set(ids).size !== ids.length) throw new Error('Duplicate chat room participant');
+    const validatedOptions = roomOptionsFromColumns({
+      whisperVisibility: 'visible',
+      progressionMode: input.progressionMode,
+      autoRoundLimit: input.autoRoundLimit,
+    });
+    if (!validatedOptions) throw new RoomOptionsError('new');
+    if (!this.seats) throw new Error('ChatRoomService: seat writer is required for room creation');
 
     const id = randomUUID();
     const createdAt = Date.now();
@@ -48,16 +60,22 @@ export class ChatRoomService extends EventEmitter {
       role: null, purpose: null, handoffMode: 'check', maxRounds: null,
       permissions: catalogDefaultForNullRole(),
     };
+    const seatWriter = this.seats;
     this.repo.transaction(() => {
       this.channels.insert(channel);
-      this.repo.insert(id, createdAt);
+      this.repo.insert(id, createdAt, {
+        whisperVisibility: 'visible',
+        progressionMode: validatedOptions.progressionMode,
+        autoRoundLimit: validatedOptions.progressionMode === 'auto' ? validatedOptions.autoRoundLimit : null,
+      });
       for (const member of members) this.repo.insertMember(member, null);
+      seatWriter.insertInitialSeat(id, USER_SEAT_HOLDER, input.userSeat);
     });
     return { ...channel, isChatRoom: true, archivedAt: null };
   }
 
-  get(channelId: string): ChatRoom | null { return this.repo.get(channelId); }
-  list(): ChatRoom[] { return this.repo.list(); }
+  get(channelId: string): ChatRoomRecord | null { return this.repo.get(channelId); }
+  list(): ChatRoomRecord[] { return this.repo.list(); }
   listIds(): string[] { return this.repo.listIds(); }
   archivedStates(channelIds: readonly string[]): Map<string, boolean> {
     return this.repo.listArchivedStates(channelIds);
@@ -119,7 +137,7 @@ export class ChatRoomService extends EventEmitter {
     }
   }
 
-  archive(channelId: string): ChatRoom {
+  archive(channelId: string): ChatRoomRecord {
     this.assertActive(channelId);
     const wasHidden = this.repo.getOptionColumns(channelId)?.whisperVisibility === 'hidden';
     this.repo.transaction(() => this.repo.setArchived(channelId, Date.now()));

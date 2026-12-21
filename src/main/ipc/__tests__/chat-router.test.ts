@@ -19,6 +19,7 @@ import { setChatPassServiceAccessor } from '../handlers/chat-pass-handler';
 import { setChatRoundStateAccessor } from '../handlers/chat-round-handler';
 import { setUserWhisperServiceAccessor } from '../handlers/chat-user-whisper-handler';
 import { setChatRoomInviteServiceAccessor, setDefaultRoomServiceAccessor } from '../handlers/room-handler';
+import { setRoomViewDepsAccessor } from '../handlers/room-control-handler';
 import { CHAT_ROOM_MAX_PARTICIPANTS } from '../../../shared/chat-room-types';
 import type { SettingsConfig } from '../../../shared/config-types';
 import { readIpcErrorCause } from '../../../shared/ipc-error';
@@ -31,6 +32,9 @@ import { migrations } from '../../database/migrations';
 import { ChannelRepository } from '../../channels/channel-repository';
 import { ChatRoomRepository } from '../../channels/chat-room-repository';
 import { ChatRoomService } from '../../channels/chat-room-service';
+import { RoomOptionsService } from '../../channels/room-options-service';
+import { RoomSeatRepository } from '../../channels/room-seat-repository';
+import { RoomSeatService } from '../../channels/room-seat-service';
 import { DefaultRoomService } from '../../channels/default-room-service';
 import { InstallMarkerRepository } from '../../channels/install-marker-repository';
 import { ChatPassService } from '../../channels/chat-pass-service';
@@ -284,13 +288,32 @@ describe('room:ensure-default (spec 2026-10-20 4-5)', () => {
     db.pragma('foreign_keys = ON');
     runMigrations(db, migrations);
     const channelRepo = new ChannelRepository(db);
+    const roomRepo = new ChatRoomRepository(db, channelRepo);
+    const roomSeats = new RoomSeatService({ repo: new RoomSeatRepository(db), now: () => 1 });
+    const roomOptions = new RoomOptionsService({
+      repo: roomRepo,
+      probe: {
+        isRoundActive: () => false,
+        hasUserWhisperReplyRunning: () => false,
+        autoRunState: () => 'idle',
+        hasRunningVote: () => false,
+        hasPendingUserBallot: () => false,
+      },
+      guards: { assertNoGameOwner: () => undefined },
+    });
     realRooms = new ChatRoomService(
-      new ChatRoomRepository(db, channelRepo), channelRepo,
+      roomRepo, channelRepo,
       { get: (id: string) => ({ displayName: `AI ${id}` }) },
       { getProfile: (providerId: string) => ({
         providerId, characterSheet: '', avatarKind: 'default', avatarData: null, statusOverride: null, updatedAt: 0,
       }) },
+      roomSeats,
     );
+    setRoomViewDepsAccessor(() => ({
+      seats: roomSeats,
+      options: roomOptions,
+      roundTrigger: { gameOwnerOf: () => null },
+    }));
   });
 
   afterEach(() => {

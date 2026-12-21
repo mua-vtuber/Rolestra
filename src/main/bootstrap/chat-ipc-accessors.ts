@@ -11,7 +11,11 @@ import {
   setRoundTriggerRegistryAccessor,
   setScreenViewerResolverAccessor,
 } from '../ipc/handlers/message-handler';
-import { setChatAdvanceRoundServiceAccessor } from '../ipc/handlers/room-control-handler';
+import {
+  setChatAdvanceRoundServiceAccessor,
+  setRoomOptionsServiceAccessor,
+  setRoomViewDepsAccessor,
+} from '../ipc/handlers/room-control-handler';
 import { setChatPassServiceAccessor } from '../ipc/handlers/chat-pass-handler';
 import { setChatRoundStateAccessor } from '../ipc/handlers/chat-round-handler';
 import { setUserWhisperServiceAccessor } from '../ipc/handlers/chat-user-whisper-handler';
@@ -67,6 +71,12 @@ export function wireChatAccessors(
   setRoundTriggerRegistryAccessor(() => roundTrigger);
   setRoomArchiveRoundTriggerAccessor(() => roundTrigger);
   setChatAdvanceRoundServiceAccessor(() => advanceRoundService);
+  setRoomOptionsServiceAccessor(() => services.roomOptionsService);
+  setRoomViewDepsAccessor(() => ({
+    seats: services.roomSeatService,
+    options: services.roomOptionsService,
+    roundTrigger,
+  }));
   setChatPassServiceAccessor(() => chatPassService);
   setUserWhisperServiceAccessor(() => userWhisperService);
   setChatRoundStateAccessor(() => responder);

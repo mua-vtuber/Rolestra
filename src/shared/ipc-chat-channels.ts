@@ -5,8 +5,9 @@
  */
 import type { ChannelSummary } from './channel-summary-types';
 import type {
-  ChatRoom, ChatRoomMember, CreateChatRoomInput, CreateChatRoomParticipant, EnsureDefaultRoomResponse,
+  ChatRoom, ChatRoomMember, CreateChatRoomParticipant, CreateChatRoomRequest, EnsureDefaultRoomResponse,
 } from './chat-room-types';
+import type { ProgressionMode, RoomOptions, WhisperVisibility } from './room-options-types';
 import type { AppLocale } from './locale-types';
 import type { Message } from './message-types';
 import type { ChatVote, ChatVoteProposal, ChatVoteValue } from './chat-vote-types';
@@ -50,12 +51,21 @@ export type ChatIpcChannelMap = {
     response: { success: true };
   };
   'room:create': {
-    request: CreateChatRoomInput;
+    request: CreateChatRoomRequest;
     response: { room: ChatRoom };
   };
   'room:list': {
     request: undefined;
     response: { rooms: ChatRoom[] };
+  };
+  'room:update-options': {
+    request: {
+      channelId: string;
+      whisperVisibility?: WhisperVisibility;
+      progressionMode?: ProgressionMode;
+      autoRoundLimit?: number;
+    };
+    response: { options: RoomOptions };
   };
   'room:archive': {
     request: { channelId: string };

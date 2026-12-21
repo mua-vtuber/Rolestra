@@ -6,6 +6,8 @@ import { migrations } from '../../database/migrations';
 import { ChannelRepository } from '../channel-repository';
 import { ChatRoomRepository } from '../chat-room-repository';
 import { ChatRoomService } from '../chat-room-service';
+import { RoomSeatRepository } from '../room-seat-repository';
+import { RoomSeatService } from '../room-seat-service';
 import { MessageRepository } from '../message-repository';
 import { MessageService } from '../message-service';
 import { setChatRoomServiceAccessor } from '../../ipc/handlers/room-handler';
@@ -32,6 +34,7 @@ describe('ChatRoomService', () => {
       new ChatRoomRepository(db, channelRepo), channelRepo,
       { get: (id) => id === 'agent' ? { displayName: 'Agent' } : undefined },
       { getProfile: () => profile },
+      new RoomSeatService({ repo: new RoomSeatRepository(db), now: () => 1 }),
     );
     messages = new MessageService(new MessageRepository(db), rooms);
   });
@@ -39,12 +42,16 @@ describe('ChatRoomService', () => {
   afterEach(() => db.close());
 
   it('creates multiple projectless rooms with independent frozen personas', () => {
-    const first = rooms.create({ name: 'First', participants: [
-      { providerId: 'agent', personaSource: 'default' },
-    ] });
-    const second = rooms.create({ name: 'Second', participants: [
-      { providerId: 'agent', personaSource: 'custom', customPersona: 'A private role' },
-    ] });
+    const first = rooms.create({
+      name: 'First',
+      participants: [{ providerId: 'agent', personaSource: 'default' }],
+      userSeat: 'player', progressionMode: 'manual', autoRoundLimit: null,
+    });
+    const second = rooms.create({
+      name: 'Second',
+      participants: [{ providerId: 'agent', personaSource: 'custom', customPersona: 'A private role' }],
+      userSeat: 'player', progressionMode: 'manual', autoRoundLimit: null,
+    });
     profile.characterSheet = 'Changed globally';
 
     expect(first.kind).toBe('user');
@@ -68,9 +75,11 @@ describe('ChatRoomService', () => {
   });
 
   it('preserves archived history, blocks user and late member appends, then deletes only archived rooms', () => {
-    const room = rooms.create({ name: 'To archive', participants: [
-      { providerId: 'agent', personaSource: 'default' },
-    ] });
+    const room = rooms.create({
+      name: 'To archive',
+      participants: [{ providerId: 'agent', personaSource: 'default' }],
+      userSeat: 'player', progressionMode: 'manual', autoRoundLimit: null,
+    });
     messages.append({
       channelId: room.id, authorId: 'user', authorKind: 'user', role: 'user', content: 'saved',
     });
@@ -97,9 +106,11 @@ describe('ChatRoomService', () => {
   });
 
   it('returns frozen room member views even when the provider was removed', () => {
-    const room = rooms.create({ name: 'Snapshot', participants: [
-      { providerId: 'agent', personaSource: 'default' },
-    ] });
+    const room = rooms.create({
+      name: 'Snapshot',
+      participants: [{ providerId: 'agent', personaSource: 'default' }],
+      userSeat: 'player', progressionMode: 'manual', autoRoundLimit: null,
+    });
     setChatRoomServiceAccessor(() => rooms);
     setChannelMemberServiceAccessor(() => ({
       getView: () => { throw new Error('provider removed'); },
@@ -123,9 +134,11 @@ describe('ChatRoomService', () => {
     expect(() => v3ChannelSchemas['room:create'].parse({
       ...base, participants: [base.participants[0], base.participants[0]],
     })).toThrow();
-    expect(() => rooms.create({ name: 'Invalid', participants: [
-      { providerId: 'agent', personaSource: 'custom', customPersona: ' ' },
-    ] })).toThrow('Custom chat room persona');
+    expect(() => rooms.create({
+      name: 'Invalid',
+      participants: [{ providerId: 'agent', personaSource: 'custom', customPersona: ' ' }],
+      userSeat: 'player', progressionMode: 'manual', autoRoundLimit: null,
+    })).toThrow('Custom chat room persona');
   });
 });
 
@@ -144,7 +157,8 @@ describe('ChatRoomService round members (spec 2026-10-20 7-5)', () => {
     service = new ChatRoomService(repo, channelRepo,
       { get: (id) => ['p1', 'p2'].includes(id) ? { displayName: id.toUpperCase() } : undefined },
       { getProfile: (providerId) => ({ providerId, characterSheet: 'Sheet', avatarKind: 'default',
-        avatarData: null, statusOverride: null, updatedAt: 1 }) });
+        avatarData: null, statusOverride: null, updatedAt: 1 }) },
+      new RoomSeatService({ repo: new RoomSeatRepository(db), now: () => 1 }));
     messages = new MessageService(new MessageRepository(db), service);
   });
   afterEach(() => db.close());
@@ -156,7 +170,10 @@ describe('ChatRoomService round members (spec 2026-10-20 7-5)', () => {
     { joinedAfterMessageRowid, invitedAt });
 
   it('lists round members whose boundary lies before the round source', () => {
-    const room = service.create({ name: 'R', participants: [{ providerId: 'p1', personaSource: 'default' }] });
+    const room = service.create({
+      name: 'R', participants: [{ providerId: 'p1', personaSource: 'default' }],
+      userSeat: 'player', progressionMode: 'manual', autoRoundLimit: null,
+    });
     const before = appendUser(room.id, 'before invite');
     insertInvited(room.id, 'p2', repo.maxMessageRowid(), 7); // boundary = rowid of `before`
     const after = appendUser(room.id, 'after invite');
@@ -166,8 +183,14 @@ describe('ChatRoomService round members (spec 2026-10-20 7-5)', () => {
   });
 
   it('throws when the round source is not in the room', () => {
-    const room = service.create({ name: 'R', participants: [{ providerId: 'p1', personaSource: 'default' }] });
-    const other = service.create({ name: 'O', participants: [{ providerId: 'p1', personaSource: 'default' }] });
+    const room = service.create({
+      name: 'R', participants: [{ providerId: 'p1', personaSource: 'default' }],
+      userSeat: 'player', progressionMode: 'manual', autoRoundLimit: null,
+    });
+    const other = service.create({
+      name: 'O', participants: [{ providerId: 'p1', personaSource: 'default' }],
+      userSeat: 'player', progressionMode: 'manual', autoRoundLimit: null,
+    });
     const foreign = appendUser(other.id, 'elsewhere');
     expect(() => service.listRoundMembers(room.id, 'missing')).toThrow('Round source not found in channel: missing');
     expect(() => service.listRoundMembers(room.id, foreign.id))
@@ -177,7 +200,10 @@ describe('ChatRoomService round members (spec 2026-10-20 7-5)', () => {
 
   it('reports the global message rowid maximum, 0 for an empty table', () => {
     expect(repo.maxMessageRowid()).toBe(0);
-    const room = service.create({ name: 'R', participants: [{ providerId: 'p1', personaSource: 'default' }] });
+    const room = service.create({
+      name: 'R', participants: [{ providerId: 'p1', personaSource: 'default' }],
+      userSeat: 'player', progressionMode: 'manual', autoRoundLimit: null,
+    });
     appendUser(room.id, 'one');
     const rowid = (db.prepare('SELECT MAX(rowid) AS n FROM messages').get() as { n: number }).n;
     expect(repo.maxMessageRowid()).toBe(rowid);
