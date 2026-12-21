@@ -9,6 +9,7 @@
  * its text, and code rows (failure / silence notices, the pass row) carry
  * their codes so the renderer translates them like the thread does.
  */
+import type { AutoRunStopReason } from './auto-run-types';
 import type {
   ChatErrorCode,
   ChatMemberInvitedNotice,
@@ -20,6 +21,7 @@ import type {
 } from './message-types';
 import type { ChatVoteResult } from './chat-vote-types';
 import type { ProviderFailureCause } from './provider-failure-types';
+import type { RoomSeat } from './room-seat-types';
 
 export type ChannelSummaryKind = 'room';
 
@@ -41,6 +43,14 @@ export interface ChannelSummaryNoticeMeta {
   chatVoteResult?: ChatVoteResult;
   /** Invite notice (spec 2026-10-20 7-9): the invited AI and its snapshot name. */
   chatMemberInvited?: ChatMemberInvitedNotice;
+  /** User seat change notice (spec 2026-12-10 §1-2). */
+  chatSeatChanged?: { seat: RoomSeat };
+  /** Spectator narration notice (spec 2026-12-10 §1-4). */
+  chatNarration?: { text: string };
+  /** Auto-run stop notice (spec 2026-12-10 §1-6). */
+  chatAutoRunStopped?: { reason: AutoRunStopReason; roundsDone: number; limit: number };
+  /** Neutralised failure notice for a hidden-whisper screen viewer (spec 2026-12-10 §3-1). */
+  chatErrorNeutral?: true;
 }
 
 /**
@@ -51,6 +61,7 @@ export interface ChannelSummaryNoticeMeta {
 export const CHANNEL_SUMMARY_NOTICE_META_KEYS = [
   'chatError', 'chatErrorCause', 'chatErrorCauseDetail', 'chatErrorSpeakerName',
   'chatSilence', 'chatPass', 'chatVoteResult', 'chatMemberInvited',
+  'chatSeatChanged', 'chatNarration', 'chatAutoRunStopped', 'chatErrorNeutral',
 ] as const satisfies ReadonlyArray<keyof ChannelSummaryNoticeMeta>;
 
 export interface ChannelSummaryLastMessage {

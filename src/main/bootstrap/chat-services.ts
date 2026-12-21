@@ -203,7 +203,7 @@ export function createChatServices(
     arenaRoot,
     chatCliInstructionsDir,
     channelService,
-    channelSummaryRepository: new ChannelSummaryRepository(db),
+    channelSummaryRepository: new ChannelSummaryRepository(db, screenViewerResolver),
     chatRoomService,
     chatRoomInviteService,
     defaultRoomService,
