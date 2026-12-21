@@ -118,7 +118,9 @@ test('a background room context menu keeps the active room selected and targets 
     await page.getByTestId('room-menu-open').click();
     await expect(menu).toBeVisible();
     const headerItems = await menuItems();
-    expect(headerItems.map((item) => item.testId)).toEqual(['chat-open-vote', 'room-invite-open', 'room-archive-open']);
+    expect(headerItems.map((item) => item.testId)).toEqual([
+      'chat-open-vote', 'room-invite-open', 'room-options-open', 'room-archive-open',
+    ]);
     await page.keyboard.press('Escape');
     await chatListRow(page, activeRoomId).click();
     await chatListRow(page, targetRoomId).click({ button: 'right' });

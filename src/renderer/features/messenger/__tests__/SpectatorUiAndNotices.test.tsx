@@ -19,6 +19,7 @@ import { previewText } from '../../chat-list/chat-list-model';
 import { toLastMessage } from '../../chat-list/summary-patch';
 import { OpenVoteDialog } from '../../votes/OpenVoteDialog';
 import { Composer } from '../Composer';
+import { isNoticeRow } from '../message-rows';
 import { NarrationComposer } from '../NarrationComposer';
 import { PassTurnButton } from '../PassTurnButton';
 import { SystemMessage } from '../SystemMessage';
@@ -273,5 +274,9 @@ describe('New notices, vote_result parity & sidebar previews', () => {
     expect(previewText(t, makeSummary(toLastMessage(neutral)))).toBe(
       t('messenger.notice.turnFailedNeutral', { name: 'Alice' }),
     );
+    expect(isNoticeRow(makeMessage({
+      id: 'nf2', authorId: 'ai-a', authorKind: 'member', role: 'system',
+      content: 'turn_failed_neutral', meta: { chatErrorNeutral: true },
+    }))).toBe(true);
   });
 });

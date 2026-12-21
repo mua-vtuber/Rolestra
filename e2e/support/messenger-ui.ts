@@ -67,10 +67,30 @@ export async function openRoomInfo(page: Page): Promise<void> {
   await expect(page.getByTestId('messenger-member-panel')).toBeVisible();
 }
 
+export interface CreateRoomUiOptions {
+  userSeat?: 'player' | 'spectator';
+  progressionMode?: 'manual' | 'auto';
+  autoRoundLimit?: number;
+}
+
 /** Creates a room through the dialog; the thread switches to it. */
-export async function createRoom(page: Page, name: string, providerIds: string[]): Promise<string> {
+export async function createRoom(
+  page: Page,
+  name: string,
+  providerIds: string[],
+  options: CreateRoomUiOptions = {},
+): Promise<string> {
   await page.getByTestId('room-create-open').click();
   await page.getByTestId('room-create-name').fill(name);
+  if (options.userSeat === 'spectator') {
+    await page.getByTestId('room-create-seat-spectator').click();
+  }
+  if (options.progressionMode === 'auto') {
+    await page.getByTestId('room-create-progression-auto').click();
+    if (options.autoRoundLimit !== undefined) {
+      await page.getByTestId('room-create-auto-limit').fill(String(options.autoRoundLimit));
+    }
+  }
   for (const providerId of providerIds) await page.getByTestId(`room-participant-${providerId}`).check();
   await page.getByTestId('room-create-submit').click();
   await expect(page.getByTestId('room-create-dialog')).toBeHidden();

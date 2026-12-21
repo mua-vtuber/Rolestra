@@ -195,7 +195,7 @@ export function isChatMemberInvitedMessage(message: Pick<Message, 'authorKind' |
  * (`chatMemberInvited`)은 모델에게도 보이므로 이 목록에 없다(명세 2026-10-22 7-2) —
  * 화면에서 알림 줄로 보이는 것은 `authorKind === 'system'` 조건이 맡는다.
  */
-export const OBSERVER_NOTICE_META_KEYS = ['chatError', 'chatSilence'] as const;
+export const OBSERVER_NOTICE_META_KEYS = ['chatError', 'chatSilence', 'chatErrorNeutral'] as const;
 
 export function isObserverNotice(message: Pick<Message, 'role' | 'meta'>): boolean {
   const meta = message.meta;

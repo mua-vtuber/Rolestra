@@ -172,7 +172,10 @@ test('a busy service shows its cause in the failure notice while the round goes 
     const { messages } = await invokeInApp(page, 'message:list-by-channel', { channelId: roomId });
     const notice = messages.find((message) => message.meta?.chatError !== undefined);
     expect(notice?.meta).toEqual({
-      chatError: 'provider_error', chatErrorCause: 'service-busy', chatErrorCauseDetail: 'HTTP 503',
+      chatError: 'provider_error',
+      chatErrorScope: 'public_turn',
+      chatErrorCause: 'service-busy',
+      chatErrorCauseDetail: 'HTTP 503',
     });
     await expect(page.getByTestId('system-message-body').filter({ hasText: /붐벼서|overloaded/ })).toHaveCount(1);
     expect(fake.responseFormatsFor(E2E_BUSY_MODEL)[0]).toMatchObject({ json_schema: { name: 'room_turn' } });

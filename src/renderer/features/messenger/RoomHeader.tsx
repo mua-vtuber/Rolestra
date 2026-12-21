@@ -99,73 +99,80 @@ export function RoomHeader({
 
   return (
     <header data-testid="room-header"
-      className="flex h-16 shrink-0 items-center gap-3.5 border-b border-border-soft px-5 [background:var(--color-topbar-bg)]">
-      {logLayout ? null : (
-        <span data-testid="room-header-avatars" className="flex shrink-0">
-          {(members ?? []).slice(0, HEADER_AVATAR_MAX).map((member, index) => (
-            <span key={member.providerId} className={index === 0 ? '' : '-ml-2'}>
-              <Avatar providerId={member.providerId} displayName={member.displayName}
-                avatarKind={member.avatarKind} avatarData={member.avatarData}
-                size={HEADER_AVATAR_SIZE} shape={token.avatarShape} />
-            </span>
-          ))}
-        </span>
-      )}
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-1">
-          <h2 data-testid="room-title" className="truncate font-display text-room-title font-bold text-fg">
-            {token.titlePrefix}{title}
-          </h2>
-          <RoomMenu channel={channel} actions={{
-            onOpenVote: canOpenVote ? () => setVoteOpen(true) : undefined,
-            onInvite: canInvite ? () => setInviteOpen(true) : undefined,
-            onOpenOptions: canOpenOptions ? () => setOptionsOpen(true) : undefined,
-            onArchiveRoom: channel.isChatRoom ? () => setRoomAction('archive') : undefined,
-            onDeleteRoom: channel.isChatRoom ? () => setRoomAction('delete') : undefined,
-          }} />
-          {group ? <WhisperHideToggle channelId={channel.id} inputs={controlInputs} /> : null}
+      className="flex shrink-0 flex-col border-b border-border-soft [background:var(--color-topbar-bg)]">
+      <div className="flex h-16 items-center gap-3.5 px-5">
+        {logLayout ? null : (
+          <span data-testid="room-header-avatars" className="flex shrink-0">
+            {(members ?? []).slice(0, HEADER_AVATAR_MAX).map((member, index) => (
+              <span key={member.providerId} className={index === 0 ? '' : '-ml-2'}>
+                <Avatar providerId={member.providerId} displayName={member.displayName}
+                  avatarKind={member.avatarKind} avatarData={member.avatarData}
+                  size={HEADER_AVATAR_SIZE} shape={token.avatarShape} />
+              </span>
+            ))}
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1">
+            <h2 data-testid="room-title" className="truncate font-display text-room-title font-bold text-fg">
+              {token.titlePrefix}{title}
+            </h2>
+            <RoomMenu channel={channel} actions={{
+              onOpenVote: canOpenVote ? () => setVoteOpen(true) : undefined,
+              onInvite: canInvite ? () => setInviteOpen(true) : undefined,
+              onOpenOptions: canOpenOptions ? () => setOptionsOpen(true) : undefined,
+              onArchiveRoom: channel.isChatRoom ? () => setRoomAction('archive') : undefined,
+              onDeleteRoom: channel.isChatRoom ? () => setRoomAction('delete') : undefined,
+            }} />
+          </div>
+          <div data-testid="room-subtitle" className="truncate text-meta text-fg-muted">{subtitle}</div>
         </div>
-        <div data-testid="room-subtitle" className="truncate text-meta text-fg-muted">{subtitle}</div>
-      </div>
-      {group ? <SeatToggle channelId={channel.id} inputs={controlInputs} onGoToVote={onGoToVote} /> : null}
-      {group ? <RoomProgressControls channelId={channel.id} inputs={controlInputs} /> : null}
-      {group ? (
-        viewerKind === 'user-player' ? (
-          logLayout ? (
-            <span data-testid="thread-whisper-hidden-notice" title={t('room.whisperHide.tooltip')}
+        {group ? (
+          viewerKind === 'user-player' ? (
+            logLayout ? (
+              <span data-testid="thread-whisper-hidden-notice" title={t('room.whisperHide.tooltip')}
+                className="shrink-0 text-meta text-whisper-fg">
+                {t('room.header.whispersHiddenLog')}
+              </span>
+            ) : (
+              <span data-testid="thread-whisper-hidden-notice" title={t('room.whisperHide.tooltip')}
+                className="inline-flex h-7 shrink-0 items-center gap-1.5 border border-whisper-border px-2.5 text-meta text-whisper-fg [clip-path:var(--clip-control)]">
+                <LineIcon name="eyeOff" size={14} stroke={2} />
+                {t('room.header.whispersHidden')}
+              </span>
+            )
+          ) : logLayout ? (
+            <span data-testid="thread-whisper-observer-notice" title={t('messenger.whisper.observerNotice')}
               className="shrink-0 text-meta text-whisper-fg">
-              {t('room.header.whispersHiddenLog')}
+              {t('room.header.observingLog')}
             </span>
           ) : (
-            <span data-testid="thread-whisper-hidden-notice" title={t('room.whisperHide.tooltip')}
+            <span data-testid="thread-whisper-observer-notice" title={t('messenger.whisper.observerNotice')}
               className="inline-flex h-7 shrink-0 items-center gap-1.5 border border-whisper-border px-2.5 text-meta text-whisper-fg [clip-path:var(--clip-control)]">
-              <LineIcon name="eyeOff" size={14} stroke={2} />
-              {t('room.header.whispersHidden')}
+              <LineIcon name="eye" size={14} stroke={2} />
+              {t('room.header.observing')}
             </span>
           )
-        ) : logLayout ? (
-          <span data-testid="thread-whisper-observer-notice" title={t('messenger.whisper.observerNotice')}
-            className="shrink-0 text-meta text-whisper-fg">
-            {t('room.header.observingLog')}
-          </span>
-        ) : (
-          <span data-testid="thread-whisper-observer-notice" title={t('messenger.whisper.observerNotice')}
-            className="inline-flex h-7 shrink-0 items-center gap-1.5 border border-whisper-border px-2.5 text-meta text-whisper-fg [clip-path:var(--clip-control)]">
-            <LineIcon name="eye" size={14} stroke={2} />
-            {t('room.header.observing')}
-          </span>
-        )
+        ) : null}
+        <button type="button" data-testid="room-search-open" aria-label={t('room.header.search')}
+          onClick={() => setSearchOpen(true)}
+          className="flex h-10 w-10 shrink-0 items-center justify-center text-fg-muted hover:text-fg">
+          <LineIcon name="search" size={18} stroke={2} />
+        </button>
+        <button type="button" data-testid="room-info-toggle" aria-label={t('room.header.info')}
+          aria-expanded={drawerOpen} onClick={onToggleDrawer}
+          className={`flex h-10 w-10 shrink-0 items-center justify-center hover:text-fg ${drawerOpen ? 'text-brand-text' : 'text-fg-muted'}`}>
+          <LineIcon name="panel" size={18} stroke={2} />
+        </button>
+      </div>
+      {group ? (
+        <div data-testid="room-controls-bar"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border-soft px-5 py-1.5">
+          <WhisperHideToggle channelId={channel.id} inputs={controlInputs} />
+          <SeatToggle channelId={channel.id} inputs={controlInputs} onGoToVote={onGoToVote} />
+          <RoomProgressControls channelId={channel.id} inputs={controlInputs} />
+        </div>
       ) : null}
-      <button type="button" data-testid="room-search-open" aria-label={t('room.header.search')}
-        onClick={() => setSearchOpen(true)}
-        className="flex h-10 w-10 shrink-0 items-center justify-center text-fg-muted hover:text-fg">
-        <LineIcon name="search" size={18} stroke={2} />
-      </button>
-      <button type="button" data-testid="room-info-toggle" aria-label={t('room.header.info')}
-        aria-expanded={drawerOpen} onClick={onToggleDrawer}
-        className={`flex h-10 w-10 shrink-0 items-center justify-center hover:text-fg ${drawerOpen ? 'text-brand-text' : 'text-fg-muted'}`}>
-        <LineIcon name="panel" size={18} stroke={2} />
-      </button>
       {canOpenVote && voteOpen ? (
         <OpenVoteDialog open channelId={channel.id} onOpenChange={setVoteOpen} />
       ) : null}
