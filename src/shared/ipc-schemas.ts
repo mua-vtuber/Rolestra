@@ -255,6 +255,10 @@ export const v3ChannelSchemas = {
     progressionMode: z.enum(PROGRESSION_MODES).optional(),
     autoRoundLimit: z.number().int().min(1).max(AUTO_ROUND_LIMIT_MAX).optional(),
   }),
+  'room:set-user-seat': z.strictObject({
+    channelId: z.string().min(1).max(128),
+    seat: z.enum(ROOM_SEATS),
+  }),
   'room:archive': z.object({ channelId: z.string().min(1).max(128) }),
   'room:delete': z.object({ channelId: z.string().min(1).max(128) }),
   'room:get-members': z.object({ channelId: z.string().min(1).max(128) }),

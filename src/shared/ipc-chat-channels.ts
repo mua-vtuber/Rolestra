@@ -8,6 +8,7 @@ import type {
   ChatRoom, ChatRoomMember, CreateChatRoomParticipant, CreateChatRoomRequest, EnsureDefaultRoomResponse,
 } from './chat-room-types';
 import type { ProgressionMode, RoomOptions, WhisperVisibility } from './room-options-types';
+import type { RoomSeat } from './room-seat-types';
 import type { AppLocale } from './locale-types';
 import type { Message } from './message-types';
 import type { ChatVote, ChatVoteProposal, ChatVoteValue } from './chat-vote-types';
@@ -66,6 +67,10 @@ export type ChatIpcChannelMap = {
       autoRoundLimit?: number;
     };
     response: { options: RoomOptions };
+  };
+  'room:set-user-seat': {
+    request: { channelId: string; seat: RoomSeat };
+    response: { seat: RoomSeat; changed: boolean };
   };
   'room:archive': {
     request: { channelId: string };

@@ -14,6 +14,7 @@ import type { RoomAutoResponder } from '../channels/room-auto-responder';
 import { RoomContextQueries } from '../channels/room-context-queries';
 import type { RoomInputGuards } from '../channels/room-input-guards';
 import { RoundTriggerRegistry } from '../channels/round-trigger';
+import { SeatChangeService } from '../channels/seat-change-service';
 import type { ChatServices } from './chat-services';
 
 export interface LateBoundRoomInputGuards extends RoomInputGuards {
@@ -73,6 +74,7 @@ export interface RoomControlRuntime {
   roundTrigger: RoundTriggerRegistry;
   autoRoundRunner: AutoRoundRunner;
   advanceRoundService: ChatAdvanceRoundService;
+  seatChangeService: SeatChangeService;
   roomContextQueries: RoomContextQueries;
 }
 
@@ -135,5 +137,15 @@ export function wireRoomControlRuntime(
     roundMembers: (channelId) => services.chatRoomService.listMembers(channelId).length,
   });
 
-  return { roundTrigger, autoRoundRunner, advanceRoundService, roomContextQueries };
+  const seatChangeService = new SeatChangeService({
+    db,
+    rooms: services.chatRoomService,
+    seats: services.roomSeatService,
+    messages: services.messageService,
+    probe: services.activityProbe,
+    guards: services.roomInputGuards,
+    resetAutoRun: (channelId) => autoRoundRunner.reset(channelId),
+  });
+
+  return { roundTrigger, autoRoundRunner, advanceRoundService, seatChangeService, roomContextQueries };
 }

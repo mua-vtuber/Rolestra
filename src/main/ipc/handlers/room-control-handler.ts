@@ -11,6 +11,7 @@ import { RoomSeatError } from '../../channels/room-control-errors';
 import type { RoomOptionsService } from '../../channels/room-options-service';
 import type { RoomSeatService } from '../../channels/room-seat-service';
 import type { RoundTriggerRegistry } from '../../channels/round-trigger';
+import type { SeatChangeService } from '../../channels/seat-change-service';
 
 export interface RoomViewDeps {
   seats: Pick<RoomSeatService, 'getEffectiveSeat'>;
@@ -21,6 +22,7 @@ export interface RoomViewDeps {
 let advanceRoundAccessor: (() => ChatAdvanceRoundService) | null = null;
 let roomOptionsAccessor: (() => RoomOptionsService) | null = null;
 let roomViewDepsAccessor: (() => RoomViewDeps) | null = null;
+let seatChangeAccessor: (() => SeatChangeService) | null = null;
 
 export function setChatAdvanceRoundServiceAccessor(fn: () => ChatAdvanceRoundService): void {
   advanceRoundAccessor = fn;
@@ -32,6 +34,10 @@ export function setRoomOptionsServiceAccessor(fn: () => RoomOptionsService): voi
 
 export function setRoomViewDepsAccessor(fn: () => RoomViewDeps): void {
   roomViewDepsAccessor = fn;
+}
+
+export function setSeatChangeServiceAccessor(fn: () => SeatChangeService): void {
+  seatChangeAccessor = fn;
 }
 
 function getAdvanceRoundService(): ChatAdvanceRoundService {
@@ -53,6 +59,13 @@ function getRoomViewDeps(): RoomViewDeps {
     throw new Error('room-control handler: room view deps not initialized');
   }
   return roomViewDepsAccessor();
+}
+
+function getSeatChangeService(): SeatChangeService {
+  if (!seatChangeAccessor) {
+    throw new Error('room-control handler: seat change service not initialized');
+  }
+  return seatChangeAccessor();
 }
 
 /**
@@ -98,4 +111,11 @@ export function handleRoomUpdateOptions(
     autoRoundLimit: data.autoRoundLimit,
   });
   return { options };
+}
+
+/** room:set-user-seat */
+export function handleRoomSetUserSeat(
+  data: IpcRequest<'room:set-user-seat'>,
+): IpcResponse<'room:set-user-seat'> {
+  return getSeatChangeService().setSeat(data.channelId, USER_SEAT_HOLDER, data.seat);
 }

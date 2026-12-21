@@ -15,6 +15,7 @@ import {
   setChatAdvanceRoundServiceAccessor,
   setRoomOptionsServiceAccessor,
   setRoomViewDepsAccessor,
+  setSeatChangeServiceAccessor,
 } from '../ipc/handlers/room-control-handler';
 import { setChatPassServiceAccessor } from '../ipc/handlers/chat-pass-handler';
 import { setChatRoundStateAccessor } from '../ipc/handlers/chat-round-handler';
@@ -25,6 +26,7 @@ import { providerRegistry } from '../providers/registry';
 import type { ChatAdvanceRoundService } from '../channels/chat-advance-round-service';
 import type { RoomAutoResponder } from '../channels/room-auto-responder';
 import type { RoundTriggerRegistry } from '../channels/round-trigger';
+import type { SeatChangeService } from '../channels/seat-change-service';
 import {
   setChatRoomInviteServiceAccessor,
   setChatRoomServiceAccessor,
@@ -44,6 +46,7 @@ export interface ChatAccessorsRuntime {
   responder: Pick<RoomAutoResponder, 'hasActiveRound' | 'activeRoundChannelIds' | 'replyToUserWhisper'>;
   roundTrigger: RoundTriggerRegistry;
   advanceRoundService: ChatAdvanceRoundService;
+  seatChangeService: SeatChangeService;
 }
 
 export function wireChatAccessors(
@@ -52,7 +55,7 @@ export function wireChatAccessors(
   streamBridge: StreamBridge,
   runtime: ChatAccessorsRuntime,
 ): void {
-  const { responder, roundTrigger, advanceRoundService } = runtime;
+  const { responder, roundTrigger, advanceRoundService, seatChangeService } = runtime;
   const userWhisperService = new UserWhisperService({
     channels: services.channelService, rooms: services.chatRoomService,
     providerLookup: providerRegistry, messages: services.messageService,
@@ -73,6 +76,7 @@ export function wireChatAccessors(
   setRoundTriggerRegistryAccessor(() => roundTrigger);
   setRoomArchiveRoundTriggerAccessor(() => roundTrigger);
   setChatAdvanceRoundServiceAccessor(() => advanceRoundService);
+  setSeatChangeServiceAccessor(() => seatChangeService);
   setRoomOptionsServiceAccessor(() => services.roomOptionsService);
   setRoomViewDepsAccessor(() => ({
     seats: services.roomSeatService,

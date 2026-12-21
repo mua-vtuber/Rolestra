@@ -31,7 +31,11 @@ import {
   handleMessageAppend, handleMessageListByChannel, handleMessageSearch,
 } from './handlers/message-handler';
 import { handleChatPassTurn } from './handlers/chat-pass-handler';
-import { handleChatAdvanceRound, handleRoomUpdateOptions } from './handlers/room-control-handler';
+import {
+  handleChatAdvanceRound,
+  handleRoomSetUserSeat,
+  handleRoomUpdateOptions,
+} from './handlers/room-control-handler';
 import { handleChatSendWhisper } from './handlers/chat-user-whisper-handler';
 import { handleChatListActiveRounds } from './handlers/chat-round-handler';
 import {
@@ -187,6 +191,10 @@ export function registerIpcHandlers(
   handle('room:update-options', (data) => {
     requireChatChannel(channels, data.channelId, rooms);
     return handleRoomUpdateOptions(data);
+  });
+  handle('room:set-user-seat', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleRoomSetUserSeat(data);
   });
   handle('room:archive', (data) => handleRoomArchive(data));
   handle('room:delete', (data) => handleRoomDelete(data));
