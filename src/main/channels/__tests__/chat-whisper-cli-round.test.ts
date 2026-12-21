@@ -51,8 +51,8 @@ describe('CLI recipient keeps its public turn after a private reply (A3)', () =>
     const second = rt.messages.append({ channelId: room.id, meetingId: null,
       authorId: 'user', authorKind: 'user', role: 'user', content: 'U2' });
 
-    await rt.responder.handle(first, room);
-    await rt.responder.handle(second, room);
+    await rt.startRound(room, first, 'user_message');
+    await rt.startRound(room, second, 'user_message');
 
     expect(rt.publicReplies(room.id, 'bob')).toEqual(['first answer', 'second answer']);
     const [firstCall, secondCall] = rt.callsFor('bob');

@@ -1,17 +1,17 @@
 import type Database from 'better-sqlite3';
+import { roundSourceSql } from './round-source-kinds';
 
-/** One durable claim per explicit user message. Interrupted claims never replay. */
+/** One durable claim per round source row. Interrupted claims never replay. */
 export class ChatWhisperRoundRepository {
   constructor(private readonly db: Database.Database) {}
 
-  claim(channelId: string, userMessageId: string): boolean {
+  claim(channelId: string, sourceMessageId: string): boolean {
     const now = Date.now();
     const result = this.db.prepare(`INSERT OR IGNORE INTO chat_whisper_rounds
       (channel_id, user_message_id, status, created_at, updated_at)
-      SELECT channel_id, id, 'running', ?, ? FROM messages
-      WHERE id = ? AND channel_id = ? AND author_kind = 'user'
-        AND role = 'user' AND visibility = 'public'`)
-      .run(now, now, userMessageId, channelId);
+      SELECT m.channel_id, m.id, 'running', ?, ? FROM messages m
+      WHERE m.id = ? AND m.channel_id = ? AND ${roundSourceSql('m')}`)
+      .run(now, now, sourceMessageId, channelId);
     return result.changes === 1;
   }
 

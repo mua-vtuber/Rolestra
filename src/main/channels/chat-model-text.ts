@@ -70,8 +70,8 @@ export function roomTurnHint(recipients: ReadonlyArray<{ id: string; name: strin
   return `Room turn: reply with {"public":"message"|null,"whispers":[{"recipientId":"ID","content":"message"}]}. You may whisper to any of these participants, at most once each: ${JSON.stringify(recipients)}. {"public":null,"whispers":[]} stays silent this turn. ${silence} Never publish private content. ${VOTE_PROPOSAL_LINE} ${NO_FENCE_LINE}`;
 }
 
-/** What started a round: a user message, or the pass button (spec 2026-10-01 F1). */
-export type ChatRoundSourceKind = 'message' | 'pass';
+/** What started a round: a user message, pass button, advance/auto or narration. */
+export type ChatRoundSourceKind = 'message' | 'pass' | 'advance' | 'narration';
 
 /** Regular-turn hint line of a pass round (spec 2026-10-01 F1-4). */
 const PASS_ROUND_LINE = 'The user passed without adding anything. Speak only if you have something new to say; otherwise stay silent.';

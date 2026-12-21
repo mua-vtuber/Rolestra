@@ -43,10 +43,25 @@ export interface ChatTurnCall {
   withinFailureNotice?: () => void;
 }
 
-/** The stored row a round is bound to, and whether it came from the pass button (F1). */
+/** Origin kind of a round started through `RoundTrigger` (spec 2026-12-10 §1-5, §5-5). */
+export type RoundSourceKind = 'advance' | 'auto' | 'user_message' | 'pass' | 'narration' | 'vote_result';
+
+export function chatRoundSourceKindOf(kind: RoundSourceKind): ChatRoundSourceKind {
+  switch (kind) {
+    case 'pass': return 'pass';
+    case 'advance':
+    case 'auto': return 'advance';
+    case 'narration': return 'narration';
+    case 'user_message':
+    case 'vote_result': return 'message';
+  }
+}
+
+/** The stored row a round is bound to and its source kind. */
 export interface ChatRoundSource {
   messageId: string;
   kind: ChatRoundSourceKind;
+  roundSourceKind: RoundSourceKind;
 }
 
 export interface ChatRoomTurnsDeps {

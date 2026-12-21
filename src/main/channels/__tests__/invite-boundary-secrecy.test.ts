@@ -205,7 +205,7 @@ describe.each<Kind>(['cli', 'api'])('invited AI never receives pre-join rows (%s
       const source = rt.messages.append(userRow(room, 'ROUND_BEFORE_INVITE'));
       rt.invite(room, ['late']);
       scriptRound(rt, ['x', 'y']);
-      await rt.responder.handle(source, room);
+      await rt.startRound(room, source, 'user_message');
       expect(rt.publicReplies(room.id, 'y')).toContain(`y line ${roundNo}`);
       expect(rt.callsFor('late')).toHaveLength(0);
       expect(rt.notices(room.id)).toEqual([]);

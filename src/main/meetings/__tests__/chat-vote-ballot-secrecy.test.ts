@@ -101,7 +101,7 @@ describe('user ballot secrecy (spec 2026-10-21 unified-vote 5-7)', () => {
     const sent = votes.sendResult(vote.questionId);
     const resultRow = rt.observer(room.id).find((message) => message.id === sent.resultMessageId)!;
     scriptRound('three');
-    await rt.responder.handle(resultRow, room as Channel);
+    await rt.startRound(room as Channel, resultRow, 'vote_result');
     expect(rt.callsFor('c1')[1]!.resumed).not.toBeNull();
     const tally = 'Final tally — agree: 3; oppose: 1; abstain: 0; unanswered: 0.';
     expect(modelFacingText(rt.callsFor('a1')[1]!)).toContain(tally);

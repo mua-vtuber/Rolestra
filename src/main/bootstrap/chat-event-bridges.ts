@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron';
+import { isChatPassMessage, isChatVoteResultMessage } from '../../shared/message-types';
 import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, RoomAutoResponder } from '../channels/room-auto-responder';
 import { ChatSessionCoordinator } from '../channels/chat-session-coordinator';
 import { ChatSessionRepository } from '../channels/chat-session-repository';
@@ -71,17 +72,24 @@ export function wireChatMessageFlows(services: ChatServices): RoomAutoResponder 
         message.role === 'user' &&
         chatRoomService?.get(channel.id)?.archivedAt === null
       ) {
-        void responder.handle(message, channel).catch((err: unknown) => {
-          tryGetLogger()?.error({
-            component: 'chat-auto-responder',
-            action: 'listener-error',
-            result: 'failure',
-            metadata: {
-              channelId: channel.id,
-              error: err instanceof Error ? err.message : String(err),
-            },
+        if (roundRepository.claim(channel.id, message.id)) {
+          const sourceKind = isChatPassMessage(message)
+            ? 'pass'
+            : isChatVoteResultMessage(message)
+              ? 'vote_result'
+              : 'user_message';
+          void responder.enqueueRound(channel, message, sourceKind).catch((err: unknown) => {
+            tryGetLogger()?.error({
+              component: 'chat-auto-responder',
+              action: 'listener-error',
+              result: 'failure',
+              metadata: {
+                channelId: channel.id,
+                error: err instanceof Error ? err.message : String(err),
+              },
+            });
           });
-        });
+        }
       }
       if (chatRoomService?.get(channel.id)?.archivedAt === null) {
         proposalFlow.onMessage(message);

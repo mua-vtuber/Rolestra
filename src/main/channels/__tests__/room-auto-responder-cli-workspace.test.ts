@@ -84,7 +84,7 @@ describe('RoomAutoResponder — CLI workspace (R12-X T4)', () => {
       mkCliProvider(stream as unknown as never),
     );
 
-    await build().handle(mkChannelMessage('hi'), roomChannel);
+    await build().enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
 
     expect(stream.mock.calls[0]![2]).toEqual(BOUNDED_WORKSPACE);
     expect(messageService.append.mock.calls[0]![0]).toMatchObject({ role: 'assistant', content: 'ok' });
@@ -106,7 +106,7 @@ describe('RoomAutoResponder — CLI workspace (R12-X T4)', () => {
       mkCliProvider(stream as unknown as never),
     );
 
-    await build().handle(mkChannelMessage('hi'), { ...roomChannel, permissions });
+    await build().enqueueRound({ ...roomChannel, permissions }, mkChannelMessage('hi'), 'user_message');
 
     expect(stream.mock.calls[0]![2]).toEqual(BOUNDED_WORKSPACE);
   });
@@ -120,7 +120,7 @@ describe('RoomAutoResponder — CLI workspace (R12-X T4)', () => {
       mkProvider(stream as unknown as () => AsyncGenerator<string>),
     );
 
-    await build().handle(mkChannelMessage('hi'), roomChannel);
+    await build().enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
 
     expect(stream.mock.calls[0]![2]).not.toHaveProperty('cliWorkspace');
   });
@@ -138,7 +138,7 @@ describe('RoomAutoResponder — CLI workspace (R12-X T4)', () => {
       model: 'unknown',
     };
     providerLookup.get.mockReturnValue(provider);
-    await build().handle(mkChannelMessage('hi'), roomChannel);
+    await build().enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
     expect(stream).not.toHaveBeenCalled();
     expect(messageService.append.mock.calls[0]?.[0]).toMatchObject({
       role: 'system', content: 'provider_error', meta: { chatError: 'provider_error' },
@@ -152,7 +152,7 @@ describe('RoomAutoResponder — CLI workspace (R12-X T4)', () => {
       throw new Error('[arena-root] consensus folder unavailable: EACCES');
     });
 
-    await build().handle(mkChannelMessage('hi'), roomChannel);
+    await build().enqueueRound(roomChannel, mkChannelMessage('hi'), 'user_message');
 
     expect(stream).not.toHaveBeenCalled();
     expect(messageService.append.mock.calls[0]![0]).toMatchObject({

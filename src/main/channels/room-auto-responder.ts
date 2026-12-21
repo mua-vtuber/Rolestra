@@ -25,7 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Channel } from '../../shared/channel-types';
 import type { ChatRoomMember } from '../../shared/chat-room-types';
-import { isChatPassMessage, type Message as ChannelMessage } from '../../shared/message-types';
+import type { Message as ChannelMessage } from '../../shared/message-types';
 import type {
   ChatActivityPhase, StreamChatActivityPayload, StreamChatRoundPayload,
 } from '../../shared/stream-events';
@@ -40,9 +40,28 @@ import { ChatCallTracker, type TrackedChatCall } from './chat-call-tracker';
 import type { ChatUserWhisperReplyRepository } from './chat-user-whisper-reply-repository';
 import { ChatUserWhisperTurns } from './chat-user-whisper-turns';
 import { ChatRoomTurns, type ChatRoundSource, type ChatTurnCall, type RoomTurnOutcome } from './chat-room-turns';
+import { chatRoundSourceKindOf, type RoundSourceKind } from './chat-room-turn-types';
 import { ROOM_RESPONDER_LOG_COMPONENT, RoomChatNotices } from './room-chat-notices';
+import {
+  ROUND_FINISHED_EVENT,
+  RoomRoundQueue,
+  RoundExecutionError,
+  type RoomRoundControl,
+  type RoundEnqueuer,
+  type RoundFinishedEvent,
+  type RoundResult,
+} from './room-round-queue';
 import { RoomTurnProviderCall } from './room-turn-provider-call';
 import { RoomUserWhisperReplies } from './room-user-whisper-replies';
+
+export { chatRoundSourceKindOf, type RoundSourceKind } from './chat-room-turn-types';
+export {
+  ROUND_FINISHED_EVENT,
+  type RoomRoundControl,
+  type RoundEndReason,
+  type RoundEnqueuer,
+  type RoundFinishedEvent,
+} from './room-round-queue';
 
 export interface RoomAutoResponderDeps {
   channelService: Partial<Pick<ChannelService, 'get'>>;
@@ -88,15 +107,13 @@ export const CHAT_ACTIVITY_EVENT = 'activity';
  */
 export const CHAT_ROUND_EVENT = 'round';
 
-export class RoomAutoResponder extends EventEmitter {
+export class RoomAutoResponder extends EventEmitter implements RoomRoundControl, RoundEnqueuer {
   private shuttingDown = false;
-  private readonly pendingByRoom = new Map<string, Promise<void>>();
+  private readonly queue = new RoomRoundQueue();
   private readonly closedRooms = new Set<string>();
   private readonly closeTasks = new Set<Promise<void>>();
   /** Every provider call each channel has queued or writing, and their abort controllers. */
   private readonly calls = new ChatCallTracker();
-  /** Closed rooms whose round already reported `false` while their last promise still settles. */
-  private readonly roundEndedEarly = new Set<string>();
   private readonly roomTurns: ChatRoomTurns;
   private readonly userWhisperReplies: RoomUserWhisperReplies;
   private readonly notices: RoomChatNotices;
@@ -143,7 +160,21 @@ export class RoomAutoResponder extends EventEmitter {
    * behind one. The pass button is refused then (spec 2026-10-01 F1-5).
    */
   hasActiveRound(channelId: string): boolean {
-    return this.pendingByRoom.has(channelId);
+    return this.queue.hasActive(channelId);
+  }
+
+  isRoundActive(channelId: string): boolean {
+    return this.queue.hasActive(channelId);
+  }
+
+  /** Requests a soft stop after the currently speaking turn of an `auto`/`advance` round. */
+  stopAfterCurrentTurn(channelId: string): void {
+    this.queue.requestStop(channelId);
+  }
+
+  /** Number of rounds queued behind the currently running round for `channelId`. */
+  queuedRoundCount(channelId: string): number {
+    return this.queue.queuedRoundCount(channelId);
   }
 
   /**
@@ -151,22 +182,50 @@ export class RoomAutoResponder extends EventEmitter {
    * last reported for each (QA M1). A reloaded renderer starts from this.
    */
   activeRoundChannelIds(): string[] {
-    return [...this.pendingByRoom.keys()].filter((channelId) => !this.roundEndedEarly.has(channelId));
+    return this.queue.activeChannelIds();
   }
 
-  async handle(_message: ChannelMessage, channel: Channel): Promise<void> {
-    if (this.shuttingDown) return;
-    const prior = this.pendingByRoom.get(channel.id);
-    const current = (prior ?? Promise.resolve()).catch(() => undefined).then(() => this.handleNow(_message, channel));
-    this.pendingByRoom.set(channel.id, current);
-    if (prior === undefined) this.reportRound(channel.id, true);
+  /**
+   * Enqueues one round whose source row was already claimed by the caller
+   * (`RoundTrigger.startRound`). Always emits `round-finished` exactly once
+   * across every exit path.
+   */
+  async enqueueRound(channel: Channel, source: ChannelMessage, sourceKind: RoundSourceKind): Promise<void> {
+    if (this.shuttingDown) {
+      this.reportRoundFinished({
+        channelId: channel.id,
+        source: { messageId: source.id, kind: sourceKind },
+        outcomes: [],
+        endReason: 'closed',
+      });
+      return;
+    }
+
+    let result: RoundResult = { endReason: 'error', outcomes: [] };
     try {
-      await current;
-    } finally {
-      if (this.pendingByRoom.get(channel.id) === current) {
-        this.pendingByRoom.delete(channel.id);
-        if (!this.roundEndedEarly.delete(channel.id)) this.reportRound(channel.id, false);
+      await this.queue.enqueue(
+        channel.id,
+        async () => {
+          result = await this.handleNow(source, channel, sourceKind);
+        },
+        {
+          onRoundStart: () => this.reportRound(channel.id, true),
+          onRoundIdle: () => this.reportRound(channel.id, false),
+        },
+      );
+    } catch (error) {
+      if (error instanceof RoundExecutionError) {
+        result = { endReason: 'error', outcomes: error.outcomes };
+        throw error.cause;
       }
+      throw error;
+    } finally {
+      this.reportRoundFinished({
+        channelId: channel.id,
+        source: { messageId: source.id, kind: sourceKind },
+        outcomes: result.outcomes,
+        endReason: result.endReason,
+      });
     }
   }
 
@@ -183,65 +242,94 @@ export class RoomAutoResponder extends EventEmitter {
     return this.userWhisperReplies.whenSettled(channelId);
   }
 
-  private async handleNow(source: ChannelMessage, channel: Channel): Promise<void> {
-    if (this.isChannelClosed(channel.id)) return;
-    this.assertChannelActive(channel.id);
-    // Only chat rooms answer (spec 2026-10-22 dm-removal); anything else is a wiring error.
-    const room = this.deps.roomService?.get(channel.id) ? this.deps.roomService : null;
-    if (channel.kind !== 'user' || room === null) throw new Error(`Chat room not found: ${channel.id}`);
-    const roomMembers = room.listMembers(channel.id);
-    // Speaker names use every member; regular turns only round members (spec 2026-10-20 7-5).
-    const members = room.listRoundMembers(channel.id, source.id);
-    if (members.length === 0) {
-      tryGetLogger()?.warn({
-        component: ROOM_RESPONDER_LOG_COMPONENT,
-        action: 'no-member',
-        result: 'failure',
-        metadata: { channelId: channel.id },
-      });
-      return;
+  private async handleNow(
+    source: ChannelMessage,
+    channel: Channel,
+    sourceKind: RoundSourceKind,
+  ): Promise<RoundResult> {
+    if (this.isChannelClosed(channel.id)) {
+      this.deps.roundRepository?.interrupt(channel.id, source.id);
+      return { endReason: 'closed', outcomes: [] };
     }
+    try {
+      this.assertChannelActive(channel.id);
+      // Only chat rooms answer (spec 2026-10-22 dm-removal); anything else is a wiring error.
+      const room = this.deps.roomService?.get(channel.id) ? this.deps.roomService : null;
+      if (channel.kind !== 'user' || room === null) throw new Error(`Chat room not found: ${channel.id}`);
+      const roomMembers = room.listMembers(channel.id);
+      // Speaker names use every member; regular turns only round members (spec 2026-10-20 7-5).
+      const members = room.listRoundMembers(channel.id, source.id);
+      if (members.length === 0) {
+        tryGetLogger()?.warn({
+          component: ROOM_RESPONDER_LOG_COMPONENT,
+          action: 'no-member',
+          result: 'failure',
+          metadata: { channelId: channel.id },
+        });
+        this.deps.roundRepository?.finish(channel.id, source.id);
+        return { endReason: 'no_member', outcomes: [] };
+      }
 
-    // 채팅방은 사용자 메시지 1건마다 라운드 1회: 참가 캐릭터가 순서대로 1턴씩
-    // 차례를 갖는다. 각 차례는 공개 발언·귓속말 (여러 개)·침묵을 자유롭게 고른다 (chat-room-turns.ts). 저장할 때마다
-    // messageService.append → stream:channel-message → renderer 가 1명씩
-    // 차례로 표시한다.
-    await this.runRound(channel, {
-      messageId: source.id, kind: isChatPassMessage(source) ? 'pass' : 'message',
-    }, members, roomMembers);
+      return await this.runRound(channel, {
+        messageId: source.id,
+        kind: chatRoundSourceKindOf(sourceKind),
+        roundSourceKind: sourceKind,
+      }, members, roomMembers);
+    } catch (error) {
+      if (error instanceof RoundExecutionError) {
+        throw error;
+      }
+      this.deps.roundRepository?.interrupt(channel.id, source.id);
+      throw error;
+    }
   }
 
   /**
-   * One round of a room, bound to the stored row that
-   * started it (`source.messageId`, claimed once in `chat_whisper_rounds`): a
-   * user message, or the pass row the pass button stored (spec 2026-10-01 F1),
-   * whose round asks each member for new content or silence.
+   * One round of a room, bound to an already-claimed source row.
    * Every member takes one regular turn in order; each turn runs its whisper
    * threads to the end before the next member (`chat-room-turns.ts`).
    *
    * When every member's regular turn was an explicit silence, the observer
-   * gets one code-only notice (spec 2026-10-01 F3). A failed turn or a room
-   * that closed during the round never produces it.
+   * gets one code-only notice (spec 2026-10-01 F3). A failed turn, a stopped
+   * auto round, or a room that closed during the round never produces it.
    */
-  private async runRound(channel: Channel, source: ChatRoundSource, members: ReadonlyArray<{ providerId: string }>,
-    roomMembers: ChatRoomMember[] | null): Promise<void> {
+  private async runRound(
+    channel: Channel,
+    source: ChatRoundSource,
+    members: ReadonlyArray<{ providerId: string }>,
+    roomMembers: ChatRoomMember[] | null,
+  ): Promise<RoundResult> {
     const sourceMessageId = source.messageId;
-    if (this.deps.roundRepository && !this.deps.roundRepository.claim(channel.id, sourceMessageId)) return;
+    const stoppable = source.roundSourceKind === 'advance' || source.roundSourceKind === 'auto';
+    const outcomes: RoomTurnOutcome[] = [];
+    let stopped = false;
     try {
-      const outcomes: RoomTurnOutcome[] = [];
       for (const member of members) {
         if (this.isChannelClosed(channel.id)) break;
+        if (stoppable && this.queue.isStopRequested(channel.id)) {
+          stopped = true;
+          break;
+        }
         outcomes.push(await this.roomTurns.runTurn(channel, member.providerId, roomMembers, source));
       }
-      if (!this.isChannelClosed(channel.id) && outcomes.length === members.length &&
-          outcomes.every((outcome) => outcome === 'silent')) {
+      if (this.isChannelClosed(channel.id)) {
+        this.deps.roundRepository?.interrupt(channel.id, sourceMessageId);
+        return { endReason: 'closed', outcomes };
+      }
+      if (stopped) {
+        this.queue.clearStop(channel.id);
+        this.deps.roundRepository?.finish(channel.id, sourceMessageId);
+        return { endReason: 'stopped', outcomes };
+      }
+      if (outcomes.length === members.length && outcomes.every((outcome) => outcome === 'silent')) {
         this.notices.appendRoundSilence(channel.id);
       }
-      if (this.isChannelClosed(channel.id)) this.deps.roundRepository?.interrupt(channel.id, sourceMessageId);
-      else this.deps.roundRepository?.finish(channel.id, sourceMessageId);
+      if (stoppable) this.queue.clearStop(channel.id);
+      this.deps.roundRepository?.finish(channel.id, sourceMessageId);
+      return { endReason: 'completed', outcomes };
     } catch (error) {
       this.deps.roundRepository?.interrupt(channel.id, sourceMessageId);
-      throw error;
+      throw new RoundExecutionError(error, outcomes);
     }
   }
 
@@ -294,13 +382,20 @@ export class RoomAutoResponder extends EventEmitter {
     this.emitSignal(CHAT_ROUND_EVENT, { channelId, active } satisfies StreamChatRoundPayload);
   }
 
+  private reportRoundFinished(event: RoundFinishedEvent): void {
+    this.emitSignal(ROUND_FINISHED_EVENT, event);
+  }
+
   /** Ends the writing indicator of every call of a channel whose room just closed or paused (QA m6). */
   private endChannelActivity(channelId: string): void {
     for (const call of this.calls.releaseChannel(channelId)) this.emitActivity(call, 'idle');
   }
 
   /** A listener failure is logged and never breaks the turn or round it reports on. */
-  private emitSignal(event: string, payload: StreamChatActivityPayload | StreamChatRoundPayload): void {
+  private emitSignal(
+    event: string,
+    payload: StreamChatActivityPayload | StreamChatRoundPayload | RoundFinishedEvent,
+  ): void {
     try {
       this.emit(event, payload);
     } catch (error) {
@@ -326,12 +421,12 @@ export class RoomAutoResponder extends EventEmitter {
 
   closeRoom(channelId: string): void {
     this.closedRooms.add(channelId);
+    this.queue.clearStop(channelId);
     this.calls.abortChannel(channelId);
     // The observer stops seeing "writing" / "waiting" now, not when a queued
     // CLI turn of this room finally reaches the front of the shared queue.
     this.endChannelActivity(channelId);
-    if (this.pendingByRoom.has(channelId) && !this.roundEndedEarly.has(channelId)) {
-      this.roundEndedEarly.add(channelId);
+    if (this.queue.markEndedEarly(channelId)) {
       this.reportRound(channelId, false);
     }
     // The round-repository interrupt must never block the CLI clone cleanup
@@ -365,7 +460,7 @@ export class RoomAutoResponder extends EventEmitter {
     this.calls.abortAll();
     this.deps.roundRepository?.interruptRunning();
     // Reply-call states stay as they are: the next start interrupts them (spec 2026-10-18 8-6).
-    await Promise.allSettled([...this.pendingByRoom.values(), ...this.userWhisperReplies.pending()]);
+    await Promise.allSettled([...this.queue.allPending(), ...this.userWhisperReplies.pending()]);
     await Promise.allSettled([...this.closeTasks]);
     await this.deps.cliSessionCoordinator?.shutdown();
   }

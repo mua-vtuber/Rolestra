@@ -24,7 +24,7 @@ import { ChatSessionRepository } from '../chat-session-repository';
 import { ChatUserWhisperReplyRepository } from '../chat-user-whisper-reply-repository';
 import { ChatWhisperRoundRepository } from '../chat-whisper-round-repository';
 import { ChatPassService } from '../chat-pass-service';
-import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, RoomAutoResponder } from '../room-auto-responder';
+import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, RoomAutoResponder, type RoundSourceKind } from '../room-auto-responder';
 import { MessageRepository } from '../message-repository';
 import { MessageService } from '../message-service';
 import { reportInterruptedUserWhisperReplies } from '../user-whisper-recovery';
@@ -140,6 +140,8 @@ export interface ChatRuntime {
   invite(channel: Channel, providerIds: string[]): ChatRoomMember[];
   /** Appends a real user row, then runs the responder for it. */
   sendUser(channel: Channel, content: string): Promise<void>;
+  /** Claims `source` and enqueues a round (mirrors chat-event-bridges / RoundTrigger). */
+  startRound(channel: Channel, source: Message, kind: RoundSourceKind): Promise<void>;
   /**
    * Stores a user whisper to one AI through `MessageService.appendUserWhisper`
    * only; the responder is not run, so no reply call happens.
@@ -260,7 +262,11 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
   });
   const invites = new ChatRoomInviteService(roomRepository, providerLookup, profiles, messages, readUserName);
   const userReplies = new ChatUserWhisperReplyRepository(db);
-  const buildResponder = (): { coordinator: ChatSessionCoordinator; responder: RoomAutoResponder } => {
+  const buildResponder = (): {
+    coordinator: ChatSessionCoordinator;
+    responder: RoomAutoResponder;
+    roundRepository: ChatWhisperRoundRepository;
+  } => {
     const coordinator = new ChatSessionCoordinator(new ChatSessionRepository(db),
       asAbsolutePath('C:/chat-cli-instructions', 'chat-runtime-harness'), (source) => {
       let sessionId: string | null = null;
@@ -296,7 +302,7 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
     responder.on(CHAT_ROUND_EVENT, (event: StreamChatRoundPayload) => {
       events.push({ channelId: event.channelId, step: `round:${String(event.active)}` });
     });
-    return { coordinator, responder };
+    return { coordinator, responder, roundRepository };
   };
   let current = buildResponder();
   // The reply call each send started, by whisper id, so `sendWhisper` waits for its own call only.
@@ -324,9 +330,14 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
     setUserNickname(value: unknown): void { settings.userNickname = value; },
     readUserName,
     timeline: (channelId: string) => events.filter((event) => event.channelId === channelId).map((event) => event.step),
+    startRound(channel: Channel, source: Message, kind: RoundSourceKind): Promise<void> {
+      if (!current.roundRepository.claim(channel.id, source.id)) return Promise.resolve();
+      return current.responder.enqueueRound(channel, source, kind);
+    },
     passTurn(channel: Channel): Promise<void> {
       const message = passes.pass(channel.id);
-      return current.responder.handle(message, channel);
+      if (!current.roundRepository.claim(channel.id, message.id)) return Promise.resolve();
+      return current.responder.enqueueRound(channel, message, 'pass');
     },
     get coordinator() { return current.coordinator; },
     get responder() { return current.responder; },
@@ -353,7 +364,8 @@ export function createChatRuntime(input: { cli?: string[]; api?: string[]; names
     sendUser(channel: Channel, content: string): Promise<void> {
       const message = messages.append({ channelId: channel.id, meetingId: null,
         authorId: 'user', authorKind: 'user', role: 'user', content });
-      return current.responder.handle(message, channel);
+      if (!current.roundRepository.claim(channel.id, message.id)) return Promise.resolve();
+      return current.responder.enqueueRound(channel, message, 'user_message');
     },
     sendUserWhisperRow(channel: Channel, recipientId: string, content: string): Message {
       const recipient = providers.get(recipientId);
