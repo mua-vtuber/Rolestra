@@ -12,6 +12,7 @@ import {
   setScreenViewerResolverAccessor,
 } from '../ipc/handlers/message-handler';
 import {
+  setAutoRunDepsAccessor,
   setChatAdvanceRoundServiceAccessor,
   setNarrationServiceAccessor,
   setRoomOptionsServiceAccessor,
@@ -24,9 +25,11 @@ import { setUserWhisperServiceAccessor } from '../ipc/handlers/chat-user-whisper
 import { ChatPassService } from '../channels/chat-pass-service';
 import { UserWhisperService } from '../channels/user-whisper-service';
 import { providerRegistry } from '../providers/registry';
+import type { AutoRoundRunner } from '../channels/auto-round-runner';
 import type { ChatAdvanceRoundService } from '../channels/chat-advance-round-service';
 import type { NarrationService } from '../channels/narration-service';
 import type { RoomAutoResponder } from '../channels/room-auto-responder';
+import type { RoomContextQueries } from '../channels/room-context-queries';
 import type { RoundTriggerRegistry } from '../channels/round-trigger';
 import type { SeatChangeService } from '../channels/seat-change-service';
 import {
@@ -47,9 +50,11 @@ import type { ChatServices } from './chat-services';
 export interface ChatAccessorsRuntime {
   responder: Pick<RoomAutoResponder, 'hasActiveRound' | 'activeRoundChannelIds' | 'replyToUserWhisper'>;
   roundTrigger: RoundTriggerRegistry;
+  autoRoundRunner: AutoRoundRunner;
   advanceRoundService: ChatAdvanceRoundService;
   seatChangeService: SeatChangeService;
   narrationService: NarrationService;
+  roomContextQueries: RoomContextQueries;
 }
 
 export function wireChatAccessors(
@@ -58,7 +63,10 @@ export function wireChatAccessors(
   streamBridge: StreamBridge,
   runtime: ChatAccessorsRuntime,
 ): void {
-  const { responder, roundTrigger, advanceRoundService, seatChangeService, narrationService } = runtime;
+  const {
+    responder, roundTrigger, autoRoundRunner, advanceRoundService,
+    seatChangeService, narrationService, roomContextQueries,
+  } = runtime;
   const userWhisperService = new UserWhisperService({
     channels: services.channelService, rooms: services.chatRoomService,
     providerLookup: providerRegistry, messages: services.messageService,
@@ -81,6 +89,11 @@ export function wireChatAccessors(
   setChatAdvanceRoundServiceAccessor(() => advanceRoundService);
   setSeatChangeServiceAccessor(() => seatChangeService);
   setNarrationServiceAccessor(() => narrationService);
+  setAutoRunDepsAccessor(() => ({
+    runner: autoRoundRunner,
+    rooms: services.chatRoomService,
+    context: roomContextQueries,
+  }));
   setRoomOptionsServiceAccessor(() => services.roomOptionsService);
   setRoomViewDepsAccessor(() => ({
     seats: services.roomSeatService,

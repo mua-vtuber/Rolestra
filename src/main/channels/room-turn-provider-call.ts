@@ -20,6 +20,7 @@ import { isSupportedChatCliCommand } from '../providers/factory';
 import type { BaseProvider } from '../providers/provider-interface';
 import { readTurnUserName } from '../user-profile/turn-user-name';
 import type { ChatCallTracker, TrackedChatCall } from './chat-call-tracker';
+import type { ChatTurnCallResult } from './chat-room-turn-types';
 import { scopeForActivity } from './chat-error-meta';
 import { CHAT_HISTORY_LIMIT, CHAT_RESPONSE_TIMEOUT_MS } from './chat-limits';
 import type { ChatRoomService } from './chat-room-service';
@@ -52,15 +53,19 @@ export interface RoomTurnProviderCallDeps {
   onWriting: (call: TrackedChatCall) => void;
 }
 
+/** Abort reason used when a queued-but-unstarted turn is dropped by auto-run pause (plan D-12). */
+export const ROUND_STOP_ABORT_REASON = 'round_stop_requested' as const;
+
 export class RoomTurnProviderCall {
   constructor(private readonly deps: RoomTurnProviderCallDeps) {}
 
   /**
    * 단일 캐릭터의 provider 호출 1회. 실패 시 system error 알림으로 surface
-   * (silent fallback 금지). 방이 닫혀 끝나면 알림 없이 false. 멤버별로
-   * 독립 — 한 명 실패가 다음 멤버 응답 흐름을 막지 않는다.
+   * (silent fallback 금지). 방이 닫혀 끝나면 알림 없이 'closed', 대기 중
+   * 일시정지로 취소되면 알림 없이 'stopped'. 멤버별로 독립 — 한 명 실패가
+   * 다음 멤버 응답 흐름을 막지 않는다.
    */
-  async run(call: TrackedChatCall, provider: BaseProvider | undefined): Promise<boolean> {
+  async run(call: TrackedChatCall, provider: BaseProvider | undefined): Promise<ChatTurnCallResult> {
     const { turn } = call;
     const { channel, providerId, roomMembers } = turn;
     if (!provider) {
@@ -68,23 +73,28 @@ export class RoomTurnProviderCall {
         channel.id, providerId, 'provider_unavailable', scopeForActivity(turn.activity),
         undefined, turn.withinFailureNotice,
       );
-      return false;
+      return 'failed';
     }
 
     const controller = new AbortController();
-    this.deps.calls.addController(channel.id, controller);
+    this.deps.calls.addController(channel.id, controller, { stoppable: turn.stoppable === true });
     // The response clock covers this turn's own provider call only. A CLI turn
     // may first wait behind other rooms on the shared CLI queue; that wait is
     // not charged (the coordinator calls onStart when the turn leaves it).
+    let started = false;
     let timedOut = false;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const startClock = (): void => {
       timeout = setTimeout(() => { timedOut = true; controller.abort(); }, CHAT_RESPONSE_TIMEOUT_MS);
     };
     const startWriting = (): void => {
+      started = true;
+      this.deps.calls.markStarted(channel.id, controller);
       startClock();
       this.deps.onWriting(call);
     };
+    const wasStoppedBeforeStart = (): boolean =>
+      !started && controller.signal.aborted && controller.signal.reason === ROUND_STOP_ABORT_REASON;
     try {
       if (
         provider.config?.type === 'cli' &&
@@ -119,12 +129,15 @@ export class RoomTurnProviderCall {
           signal: controller.signal,
           onStart: startWriting,
         });
+        if (wasStoppedBeforeStart()) return 'stopped';
         // A closed room is sorted out in the catch below; an open one gets a notice.
         if (result === null) throw new InvalidChatOutputError('empty_response');
       } else {
         const providerMessages = this.buildProviderMessages(channel.id, roomMembers, providerId, turn.userName);
         providerMessages.push({ role: 'system', content: hint });
         provider.resetConversationContext();
+        started = true;
+        this.deps.calls.markStarted(channel.id, controller);
         startClock();
         // Only API/local calls carry the output schema (spec 2026-10-08 F2):
         // a CLI cannot take one, and its session fingerprint stays untouched.
@@ -136,15 +149,16 @@ export class RoomTurnProviderCall {
         if (isEmptyChatOutput(fullContent)) throw new InvalidChatOutputError('empty_response');
         persist(fullContent);
       }
-      return true;
+      return 'completed';
     } catch (err) {
-      if (this.deps.isChannelClosed(channel.id)) return false;
+      if (this.deps.isChannelClosed(channel.id)) return 'closed';
+      if (wasStoppedBeforeStart()) return 'stopped';
       controller.abort();
       this.deps.notices.reportFailure(channel.id, providerId, err, {
         timedOut, action: 'generate-failed', scope: scopeForActivity(turn.activity),
         withinTransaction: turn.withinFailureNotice,
       });
-      return false;
+      return 'failed';
     } finally {
       clearTimeout(timeout);
       this.deps.calls.removeController(channel.id, controller);

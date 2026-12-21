@@ -33,6 +33,9 @@ import {
 import { handleChatPassTurn } from './handlers/chat-pass-handler';
 import {
   handleChatAdvanceRound,
+  handleRoomAutoRunPause,
+  handleRoomAutoRunStart,
+  handleRoomGetAutoRun,
   handleRoomPostNarration,
   handleRoomSetUserSeat,
   handleRoomUpdateOptions,
@@ -200,6 +203,18 @@ export function registerIpcHandlers(
   handle('room:post-narration', (data) => {
     requireChatChannel(channels, data.channelId, rooms);
     return handleRoomPostNarration(data);
+  });
+  handle('room:auto-run-start', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleRoomAutoRunStart(data);
+  });
+  handle('room:auto-run-pause', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleRoomAutoRunPause(data);
+  });
+  handle('room:get-auto-run', (data) => {
+    requireChatChannel(channels, data.channelId, rooms);
+    return handleRoomGetAutoRun(data);
   });
   handle('room:archive', (data) => handleRoomArchive(data));
   handle('room:delete', (data) => handleRoomDelete(data));

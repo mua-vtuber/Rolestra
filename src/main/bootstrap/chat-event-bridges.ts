@@ -1,6 +1,7 @@
 import { BrowserWindow } from 'electron';
 import { isChatPassMessage, isChatVoteResultMessage } from '../../shared/message-types';
 import { USER_SEAT_HOLDER } from '../../shared/room-seat-types';
+import type { AutoRoundRunner } from '../channels/auto-round-runner';
 import { CHAT_ACTIVITY_EVENT, CHAT_ROUND_EVENT, RoomAutoResponder } from '../channels/room-auto-responder';
 import { ChatSessionCoordinator } from '../channels/chat-session-coordinator';
 import { ChatSessionRepository } from '../channels/chat-session-repository';
@@ -115,6 +116,7 @@ export function createChatStreamBridge(
   services: ChatServices,
   responder: RoomAutoResponder,
   roundTrigger?: Pick<RoundTriggerRegistry, 'on' | 'off'>,
+  autoRoundRunner?: AutoRoundRunner,
 ): StreamBridge {
   const bridge = new StreamBridge();
   bridge.connect({
@@ -126,6 +128,7 @@ export function createChatStreamBridge(
     roomOptions: services.roomOptionsService,
     chatRooms: services.chatRoomService,
     roundTrigger,
+    autoRoundRunner,
     chatResponder: { source: responder, activityEvent: CHAT_ACTIVITY_EVENT, roundEvent: CHAT_ROUND_EVENT },
   });
   bridge.onOutbound((event) => {

@@ -91,8 +91,10 @@ export class ChatRoomTurns {
     const listed = recipients.map((item) => ({
       id: participantAlias(channel.id, item.providerId), name: item.displayName }));
     if (offersUser) listed.push({ id: participantAlias(channel.id, USER_AUTHOR_LITERAL), name: userName });
-    const completed = await this.deps.callTurn({
+    const stoppable = round.roundSourceKind === 'advance' || round.roundSourceKind === 'auto';
+    const result = await this.deps.callTurn({
       channel, providerId: senderId, roomMembers, requiresNewInput: false, userName, userSeat,
+      stoppable,
       activity: { kind: 'turn' },
       hint: roomTurnHint(userSeat, listed, round.kind),
       structuredOutput: roomTurnOutputSpec(listed.map((item) => item.id)),
@@ -108,7 +110,8 @@ export class ChatRoomTurns {
         decided.whispers = decision.whispers;
       },
     });
-    if (!completed) return this.deps.isChannelClosed(channel.id) ? 'closed' : 'failed';
+    if (result === 'stopped') return 'stopped';
+    if (result !== 'completed') return this.deps.isChannelClosed(channel.id) ? 'closed' : 'failed';
     if (decided.silent) return 'silent';
     const senderName = this.nameFor(channel.id, senderId, roomMembers);
     for (const whisper of decided.whispers) {
@@ -122,10 +125,11 @@ export class ChatRoomTurns {
       if (!recipient) throw new Error(`Validated whisper recipient missing: ${whisper.recipientId}`);
       const root = this.storeRoot(channel.id, senderId, senderName, recipient, whisper.content, round.messageId);
       if (root === null || this.deps.isChannelClosed(channel.id)) continue;
+      if (stoppable && this.deps.isStopRequested(channel.id)) break;
       await this.runThread(channel, roomMembers, {
         rootId: root.id, sourceMessageId: round.messageId,
         pair: { rootSenderId: senderId, rootRecipientId: recipient.providerId },
-      });
+      }, stoppable);
     }
     return 'spoke';
   }
@@ -133,13 +137,14 @@ export class ChatRoomTurns {
   /**
    * Runs one whisper thread to its end: the reply positions after the root,
    * each asked of the side whose turn it is, until a side declines, a reply
-   * fails, the room closes or the thread is full. A full thread is not asked
-   * again.
+   * fails, the room closes, a soft stop is requested, or the thread is full.
+   * A full thread is not asked again.
    */
   private async runThread(channel: Channel, roomMembers: ChatRoomMember[] | null,
-    thread: WhisperThread): Promise<void> {
+    thread: WhisperThread, stoppable: boolean): Promise<void> {
     for (let seq = WHISPER_THREAD_FIRST_REPLY_SEQ; seq <= CHAT_WHISPER_THREAD_MAX_MESSAGES; seq += 1) {
       if (this.deps.isChannelClosed(channel.id)) return;
+      if (stoppable && this.deps.isStopRequested(channel.id)) return;
       // Defensive guard: never ask a model for a row that could not be stored.
       // This runs right after the previous row was stored, in the same promise
       // chain, so no IPC handler (e.g. removing a provider) can run in between
@@ -154,7 +159,7 @@ export class ChatRoomTurns {
           metadata: { channelId: channel.id, rootId: thread.rootId, seq, reason: 'participant_unavailable' } });
         return;
       }
-      if (!(await this.runThreadReply(channel, roomMembers, thread, seq))) return;
+      if (!(await this.runThreadReply(channel, roomMembers, thread, seq, stoppable))) return;
     }
   }
 
@@ -166,7 +171,7 @@ export class ChatRoomTurns {
    * the cap (user decision 2026-10-01).
    */
   private async runThreadReply(channel: Channel, roomMembers: ChatRoomMember[] | null,
-    thread: WhisperThread, seq: number): Promise<boolean> {
+    thread: WhisperThread, seq: number, stoppable: boolean): Promise<boolean> {
     const { authorId, recipientId } = whisperThreadStep(thread.pair, seq);
     const otherName = this.nameFor(channel.id, recipientId, roomMembers);
     let userName: string;
@@ -181,8 +186,9 @@ export class ChatRoomTurns {
       return false;
     }
     const stored = { reply: false };
-    const completed = await this.deps.callTurn({
+    const result = await this.deps.callTurn({
       channel, providerId: authorId, roomMembers, requiresNewInput: true, userName, userSeat,
+      stoppable,
       activity: { kind: 'whisper', peerProviderId: recipientId },
       hint: seq === WHISPER_THREAD_FIRST_REPLY_SEQ ? privateReplyHint(otherName) : whisperThreadReplyHint(otherName),
       structuredOutput: privateReplyOutputSpec(),
@@ -209,7 +215,7 @@ export class ChatRoomTurns {
         stored.reply = true;
       },
     });
-    return completed && stored.reply;
+    return result === 'completed' && stored.reply;
   }
 
   /**

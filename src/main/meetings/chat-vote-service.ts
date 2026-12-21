@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import type { AbsolutePath } from '../../shared/absolute-path';
 import {
   CHAT_VOTE_QUESTION_MAX_CHARS, CHAT_VOTE_USER_REASON_MAX_CHARS,
@@ -47,7 +48,10 @@ export interface OpenVoteInput {
  * ballot, the result message and AI proposals. The AI calls themselves run
  * in {@link ChatVoteRunner}.
  */
-export class ChatVoteService {
+/** Emitted after a vote is opened or restarted (`{ channelId }`), used by `AutoRoundRunner` (spec §1-6). */
+export const VOTE_OPENED_EVENT = 'vote-opened' as const;
+
+export class ChatVoteService extends EventEmitter {
   private readonly runner: ChatVoteRunner;
 
   constructor(
@@ -70,6 +74,7 @@ export class ChatVoteService {
     },
     private readonly readUserSeat: (channelId: string) => RoomSeat = () => 'player',
   ) {
+    super();
     this.runner = new ChatVoteRunner(repo, providers, createIsolatedProvider, consensusPath,
       chatCliInstructionsDir, timeoutMs);
     // A persisted run with a waiting AI cannot be resumed: it has no live
@@ -298,6 +303,7 @@ export class ChatVoteService {
     contexts: ReadonlyMap<string, ProviderMessage[]>): ChatVote {
     const vote = this.repo.getById(voteId);
     if (!vote) throw new Error(`Chat vote missing after insert: ${questionId}`);
+    this.emit(VOTE_OPENED_EVENT, { channelId });
     this.runner.start(voteId, channelId, snapshots, contexts);
     return vote;
   }

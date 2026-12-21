@@ -42,7 +42,9 @@ app.whenReady().then(async () => {
     const flows = wireChatMessageFlows(services);
     chatResponder = flows.responder;
     autoRoundRunner = flows.autoRoundRunner;
-    const streamBridge = createChatStreamBridge(services, flows.responder, flows.roundTrigger);
+    const streamBridge = createChatStreamBridge(
+      services, flows.responder, flows.roundTrigger, flows.autoRoundRunner,
+    );
     wireChatAccessors(services, logger, streamBridge, flows);
 
     // Register handlers after their chat accessors, before opening a window.

@@ -41,7 +41,7 @@ import { ChatCallTracker, type TrackedChatCall } from './chat-call-tracker';
 import type { ChatUserWhisperReplyRepository } from './chat-user-whisper-reply-repository';
 import { ChatUserWhisperTurns } from './chat-user-whisper-turns';
 import { ChatRoomTurns, type ChatRoundSource, type ChatTurnCall, type RoomTurnOutcome } from './chat-room-turns';
-import { chatRoundSourceKindOf, type RoundSourceKind } from './chat-room-turn-types';
+import { chatRoundSourceKindOf, type ChatTurnCallResult, type RoundSourceKind } from './chat-room-turn-types';
 import { ROOM_RESPONDER_LOG_COMPONENT, RoomChatNotices } from './room-chat-notices';
 import {
   ROUND_FINISHED_EVENT,
@@ -52,7 +52,7 @@ import {
   type RoundFinishedEvent,
   type RoundResult,
 } from './room-round-queue';
-import { RoomTurnProviderCall } from './room-turn-provider-call';
+import { ROUND_STOP_ABORT_REASON, RoomTurnProviderCall } from './room-turn-provider-call';
 import { RoomUserWhisperReplies } from './room-user-whisper-replies';
 
 export { chatRoundSourceKindOf, type RoundSourceKind } from './chat-room-turn-types';
@@ -113,6 +113,7 @@ export const CHAT_ROUND_EVENT = 'round';
 export class RoomAutoResponder extends EventEmitter implements RoomRoundControl, RoundEnqueuer {
   private shuttingDown = false;
   private readonly queue = new RoomRoundQueue();
+  private readonly currentRoundStoppable = new Map<string, boolean>();
   private readonly closedRooms = new Set<string>();
   private readonly closeTasks = new Set<Promise<void>>();
   /** Every provider call each channel has queued or writing, and their abort controllers. */
@@ -139,7 +140,9 @@ export class RoomAutoResponder extends EventEmitter implements RoomRoundControl,
       roomService: deps.roomService,
       messageService: deps.messageService, providerLookup: deps.providerLookup,
       callTurn: (turn) => this.callTurn(turn),
-      isChannelClosed, assertChannelActive,
+      isChannelClosed,
+      isStopRequested: (channelId) => this.queue.isStopRequested(channelId),
+      assertChannelActive,
       reportWhisperFailure: (channelId, senderId, error, scope) =>
         this.notices.reportFailure(channelId, senderId, error, { timedOut: false, action: 'whisper-store-failed', scope }),
       reportTurnFailure: (channelId, senderId, error, scope) =>
@@ -174,7 +177,9 @@ export class RoomAutoResponder extends EventEmitter implements RoomRoundControl,
 
   /** Requests a soft stop after the currently speaking turn of an `auto`/`advance` round. */
   stopAfterCurrentTurn(channelId: string): void {
+    if (this.currentRoundStoppable.get(channelId) === false) return;
     this.queue.requestStop(channelId);
+    this.calls.abortUnstarted(channelId, ROUND_STOP_ABORT_REASON);
   }
 
   /** Number of rounds queued behind the currently running round for `channelId`. */
@@ -311,6 +316,7 @@ export class RoomAutoResponder extends EventEmitter implements RoomRoundControl,
   ): Promise<RoundResult> {
     const sourceMessageId = source.messageId;
     const stoppable = source.roundSourceKind === 'advance' || source.roundSourceKind === 'auto';
+    this.currentRoundStoppable.set(channel.id, stoppable);
     const outcomes: RoomTurnOutcome[] = [];
     let stopped = false;
     try {
@@ -320,7 +326,12 @@ export class RoomAutoResponder extends EventEmitter implements RoomRoundControl,
           stopped = true;
           break;
         }
-        outcomes.push(await this.roomTurns.runTurn(channel, member.providerId, roomMembers, source));
+        const outcome = await this.roomTurns.runTurn(channel, member.providerId, roomMembers, source);
+        if (outcome === 'stopped') {
+          stopped = true;
+          break;
+        }
+        outcomes.push(outcome);
       }
       if (this.isChannelClosed(channel.id)) {
         this.deps.roundRepository?.interrupt(channel.id, sourceMessageId);
@@ -340,6 +351,8 @@ export class RoomAutoResponder extends EventEmitter implements RoomRoundControl,
     } catch (error) {
       this.deps.roundRepository?.interrupt(channel.id, sourceMessageId);
       throw new RoundExecutionError(error, outcomes);
+    } finally {
+      this.currentRoundStoppable.delete(channel.id);
     }
   }
 
@@ -352,7 +365,7 @@ export class RoomAutoResponder extends EventEmitter implements RoomRoundControl,
    * exit path — stored output, failure notice, missing provider, timeout
    * and closed room alike.
    */
-  private async callTurn(turn: ChatTurnCall): Promise<boolean> {
+  private async callTurn(turn: ChatTurnCall): Promise<ChatTurnCallResult> {
     this.assertChannelActive(turn.channel.id);
     const provider = this.deps.providerLookup.get(turn.providerId);
     const call: TrackedChatCall = { callId: randomUUID(), turn };

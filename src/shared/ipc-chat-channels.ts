@@ -3,6 +3,7 @@
  * whispers and votes (split out of `ipc-types.ts`, whose `IpcChannelMap`
  * joins this map with the setup channels).
  */
+import type { AutoRunState } from './auto-run-types';
 import type { ChannelSummary } from './channel-summary-types';
 import type {
   ChatRoom, ChatRoomMember, CreateChatRoomParticipant, CreateChatRoomRequest, EnsureDefaultRoomResponse,
@@ -75,6 +76,18 @@ export type ChatIpcChannelMap = {
   'room:post-narration': {
     request: { channelId: string; text: string };
     response: { messageId: string };
+  };
+  'room:auto-run-start': {
+    request: { channelId: string };
+    response: { state: AutoRunState };
+  };
+  'room:auto-run-pause': {
+    request: { channelId: string };
+    response: { state: AutoRunState };
+  };
+  'room:get-auto-run': {
+    request: { channelId: string };
+    response: { state: AutoRunState; hasModelContext: boolean };
   };
   'room:archive': {
     request: { channelId: string };

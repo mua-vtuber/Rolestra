@@ -6,16 +6,20 @@
  * Calling any guard before binding throws a named error rather than silently
  * allowing the action.
  */
+import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { AutoRoundRunner } from '../channels/auto-round-runner';
+import { createAutoRunStopNotice } from '../channels/auto-run-stop-notice';
 import { ChatAdvanceRoundService } from '../channels/chat-advance-round-service';
 import type { ChatWhisperRoundRepository } from '../channels/chat-whisper-round-repository';
 import { NarrationService } from '../channels/narration-service';
-import type { RoomAutoResponder } from '../channels/room-auto-responder';
+import { ROUND_FINISHED_EVENT, type RoomAutoResponder, type RoundFinishedEvent } from '../channels/room-auto-responder';
 import { RoomContextQueries } from '../channels/room-context-queries';
 import type { RoomInputGuards } from '../channels/room-input-guards';
-import { RoundTriggerRegistry } from '../channels/round-trigger';
+import { OPTIONS_CHANGED_EVENT, type RoomOptionsChangedEvent } from '../channels/room-options-service';
+import { GAME_OWNER_CHANGED_EVENT, RoundTriggerRegistry } from '../channels/round-trigger';
 import { SeatChangeService } from '../channels/seat-change-service';
+import { VOTE_OPENED_EVENT } from '../meetings/chat-vote-service';
 import type { ChatServices } from './chat-services';
 
 export interface LateBoundRoomInputGuards extends RoomInputGuards {
@@ -91,10 +95,8 @@ export function wireRoomControlRuntime(
   responder: RoomAutoResponder,
   claims: Pick<ChatWhisperRoundRepository, 'claim'>,
 ): RoomControlRuntime {
-  const autoRoundRunner = new AutoRoundRunner();
-  services.chatRoomService.on('closed', ({ channelId }: { channelId: string }) => {
-    autoRoundRunner.onRoomClosed(channelId);
-  });
+  const roomContextQueries = new RoomContextQueries(db);
+  let autoRoundRunnerRef: AutoRoundRunner | null = null;
 
   if (services.activityProbe && services.chatVoteRepository) {
     services.activityProbe.bind({
@@ -103,7 +105,7 @@ export function wireRoomControlRuntime(
         hasUserWhisperReplyRunning: (channelId) => responder.hasUserWhisperReplyRunning(channelId),
       },
       autoRun: {
-        autoRunState: (channelId) => autoRoundRunner.state(channelId).kind,
+        autoRunState: (channelId) => autoRoundRunnerRef?.state(channelId).kind ?? 'idle',
       },
       votes: {
         hasRunningVote: (channelId) => services.chatVoteRepository.hasRunningVote(channelId),
@@ -128,7 +130,42 @@ export function wireRoomControlRuntime(
     roundTrigger.startRound(channelId, { kind: 'vote_result', messageId });
   });
 
-  const roomContextQueries = new RoomContextQueries(db);
+  const stopNotice = createAutoRunStopNotice({
+    messages: services.messageService,
+    isChannelClosed: (channelId) => {
+      const room = services.chatRoomService.get(channelId);
+      return !room || room.archivedAt !== null || room.readOnly;
+    },
+  });
+  const autoRoundRunner = new AutoRoundRunner({
+    rooms: services.chatRoomService,
+    options: services.roomOptionsService,
+    trigger: roundTrigger,
+    control: responder,
+    probe: services.activityProbe,
+    context: roomContextQueries,
+    roundMemberCount: (channelId) => services.chatRoomService.listMembers(channelId).length,
+    stopNotice,
+    newRunId: () => randomUUID(),
+  });
+  autoRoundRunnerRef = autoRoundRunner;
+
+  services.chatRoomService.on('closed', ({ channelId }: { channelId: string }) => {
+    autoRoundRunner.onRoomClosed(channelId);
+  });
+  responder.on(ROUND_FINISHED_EVENT, (event: RoundFinishedEvent) => {
+    autoRoundRunner.onRoundFinished(event);
+  });
+  roundTrigger.on(GAME_OWNER_CHANGED_EVENT, ({ channelId, gameOwner }) => {
+    autoRoundRunner.onGameOwnerChanged(channelId, gameOwner);
+  });
+  services.roomOptionsService?.on(OPTIONS_CHANGED_EVENT, (event: RoomOptionsChangedEvent) => {
+    if (event.progressionChanged) autoRoundRunner.onOptionsChanged(event.channelId);
+  });
+  services.chatVoteService?.on(VOTE_OPENED_EVENT, ({ channelId }: { channelId: string }) => {
+    autoRoundRunner.onVoteOpened(channelId);
+  });
+
   const advanceRoundService = new ChatAdvanceRoundService({
     rooms: services.chatRoomService,
     seats: services.roomSeatService,

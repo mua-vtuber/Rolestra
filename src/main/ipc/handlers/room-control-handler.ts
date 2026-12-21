@@ -6,9 +6,12 @@
 import type { ChatRoom, ChatRoomRecord } from '../../../shared/chat-room-types';
 import type { IpcRequest, IpcResponse } from '../../../shared/ipc-types';
 import { USER_SEAT_HOLDER, type RoomSeat } from '../../../shared/room-seat-types';
+import type { AutoRoundRunner } from '../../channels/auto-round-runner';
 import type { ChatAdvanceRoundService } from '../../channels/chat-advance-round-service';
-import { RoomSeatError } from '../../channels/room-control-errors';
+import type { ChatRoomService } from '../../channels/chat-room-service';
 import type { NarrationService } from '../../channels/narration-service';
+import type { RoomContextQueries } from '../../channels/room-context-queries';
+import { RoomControlRejectedError, RoomSeatError } from '../../channels/room-control-errors';
 import type { RoomOptionsService } from '../../channels/room-options-service';
 import type { RoomSeatService } from '../../channels/room-seat-service';
 import type { RoundTriggerRegistry } from '../../channels/round-trigger';
@@ -20,11 +23,18 @@ export interface RoomViewDeps {
   roundTrigger: Pick<RoundTriggerRegistry, 'gameOwnerOf'>;
 }
 
+export interface AutoRunHandlerDeps {
+  runner: Pick<AutoRoundRunner, 'start' | 'pause' | 'state'>;
+  rooms: Pick<ChatRoomService, 'get'>;
+  context: Pick<RoomContextQueries, 'hasModelVisibleRow'>;
+}
+
 let advanceRoundAccessor: (() => ChatAdvanceRoundService) | null = null;
 let roomOptionsAccessor: (() => RoomOptionsService) | null = null;
 let roomViewDepsAccessor: (() => RoomViewDeps) | null = null;
 let seatChangeAccessor: (() => SeatChangeService) | null = null;
 let narrationAccessor: (() => NarrationService) | null = null;
+let autoRunDepsAccessor: (() => AutoRunHandlerDeps) | null = null;
 
 export function setChatAdvanceRoundServiceAccessor(fn: () => ChatAdvanceRoundService): void {
   advanceRoundAccessor = fn;
@@ -44,6 +54,10 @@ export function setSeatChangeServiceAccessor(fn: () => SeatChangeService): void 
 
 export function setNarrationServiceAccessor(fn: () => NarrationService): void {
   narrationAccessor = fn;
+}
+
+export function setAutoRunDepsAccessor(fn: () => AutoRunHandlerDeps): void {
+  autoRunDepsAccessor = fn;
 }
 
 function getAdvanceRoundService(): ChatAdvanceRoundService {
@@ -79,6 +93,13 @@ function getNarrationService(): NarrationService {
     throw new Error('room-control handler: narration service not initialized');
   }
   return narrationAccessor();
+}
+
+function getAutoRunDeps(): AutoRunHandlerDeps {
+  if (!autoRunDepsAccessor) {
+    throw new Error('room-control handler: auto-run deps not initialized');
+  }
+  return autoRunDepsAccessor();
 }
 
 /**
@@ -138,4 +159,32 @@ export function handleRoomPostNarration(
   data: IpcRequest<'room:post-narration'>,
 ): IpcResponse<'room:post-narration'> {
   return getNarrationService().post(data.channelId, data.text);
+}
+
+/** room:auto-run-start */
+export function handleRoomAutoRunStart(
+  data: IpcRequest<'room:auto-run-start'>,
+): IpcResponse<'room:auto-run-start'> {
+  return { state: getAutoRunDeps().runner.start(data.channelId) };
+}
+
+/** room:auto-run-pause */
+export function handleRoomAutoRunPause(
+  data: IpcRequest<'room:auto-run-pause'>,
+): IpcResponse<'room:auto-run-pause'> {
+  return { state: getAutoRunDeps().runner.pause(data.channelId) };
+}
+
+/** room:get-auto-run */
+export function handleRoomGetAutoRun(
+  data: IpcRequest<'room:get-auto-run'>,
+): IpcResponse<'room:get-auto-run'> {
+  const deps = getAutoRunDeps();
+  if (!deps.rooms.get(data.channelId)) {
+    throw new RoomControlRejectedError('room_not_found', data.channelId);
+  }
+  return {
+    state: deps.runner.state(data.channelId),
+    hasModelContext: deps.context.hasModelVisibleRow(data.channelId),
+  };
 }

@@ -39,6 +39,8 @@ export interface ChatTurnCall {
   activity: ChatActivityTarget;
   /** JSON format the model must return (spec 2026-10-08 F2). */
   structuredOutput?: StructuredOutputSpec;
+  /** True when the turn belongs to a stoppable (`advance`/`auto`) round (plan D-12). */
+  stoppable?: boolean;
   consume(raw: string): void;
   /**
    * Runs in the same transaction as the failure notice this call stores, if
@@ -68,13 +70,18 @@ export interface ChatRoundSource {
   roundSourceKind: RoundSourceKind;
 }
 
+/** Result of one provider call in `RoomTurnProviderCall.run`. */
+export type ChatTurnCallResult = 'completed' | 'failed' | 'closed' | 'stopped';
+
 export interface ChatRoomTurnsDeps {
   roomService?: Pick<ChatRoomService, 'get' | 'listMembers'>;
   messageService: Pick<MessageService, 'append' | 'appendWhisper'>;
   providerLookup: { get(id: string): BaseProvider | undefined };
-  /** Runs one provider call. False when it failed (a notice is stored) or the room closed. */
-  callTurn(turn: ChatTurnCall): Promise<boolean>;
+  /** Runs one provider call. */
+  callTurn(turn: ChatTurnCall): Promise<ChatTurnCallResult>;
   isChannelClosed(channelId: string): boolean;
+  /** True when a soft stop was requested for the active stoppable round (spec 2026-12-10 §1-6). */
+  isStopRequested(channelId: string): boolean;
   assertChannelActive(channelId: string): void;
   /** Stores the failure notice for a whisper that could not be written. */
   reportWhisperFailure(channelId: string, senderId: string, error: unknown, scope: ChatErrorScope): void;
@@ -102,7 +109,7 @@ export function isTurnSetupError(error: unknown): boolean {
  * to its threads. `failed` stored a failure notice; `closed` means the room
  * closed before the turn completed.
  */
-export type RoomTurnOutcome = 'spoke' | 'silent' | 'failed' | 'closed';
+export type RoomTurnOutcome = 'spoke' | 'silent' | 'failed' | 'closed' | 'stopped';
 
 export interface Recipient { providerId: string; displayName: string }
 /** The recipient columns of a root whisper row. */

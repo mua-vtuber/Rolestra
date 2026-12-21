@@ -263,6 +263,15 @@ export const v3ChannelSchemas = {
     channelId: z.string().min(1).max(128),
     text: z.string(),
   }),
+  'room:auto-run-start': z.strictObject({
+    channelId: z.string().min(1).max(128),
+  }),
+  'room:auto-run-pause': z.strictObject({
+    channelId: z.string().min(1).max(128),
+  }),
+  'room:get-auto-run': z.strictObject({
+    channelId: z.string().min(1).max(128),
+  }),
   'room:archive': z.object({ channelId: z.string().min(1).max(128) }),
   'room:delete': z.object({ channelId: z.string().min(1).max(128) }),
   'room:get-members': z.object({ channelId: z.string().min(1).max(128) }),
