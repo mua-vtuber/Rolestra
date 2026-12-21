@@ -114,6 +114,10 @@ export class RoundTriggerRegistry extends EventEmitter {
     this.defaultTrigger = {
       owner: { kind: 'chat' },
       acceptUserMessage: (channelId, _holder, input) => {
+        const room = this.deps.rooms.get(channelId);
+        if (room && room.archivedAt !== null) {
+          throw new Error(`Chat room archived: ${channelId}`);
+        }
         this.deps.seats.assertUserCanSpeak(channelId);
         return this.deps.messages.append({
           channelId,

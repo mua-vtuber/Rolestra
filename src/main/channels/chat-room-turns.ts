@@ -125,11 +125,12 @@ export class ChatRoomTurns {
       if (!recipient) throw new Error(`Validated whisper recipient missing: ${whisper.recipientId}`);
       const root = this.storeRoot(channel.id, senderId, senderName, recipient, whisper.content, round.messageId);
       if (root === null || this.deps.isChannelClosed(channel.id)) continue;
-      if (stoppable && this.deps.isStopRequested(channel.id)) break;
-      await this.runThread(channel, roomMembers, {
+      if (stoppable && this.deps.isStopRequested(channel.id)) return 'stopped';
+      const threadStatus = await this.runThread(channel, roomMembers, {
         rootId: root.id, sourceMessageId: round.messageId,
         pair: { rootSenderId: senderId, rootRecipientId: recipient.providerId },
       }, stoppable);
+      if (threadStatus === 'stopped') return 'stopped';
     }
     return 'spoke';
   }
@@ -141,10 +142,10 @@ export class ChatRoomTurns {
    * A full thread is not asked again.
    */
   private async runThread(channel: Channel, roomMembers: ChatRoomMember[] | null,
-    thread: WhisperThread, stoppable: boolean): Promise<void> {
+    thread: WhisperThread, stoppable: boolean): Promise<'completed' | 'stopped'> {
     for (let seq = WHISPER_THREAD_FIRST_REPLY_SEQ; seq <= CHAT_WHISPER_THREAD_MAX_MESSAGES; seq += 1) {
-      if (this.deps.isChannelClosed(channel.id)) return;
-      if (stoppable && this.deps.isStopRequested(channel.id)) return;
+      if (this.deps.isChannelClosed(channel.id)) return 'completed';
+      if (stoppable && this.deps.isStopRequested(channel.id)) return 'stopped';
       // Defensive guard: never ask a model for a row that could not be stored.
       // This runs right after the previous row was stored, in the same promise
       // chain, so no IPC handler (e.g. removing a provider) can run in between
@@ -157,21 +158,24 @@ export class ChatRoomTurns {
       if (!this.isLivePair(channel.id, step.authorId, step.recipientId)) {
         tryGetLogger()?.warn({ component: 'chat-room-turns', action: 'whisper-thread-ended', result: 'failure',
           metadata: { channelId: channel.id, rootId: thread.rootId, seq, reason: 'participant_unavailable' } });
-        return;
+        return 'completed';
       }
-      if (!(await this.runThreadReply(channel, roomMembers, thread, seq, stoppable))) return;
+      const replyStatus = await this.runThreadReply(channel, roomMembers, thread, seq, stoppable);
+      if (replyStatus === 'stopped') return 'stopped';
+      if (replyStatus === 'done') return 'completed';
     }
+    return 'completed';
   }
 
   /**
-   * One private reply turn of a thread. True only when a reply was stored;
-   * a failure stores its notice through `callTurn`. Only a declined first
-   * reply (the root recipient saying nothing) stores a `reply_passed`
-   * silence notice; a later `null` ends the thread quietly, like reaching
-   * the cap (user decision 2026-10-01).
+   * One private reply turn of a thread. Returns `'continue'` when a reply was
+   * stored, `'stopped'` when soft-stopped before starting, or `'done'` when the
+   * thread ends normally or on failure. Only a declined first reply (the root
+   * recipient saying nothing) stores a `reply_passed` silence notice; a later
+   * `null` ends the thread quietly, like reaching the cap (user decision 2026-10-01).
    */
   private async runThreadReply(channel: Channel, roomMembers: ChatRoomMember[] | null,
-    thread: WhisperThread, seq: number, stoppable: boolean): Promise<boolean> {
+    thread: WhisperThread, seq: number, stoppable: boolean): Promise<'continue' | 'done' | 'stopped'> {
     const { authorId, recipientId } = whisperThreadStep(thread.pair, seq);
     const otherName = this.nameFor(channel.id, recipientId, roomMembers);
     let userName: string;
@@ -183,7 +187,7 @@ export class ChatRoomTurns {
       // The reply is not asked for; its notice names the cause and the thread ends.
       if (!isTurnSetupError(error)) throw error;
       this.deps.reportTurnFailure(channel.id, authorId, error, 'ai_whisper');
-      return false;
+      return 'done';
     }
     const stored = { reply: false };
     const result = await this.deps.callTurn({
@@ -215,7 +219,8 @@ export class ChatRoomTurns {
         stored.reply = true;
       },
     });
-    return result === 'completed' && stored.reply;
+    if (result === 'stopped') return 'stopped';
+    return result === 'completed' && stored.reply ? 'continue' : 'done';
   }
 
   /**

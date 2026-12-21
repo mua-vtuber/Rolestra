@@ -338,20 +338,19 @@ export class RoomAutoResponder extends EventEmitter implements RoomRoundControl,
         return { endReason: 'closed', outcomes };
       }
       if (stopped) {
-        this.queue.clearStop(channel.id);
         this.deps.roundRepository?.finish(channel.id, sourceMessageId);
         return { endReason: 'stopped', outcomes };
       }
       if (outcomes.length === members.length && outcomes.every((outcome) => outcome === 'silent')) {
         this.notices.appendRoundSilence(channel.id);
       }
-      if (stoppable) this.queue.clearStop(channel.id);
       this.deps.roundRepository?.finish(channel.id, sourceMessageId);
       return { endReason: 'completed', outcomes };
     } catch (error) {
       this.deps.roundRepository?.interrupt(channel.id, sourceMessageId);
       throw new RoundExecutionError(error, outcomes);
     } finally {
+      this.queue.clearStop(channel.id);
       this.currentRoundStoppable.delete(channel.id);
     }
   }
