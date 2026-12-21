@@ -35,3 +35,6 @@ export { CHAT_ROOM_MAX_PARTICIPANTS } from '../../shared/chat-room-types';
 
 /** A failure log entry may carry at most this many characters of masked cause text. */
 export const LOG_ERROR_CAUSE_MAX_CHARS = 500;
+
+/** Automatic round progression bounds (spec 2026-12-10 §1-6, Q10). */
+export { AUTO_ROUND_LIMIT_DEFAULT, AUTO_ROUND_LIMIT_MAX } from '../../shared/room-options-types';

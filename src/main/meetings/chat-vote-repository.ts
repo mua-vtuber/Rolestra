@@ -159,10 +159,24 @@ export class ChatVoteRepository {
     })();
   }
 
+  /** True when the room has a vote in `running` status (AI running or waiting for user). */
+  hasRunningVote(channelId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM chat_votes WHERE channel_id = ? AND status = 'running'")
+      .get(channelId) !== undefined;
+  }
+
+  /** True when a running or interrupted vote in the room still has a pending user ballot. */
+  hasPendingUserBallot(channelId: string): boolean {
+    return this.db.prepare(`SELECT 1 FROM chat_votes v
+      JOIN chat_vote_user_ballots b ON b.vote_id = v.id
+      WHERE v.channel_id = ? AND v.status IN ('running', 'interrupted') AND b.status = 'pending'`)
+      .get(channelId) !== undefined;
+  }
+
   private assertNoRunningVote(channelId: string): void {
     // The partial unique index `chat_votes_one_running_per_channel` stays the
     // final guard; this check turns the common case into a named refusal.
-    if (this.db.prepare("SELECT 1 FROM chat_votes WHERE channel_id = ? AND status = 'running'").get(channelId)) {
+    if (this.hasRunningVote(channelId)) {
       throw new ChatVoteOpenRejectedError('vote_running', channelId);
     }
   }

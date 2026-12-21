@@ -1,8 +1,15 @@
 import type Database from 'better-sqlite3';
 import type { ChatRoom, ChatRoomMember } from '../../shared/chat-room-types';
+import type { ProgressionMode, RoomOptionColumns, WhisperVisibility } from '../../shared/room-options-types';
 import { ChannelRepository } from './channel-repository';
 
 interface RoomRow { channel_id: string; archived_at: number | null }
+interface RoomOptionRow {
+  channel_id: string;
+  whisper_visibility: string;
+  progression_mode: string;
+  auto_round_limit: number | null;
+}
 interface MemberRow {
   channel_id: string; provider_id: string; sort_order: number;
   display_name: string; persona_source: 'default' | 'custom';
@@ -137,6 +144,48 @@ export class ChatRoomRepository {
       .run(archivedAt, channelId);
     this.db.prepare('UPDATE channels SET read_only = 1 WHERE id = ?').run(channelId);
     this.db.prepare('DELETE FROM cli_chat_sessions WHERE channel_id = ?').run(channelId);
+  }
+
+  getOptionColumns(channelId: string): RoomOptionColumns | null {
+    const row = this.db.prepare(
+      `SELECT channel_id, whisper_visibility, progression_mode, auto_round_limit
+       FROM chat_rooms WHERE channel_id = ?`,
+    ).get(channelId) as RoomOptionRow | undefined;
+    if (!row) return null;
+    return {
+      whisperVisibility: row.whisper_visibility,
+      progressionMode: row.progression_mode,
+      autoRoundLimit: row.auto_round_limit,
+    };
+  }
+
+  listOptionColumns(channelIds: readonly string[]): Map<string, RoomOptionColumns> {
+    const result = new Map<string, RoomOptionColumns>();
+    if (channelIds.length === 0) return result;
+    const placeholders = channelIds.map(() => '?').join(', ');
+    const rows = this.db.prepare(
+      `SELECT channel_id, whisper_visibility, progression_mode, auto_round_limit
+       FROM chat_rooms WHERE channel_id IN (${placeholders})`,
+    ).all(...channelIds) as RoomOptionRow[];
+    for (const row of rows) {
+      result.set(row.channel_id, {
+        whisperVisibility: row.whisper_visibility,
+        progressionMode: row.progression_mode,
+        autoRoundLimit: row.auto_round_limit,
+      });
+    }
+    return result;
+  }
+
+  updateOptionColumns(
+    channelId: string,
+    cols: { whisperVisibility: WhisperVisibility; progressionMode: ProgressionMode; autoRoundLimit: number | null },
+  ): void {
+    this.db.prepare(
+      `UPDATE chat_rooms
+       SET whisper_visibility = ?, progression_mode = ?, auto_round_limit = ?
+       WHERE channel_id = ?`,
+    ).run(cols.whisperVisibility, cols.progressionMode, cols.autoRoundLimit, channelId);
   }
 
   delete(channelId: string): void {
